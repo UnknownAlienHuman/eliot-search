@@ -52,8 +52,9 @@ operations own those claims over the inventory, predicate and representation the
 | Source, but not the relevant part | Inspect its available outline | Available headings/names, parent/ranges and read refs; signatures only when supplied; bodies on demand |
 | Located fragment, but insufficient context | Inspect its enclosing structure | Named container and ready-to-use read ranges; preserve the original fragment and any boundary ambiguity |
 | Exact spelling or a literal claim | Exact within a narrow scope; indexed acceleration must preserve that predicate | Matching ranges and the actual coverage; no semantic rewrite |
-| Topic or unfamiliar terminology | Scoped discovery over guides and source content | Relevant passages/locations with context explaining why to inspect them; optional semantic work only when justified |
+| Topic, unfamiliar terminology or an idea in the agent's own words | Scoped discovery by name, words and meaning over guides and source content | Relevant passages/locations with the signals that matched and context explaining why to inspect them |
 | Known entity/link | Follow one selected relation kind/direction | Origin, target/candidates and producer/coverage; selected bodies on demand |
+| A place whose reason is unclear | Follow its history and read the linked rationale | The commits that changed it with their messages; authored rationale kept apart from inference |
 
 These are operation choices, not an extra router or prescribed tool-call chain. Inspect can resolve a selected
 path, load its outline and read a selected authored cue within one operation/view. A caller with an exact location
@@ -136,6 +137,21 @@ needed to understand that use. Full caller/target bodies are separate read choic
 expand a transitive graph or run whole-corpus PageRank per request. A heuristic name match stays labelled even
 when it is useful. Analyses such as impact/comparison collect these facts; the agent supplies the interpretation.
 
+### Find without the source's words
+
+When the agent has only an idea, a paraphrase or a question in another language, one scoped query combines name,
+word and meaning signals and returns passages with the signals that matched. A weak or lexical-only result says
+so; the agent can rephrase, narrow the scope or inspect the structural map. A file or symbol asked for by name
+is returned as that entry, not as a list of texts that mention it. Ranked results stay navigation: confirm a
+claim with Read or Exact.
+
+### Ask why
+
+Rationale has three sources: authored guidance (ADR, guide, comment), the version history of the place, and the
+agent's own inference. From a location, follow to the commits that last changed it and read their messages; from
+a commit, follow to its changed locations. Keep the three apart in the answer: a commit message states intent at
+that time, not present behavior.
+
 ### Compare selected implementations
 
 Compare explicit source-backed subjects over requested axes such as interface, validation, side effects, callers,
@@ -181,7 +197,7 @@ the old search session or promising indefinite history.
 
 ## Retrieval and evidence boundary
 
-The [selected implementation](../implementation/README.md#selected-implementation) currently uses Qdrant BM25.
+The [selected implementation](../implementation/README.md#selected-implementation) currently uses Qdrant BM25; its selected target is an embedded index with name, word and meaning signals.
 The product contracts do not require a particular engine. Selection, stable evidence and bounded operations stay
 common; do not add parallel permanent backends or a provider framework merely to evaluate a replacement.
 Base ranking-statistics population and request-only candidate narrowing remain distinct. Unsupported scoring
@@ -193,21 +209,25 @@ actual-byte/binding verification; the direct Read path reuses that reader. A use
 a discovery. Reuse verified data within its valid lifetime. Provenance alone does not establish relevance; a
 catalogue reference alone does not establish that the retained body remains available.
 
-## Optional depth
+<a id="optional-depth"></a>
+## Producers and depth
 
-Purpose-aware orientation, code/document structure, direct reading and relation navigation are product outcomes.
-Coverage is concrete: Markdown links do not complete code dependency navigation. Select a maintained syntax donor
-for a supported language's outlines/definitions and SCIP/LSP data for its precise references; unsupported languages
-retain ordinary text navigation. Individual extractors, editor overlays and models extend this path. Reuse donors
-instead of implementing a compiler, document parser or model orchestration system. Add a producer only with:
+Purpose-aware orientation, discovery by name, words and meaning, code/document structure, document extraction,
+direct reading, relation navigation and history are product outcomes delivered in the
+[planned order](../implementation/README.md#next-product-work). Coverage is concrete: Markdown links do not
+complete code dependency navigation, and a PDF page without a text layer is not searchable text. Select a
+maintained syntax donor for a supported language's outlines/definitions and SCIP data for its precise references;
+unsupported languages retain ordinary text navigation. Reuse donors instead of implementing a compiler, document
+parser, embedding runtime or model orchestration system. Every producer comes with:
 
 - a real workflow and caller;
 - exact source/profile identity and mapped coordinates;
-- bounded work and explicit unsupported cases;
+- bounded working memory and explicit unsupported cases;
 - the common preparation/evidence/operation path;
 - removal of displaced scaffolding or duplicate ownership.
 
-Semantic search or reranking must improve a measured workflow at acceptable preparation/query cost. Generated
+Semantic retrieval is part of discovery; its model and settings are chosen by measured workflows at a recorded
+preparation and query cost. A reranker, OCR and further formats are later depth for a real workflow. Generated
 labels and summaries remain derived assistance. Search owns neither free-form research planning nor task authority.
 
 ## Evidence for delivery

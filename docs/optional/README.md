@@ -1,7 +1,9 @@
 # Optional depth
 
-No optional adapter/worker is required for baseline Search. The old Eliot adapter and model/document refusal
-binaries were removed with their exclusive fixtures; their names never established an implemented capability.
+Semantic retrieval and document extraction are scheduled product work: [W5](../implementation/README.md#w5) and
+[W7](../implementation/README.md#w7). The boundaries below apply to them and to later depth such as a reranker
+or OCR. The old Eliot adapter and model/document refusal binaries were removed with their exclusive fixtures;
+their names never established an implemented capability.
 
 | Real selected need | Small implementation boundary | Historical investigation only |
 |---|---|---|

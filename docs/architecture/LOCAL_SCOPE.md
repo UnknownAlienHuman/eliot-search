@@ -14,8 +14,8 @@ preserve [architecture contracts](README.md) and update its concrete callers; th
 | Storage | One unencrypted immutable-object format; ordinary private per-user application directory. No storage-mode selector. |
 | CLI and daemon | Currently one owned child connection over stdio. No listening service, login, pairing or bearer-token layer. |
 | Search scope | The user's explicit/default source selection inside a pinned view; a direct citation read explicitly selects its retained revision. It is not a tenant or permission system. |
-| Retrieval engine | Currently Qdrant at a same-host loopback endpoint, not a public/LAN service. An embedded replacement must retain the local boundary. No remote search/embedding service in this product. |
-| Qdrant credential | Only pass an existing API key when that local server requires it. Keep it private to the bridge; do not create a vault, lease or rotation system. |
+| Retrieval engine | Target: an embedded index and local retrieval models inside the data root, with no server process ([W3](../implementation/README.md#w3)). Until that cutover, Qdrant at a same-host loopback endpoint, not a public/LAN service. No remote search, embedding or model service in this product. |
+| Qdrant credential | Only pass an existing API key when that local server requires it. Keep it private to the bridge; do not create a vault, lease or rotation system. It leaves with the W3 cutover. |
 | Privacy | Retained text, prepared text, index and backups are plaintext. The application makes no encryption-at-rest promise. |
 
 The OS account and the operator's application directory are trusted. Protection from an administrator or a
@@ -31,11 +31,14 @@ Source files, repository configuration and returned text remain untrusted input.
 selected-root containment, safe terminal rendering, finite allocations, deadlines and cancellation. Do not run
 indexed scripts, repository hooks or implicit network fetches.
 
+Bounded working memory comes from streaming, segmentation and paging. It is never a ceiling on corpus, file or
+result size; see [no fixed ceilings](README.md#workload-and-cost).
+
 Keep real writer/maintenance exclusion, no-clobber file publication, content hashes/length checks, guarded source
-updates, coherent published views and conservative deletion. The current root uses one exclusive process lock;
-changing it for parallel readers requires a connected safe ownership/snapshot implementation, not removal of
-protection. These mechanisms prevent corruption, stale writes and accidental data loss. A partial result is not
-complete evidence.
+updates, coherent published views and conservative deletion. The current root uses one exclusive process lock for
+every operation. [W3](../implementation/README.md#w3) replaces it with snapshot readers, one writer and exclusive
+maintenance; until that connected implementation lands, do not simply remove the lock. These mechanisms prevent
+corruption, stale writes and accidental data loss. A partial result is not complete evidence.
 
 ## Do not build
 

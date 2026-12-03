@@ -209,6 +209,9 @@ leases or historical generation lookup just for this path. Already emitted exact
 under their own retained binding. Standalone outline/read by exact ref needs no published view; resolving a path
 or relative link does.
 
+After the [W3 cutover](../../docs/implementation/README.md#w3) the publication identity is the index commit; the
+same expected-identity check applies to it.
+
 Path resolution, loading the selected outline and reading requested purpose/route cues are internal steps of one
 Inspect operation under the same view. Scope orientation may include verified introduction/link excerpts from
 candidate guides where they help the choice. Ambiguous guides remain candidates; do not choose authority from a
