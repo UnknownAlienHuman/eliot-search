@@ -156,11 +156,10 @@ Root/view stay held through complete terminal flush; the worker is joined before
 The [protocol](../../crates/search-provider-protocol/FUNCTIONS.md) admits one correlated terminal and caps total
 framing at 8 MiB with whole-card OutputLimit. Do not add detached timeout workers or a session framework.
 
-The planned [document Search cutover](../../crates/search-query/README.md#one-shot-search-cutover) uses native
-source grouping, resolves each selected location in pinned CONTROL and returns document cards without source
-body reads. Read performs actual integrity/binding checks before supplying text. Remove eager Search hydration
-for those cards; do not replace it with byte-budget prefix selection. Keep the same root/worker lifetime and move
-Search window consumers with the new card/count meaning.
+The planned [navigation/read path](../../crates/search-query/README.md#next-slice-direct-retained-read) reuses
+this worker/root lifetime and retained verification. Standalone Read needs no published view or Qdrant; scoped
+guide/path lookup and link resolution pin and check their actual view. Preserve current Search/window semantics.
+The query and preparation owners define the real operations; do not build a second orientation engine here.
 
 ## Read-only query summary
 

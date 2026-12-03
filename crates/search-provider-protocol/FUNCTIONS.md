@@ -51,11 +51,10 @@ ranked/window output retains whole-card/page bounds. These are private SDK frame
 allocation guarantee for the [MCP transport](../../bins/eliot-search-mcp/FUNCTIONS.md), nor a product rule for
 how many requested documents to return. [AD1](../../docs/audit/ANALYSIS_REGISTRY.md#agent-delivery) records accepted native-client scopes separately
 from earlier Candidate3 checks. The planned [Read contract](../search-query/README.md#next-slice-direct-retained-read)
-defines the planned request/ref and document-card semantics; those branches are not implemented yet. Search
-cards represent indexed locations, without an invented excerpt. Move request-count semantics, one-shot and
-window DTO validation together. Preserve requested_documents and returned_documents; page completion is not
-proof of request fulfillment or corpus exhaustion. Read verifies actual retained text; its stateless next-target/
-byte remainder follows the query recipe. No model-byte-budget field is selected.
+defines the planned request/ref and failure semantics; those branches are not implemented yet. Direct Read
+validates exact targets/bindings and its stateless remainder. Guide/path/Follow operations also validate their
+selected view and origin binding. Preserve the existing Search/window result unit and actual completion meaning;
+location metadata and verified text remain distinguishable. Do not add an independent model-output quota.
 
 ## Query scope summary
 
@@ -123,12 +122,9 @@ read/write operations with explicit cursors; Cancel bytes never enter a partial 
 `prepare_complete(request_id, generation, items, summary)` validates all supplied items/header, then uses capped real-Serde
 counting passes to select the largest whole rank prefix. It serializes the final fitting terminal before any
 output byte. Omitted tail items produce OutputLimit. No 25 MiB body is allocated and no unit/frame is clipped.
-For planned [document Search](../search-query/README.md#one-shot-search-cutover), the supported small card set
-must fit as a whole: encode all selected cards or fail. Do not use prepare_complete's existing prefix-dropping
-behavior on document Search. Check the worst-case supported shape through the real codec. For a genuinely paged
-Read, preserve the producer's delivery stop and
-exact remainder; a fitting partial page is not Complete. Keep transport completion separate from exhaustive
-search coverage. Reuse the existing codec, without a second model-output planner or framing owner.
+For planned navigation/Read operations, preserve the producer's actual delivery stop and exact remainder; a
+fitting partial page is not Complete. Keep transport completion separate from task fulfillment and exhaustive
+coverage. Reuse the existing codec, without a second output planner or framing owner.
 A terminal is exposed only after complete decode, correlation, count, rank, finite-score, citation and text-byte
 validation. One handled query emits at most one terminal; damaged/truncated/alignment-unknown streams close.
 

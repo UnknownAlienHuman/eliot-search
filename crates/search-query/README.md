@@ -61,8 +61,8 @@ base/IDF override, but request-only filters remain. Incompatible score populatio
 
 [Evidence](search-candidate-validator/FUNCTIONS.md) resolves backend hints in the pinned metadata snapshot, verifies
 actual retained bytes and keeps raw/decoded/extracted coordinate domains distinct. A missing or corrupt object is
-not a fallback live pathname. The planned document cards below use only indexed locations; their text is verified
-on Read. Measure actual integrity/read cost, not just returned bytes.
+not a fallback live pathname. A location-only response makes no claim about body verification; any operation
+returning quoted text uses the retained reader. Measure actual integrity/read cost, not just returned bytes.
 
 ## Ranking and completeness
 
@@ -72,58 +72,32 @@ retained inventory independently and names representation, coverage and gaps.
 
 ## Required navigation and later producers
 
-Scoped search, bounded inventory/structure and direct source-range reads are required outcomes. Direct read,
+Purpose-aware orientation, scoped discovery, structure, relations and direct source-range reads are required outcomes. Direct read,
 inventory/outline and follow handlers are not implemented by the current Search/Exact/window routes. Connect
 them through the same selection and retained-reader owners; do not create a second evidence path or result store.
 Comparison consumes actual facts; syntax/name/literal observations are not compiler-resolved semantics.
-Individual parsers and relationship producers are optional extensions, not a public planning framework.
+Select concrete parser/indexer producers for the supported formats/languages; their absence is visible, not a
+reason to call the whole navigation product delivered. No public planning framework is needed.
 
 ## Next slice: direct retained read
 
-Planned, not implemented. Connect document discovery to direct reading through the existing bridge, pinned
-CONTROL rows, object reader, protocol/client and CLI/MCP. The requested documents/ranges determine the work;
-formatting does not select a smaller task. No model-output budget or aggregate integrity-read quota is added.
+Planned, not implemented. This is the first foundation for the connected
+[guide/structure/read outcome](../../docs/implementation/README.md#next-product-work), not its completion.
+Use the existing retained reader, protocol/client and CLI/MCP. Existing Search citations already contain Prepared
+refs and ranges, so direct reading needs no search-engine or ranking change.
 
-### One-shot Search cutover
+<a id="one-shot-search-cutover"></a>
+### Existing Search as an entry point
 
-`limit` becomes the number of distinct source documents, with one best candidate unit/location per document.
-Use the existing Qdrant grouped query as the primary route: `group_by=source_id`, `group_size=1`, `limit=N` in
-one pinned generation. Initially search the whole published collection with unweighted BM25 and whole-collection
-IDF; SearchRequest has no scope field yet. Remove unconditional code/document/vendor penalties and their three
-query lanes. Subsequent explicit filters narrow candidates before grouping, without claiming isolated IDF.
-Class remains available metadata for explicit filtering,
-not a universal relevance prior. The [bridge](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#document-discovery-cutover)
-owns the native request and required group-key index. Do not flatten multiple passages and call them N documents.
+Keep the current passage Search and its verified excerpts, count meaning and window anchors. Encode a reusable
+read ref from its actual Prepared ObjectRef; ship the emitter and reader together. A caller can then read a known
+range after session exit, without rerunning Search or keeping a window alive. Exact/outline/location producers can
+emit the same ref when they have an actual supported Prepared artifact. Raw-only/gap results cannot invent one.
 
-Resolve every returned group/point through `PublishedView::resolve_point`; check group/source routing against
-that pinned capture. Return a compact document card with rank, saved path (or its unavailable state), source
-identity, candidate unit/range and a reusable read ref. The unit range uses absolute half-open UTF-8 byte offsets
-in the named Prepared representation. CONTROL already contains those fields; it contains no
-invented title, heading or exact substring match. Cards report indexed locations, not verified quotations.
-Default discovery reads no Source/Prepared bodies. Text and wider context come from the explicit Read operation.
-Keep object/binding verification there, instead of hashing every whole document to print its location.
-
-Return every selected card in order. N=10 with ten returned groups means ten cards, regardless of document size,
-JSON escaping or how much context a later Read requests. Qdrant's grouped limit is best-effort; fewer returned
-groups are a retrieval shortfall, not proof that the scope has no more matching documents. Corrupt routing fails;
-missing retained bodies are discovered by Read and cannot silently replace a selected document with another.
-Include requested_documents and returned_documents in the result and retain them in Search window metadata.
-Their difference reports underfill; delivery Complete never proves that N documents were returned or that the
-corpus was exhausted. Do not add a refill/planning loop to conceal donor limitations. Test the real backend.
-
-Use the same explicit document-count meaning in CLI, MCP and `WindowQuery::Search`; retain their existing defaults.
-Move the
-DTO, validators, retained window cards and consumers together; no adapter-only grouping. The current full-text
-SearchHit cannot be reused with an empty invented excerpt: add the indexed-location shape at its existing owner.
-Search windows page the same selected document cards through Continue. Read accepts their exact refs and desired
-ranges. A location card is not an Expand anchor: reject that combination and use Read, without creating another
-expansion state model. Raw/DecodedUtf8 windows retain their verified anchors and independent match/coverage meaning.
-
-The private frame ceiling remains a transport guard. The accepted compact document-card shape must fit the
-supported small result count as a complete response. Encode the entire selected set or fail explicitly; do not
-use prepare_complete's current prefix-dropping behavior for document Search. For larger
-result deliveries use actual paging, preserving the selected set and order, or reject unsupported capacity.
-Qdrant groups have no offset paging: a window can page the already selected set, not discover an unseen next top-k.
+A future location-only projection may avoid body I/O when a task only needs locations; a useful verified excerpt
+may save another call. Choose by the complete task, not a universal metadata-only rule. Document grouping is an
+engine option for an actual document-selection task, not a prerequisite to orientation or Read. Any later change
+in result unit or shape must move its protocol/window consumers together and keep selected work visible.
 
 ### First public contract
 
@@ -136,8 +110,8 @@ These names are implementation choices, not available commands.
 The reference spelling is `r1:<object-format>:<byte-length>:<blake3>`: Prepared kind is implied, numeric fields
 are canonical decimal without leading zeroes, and the digest is 64 lowercase hexadecimal characters. Validate
 against existing Prepared ObjectRef limits; currently object-format is 1. Reject unknown versions/malformed refs
-before storage I/O. Search encodes the actual Prepared ObjectRef from its pinned CONTROL row; Read verifies the
-addressed artifact and its embedded PreparedBinding. The ref is a locator, not a claim that the body was just
+before storage I/O. A reference emitter uses the actual Prepared ObjectRef from its checked source binding;
+Read verifies the addressed artifact and its embedded PreparedBinding. The ref is a locator, not a claim that the body was just
 verified. The binding supplies source namespace/ID, registration revision, input ObjectRef and settings.
 No generation, session, current-state lookup or new reference registry is needed to read it.
 
@@ -147,8 +121,8 @@ range must be covered by that header's span union. Merge overlap only for the sa
 bindings remain separate. CLI/MCP render this same validated result without a second full diagnostic copy.
 
 Raw-only/gap results have no invented Prepared ref. Standalone Read omits QuerySummary and source_info lookup,
-even if the reusable client enables those options. Saved path hints belong to Search; the artifact has no path
-locator to recover. Read proves its stored registration/content binding, not a historical CONTROL row_revision
+even if the reusable client enables those options. Saved path hints belong to catalogue-backed operations;
+the artifact has no path locator to recover. Read proves its stored registration/content binding, not a historical CONTROL row_revision
 or live filesystem state. Do not open a published view or a backend just to read an explicit retained reference.
 
 ### Batch and failure behavior
@@ -176,8 +150,7 @@ The optional remainder is `next: {target_index, byte_offset}` relative to this c
 unfinished target and first undelivered byte (its original start at a between-target boundary). Omit next only
 after every target has an outcome. Resume by submitting targets[next.target_index..] with the first start replaced
 by next.byte_offset; new-call indices restart at zero. Span coalescing is per reply, with no cross-call memory.
-Preserve OutputLimit
-through framing when such a page is incomplete. If even the header cannot fit, fail rather than return empty
+Preserve OutputLimit through framing when such a page is incomplete. If even the header cannot fit, fail rather than return empty
 success. Reuse the existing capped encoder for frame safety; no model-budget planner or size-lookahead search.
 SDK validation checks target correlation, refs, ranges and the remainder. Never clip serialized JSON or text.
 
@@ -200,15 +173,42 @@ This reader initially hashes complete Source and Prepared objects; a tiny return
 Measure that cost. Keep cancellation, per-object guards and the stopped-root collector's exclusion. Improve the
 actual retained reader if it loses to bounded file reading; do not conceal that cost by returning less requested work.
 
-## Next slice: paged catalogue
+<a id="next-slice-paged-catalogue"></a>
+## Guide, outline and link navigation
 
-The next catalogue slice adds bounded saved-path/ID lookup and paging to CONTROL. Current
-[source_inventory](../search-control-redb/src/publication.rs) returns a whole Vec; wrapping that in a paginated
-response does not make the implementation paged. Resolve path ambiguity in the chosen published view before
-reading. Add an ordered saved-path-to-source index in that same CONTROL publication for exact/prefix lookup;
-the existing generation/source-ID key order is not a path index. Preserve native path/component semantics.
-Other matching modes may use an explicitly bounded metadata scan with incomplete coverage, not a hidden full
-catalogue allocation. A later path observation never retargets a previously emitted exact ref.
+Planned consumers of the same retained reader and prepared artifact, not a new project/graph store:
+
+- Resolve an explicit saved guide/path or path-prefix scope against one pinned published inventory. Reuse the
+  selection owner's native path/component semantics. Current locator/admitted-selection tables describe current
+  state, not historical published project membership. Never use them to retarget an old citation.
+- If an entry guide is unknown, return available guide candidates and observed structure from that scope. Existing
+  README/architecture/ADR guidance is ordinary content, not required configuration. Read a selected purpose or
+  responsibility passage and the descriptive text around its links. This gives the agent reasons for the next read;
+  an outline of filenames alone does not meet the orientation outcome.
+- Inspect a known Prepared ref for its reusable heading/section/link records. The
+  [Markdown producer](../search-prep/README.md#first-structural-producer) belongs in the existing versioned Prepared
+  artifact. Current v1 contains no structure; keep old text readable and report unavailable structure without
+  query-time reparsing. A requested section uses the same exact-range Read path.
+- Follow names the exact origin read ref and a link-record index emitted by Inspect. That index identifies one
+  occurrence only inside this immutable Prepared artifact. Read its destination from the verified stored record,
+  never from caller-supplied destination text. Check the embedded source namespace/ID and Prepared binding against
+  PublishedView::source, then resolve using that captured source locator inside the explicit scope. Preserve
+  unresolved, external and unsupported-fragment outcomes. Resolve at Follow time so a new view cannot reuse a
+  stale target edge. Do not fetch URLs/open live files; Markdown links into code are authored routes, not callers.
+
+Each catalogue operation pins one view and returns its full publication identity: generation namespace plus
+sequence from PublishedView.generation. The existing Search evidence's bare sequence is insufficient. A subsequent
+lookup/Follow repeats both expected values; if either differs, report view-changed and let the caller reorient.
+Also check the origin's exact source/prepared binding in that view. Do not add retained-view sessions,
+leases or historical generation lookup just for this path. Already emitted exact refs remain directly readable
+under their own retained binding. Standalone outline/read by exact ref needs no published view; resolving a path
+or relative link does.
+
+The first small scoped task may use the existing bounded inventory traversal, with its real cost recorded.
+Current [source_inventory](../search-control-redb/src/publication.rs) returns a whole Vec and is not a scalable
+paged lookup. Extend the same CONTROL publication with an ordered saved-path index when path workloads require
+it; wrapping the Vec in response pages is not that implementation. Preserve ambiguity and native path semantics.
+Do not require that index, a new project registry or a Qdrant schema change before proving the connected route.
 
 ## Lifetime and windows
 

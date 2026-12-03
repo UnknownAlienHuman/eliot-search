@@ -12,9 +12,9 @@ same-session page progress and item lifetime. The current implementation is
 [shared object reader](../../search-source/search-revision-store/FUNCTIONS.md).
 The former crate/manifest and raw result-projector callers/fixtures are removed; this path retains the rule.
 
-The planned [document cards](../README.md#one-shot-search-cutover) stop after pinned metadata resolution and
-contain no asserted text. They are indexed locations to read. The actual-byte checks below apply when returning
-text as evidence; they are not a requirement to hash whole bodies merely to list those locations.
+Planned [guide/path navigation](../README.md#guide-outline-and-link-navigation) can list metadata locations without
+body reads. Purpose, reading cues and excerpts quoted from a source use the actual-byte checks below. Current
+Search retains its verified excerpt path; the direct reader reuses these checks without requiring a search.
 
 ## Current U1 consumer
 
@@ -95,7 +95,7 @@ apply to it.
 | Foreign route/generation/scope, absent or contradictory pinned point row, malformed/duplicate backend identity | Backend/view inconsistency. Fail or contaminate that backend result; do not silently skip and claim a clean ranked set. |
 | Pinned row exists but selected retained object/representation/range is genuinely missing or unsupported | Item-local gap with the actual cause. It may advance the page only when represented in the delivered response. |
 | Object digest/address mismatch, invalid map or impossible range | Corruption/integrity failure; emit no excerpt and preserve the cause. |
-| Cancellation, session close, absolute deadline, aggregate read/output exhaustion | Request/page stop at the unhandled item. Not evidence that the item is absent and not permission to refill indefinitely. |
+| Cancellation, session close, absolute deadline or actual delivery exhaustion | Request/page stop at the unhandled item. Not evidence that the item is absent and not permission to refill indefinitely. |
 | Temporary storage/system failure | Request/backend failure or finite retry according to the real owner; do not flatten it into permanent missing evidence. |
 
 Charge work already performed. A bounded partial response may contain earlier handled cards/gaps plus a request
@@ -121,4 +121,4 @@ Change actual executor/view/reader/result consumers together, then remove:
 After implementation and minimal pinned compiler/Clippy, check correct raw evidence, UTF-16/newline-normalized
 and extracted excerpts, clipped mapped locations, unrelated current-source mutation, foreign composite keys,
 wrong bytes with matching echoed metadata, missing versus corrupt versus cancelled reads, temporary failures,
-aggregate limits and same-view expansion. The named source was inspected; no runtime success is claimed.
+actual capacity limits and same-view expansion. The named source was inspected; no runtime success is claimed.

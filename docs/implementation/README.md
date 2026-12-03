@@ -41,39 +41,40 @@ data and remove the displaced route/dependencies. Do not build a provider framew
 
 The December 2026 product priorities extend the recorded V1/AD1 scope; the following outcomes are not delivered.
 
-The first useful slice is document discovery plus direct reading. Reuse Qdrant's native source grouping and
-existing CONTROL locations for document cards, then the saved UTF-8 artifact for requested text. This removes
-unit-count ambiguity and unnecessary body verification during discovery. No new reference database, parser
-platform or backend replacement is required.
+The first useful outcome is a source-backed route through a project: understand its stated purpose, choose a
+relevant responsibility/section, follow its reference to an implementation or related document, and read the
+evidence needed to explain behavior. Existing authored guidance supplies meaning; prepared structure supplies
+locations; the agent connects them. This is not a generated wiki or a search-result-count exercise.
 
 | Order / user result | Change the existing path | Stop condition |
 |---|---|---|
-| 1. Find N documents and read selected retained ranges | [Query recipe](../../crates/search-query/README.md#next-slice-direct-retained-read), native grouped bridge query, protocol/client, daemon and CLI/MCP; move Search window consumers with the new cards | N counts distinct documents; discovery returns their locations without body I/O; Read returns requested old bytes after restart without Search/window/Qdrant; task correctness and the agent/file comparison pass |
-| 2. Find paths and narrow discovery | Paged CONTROL catalogue and selection, Search/bridge, then compact scoped Exact output through its core owners | A known path leads to a read; pages do not materialize the population; filters apply before top-k; scope never widens; formatting preserves Exact coverage and output-committed window cursors |
-| 3. Read sections and follow document links | [Preparation](../../crates/search-prep/README.md#first-structural-producer) plus Inspect/Read/Follow consumers | Markdown headings, enclosing sections and link occurrences have exact retained offsets; local resolution and unsupported fragments are distinct |
-| 4. Add code/document depth for a demonstrated task | Concrete syntax, language-index or format producer using the same representation/reader | Outlines and relations save work on the comparison tasks; producer coverage and ambiguity remain visible |
+| 1. Orient through an existing guide and read the relevant evidence | [Direct Read](../../crates/search-query/README.md#next-slice-direct-retained-read), saved-path/guide resolution in pinned CONTROL, [Markdown preparation](../../crates/search-prep/README.md#first-structural-producer), Inspect/Follow and actual CLI/MCP consumers | Purpose and why-to-read cues lead to the right section/source and an explanation supported by linked passages/direct reads; old refs survive session exit; missing code-navigation coverage stays explicit |
+| 2. Navigate code structure and dependencies | A concrete maintained syntax producer for the first supported language; precise references from a suitable SCIP/LSP producer through the same representation/reader | A real definition/caller/change-impact task reaches the right evidence; duplicate names, revision/configuration and missing coverage stay visible |
+| 3. Extend discovery and corpus scale where the tasks expose a cost | Scoped Search/bridge, catalogue access, source/preparation/publication/read owners | Unknown entrypoints can be found; filters apply before top-k; lookups/updates reuse work and avoid unrelated population scans; actual workload observations support the scale claimed |
 
 Each slice includes a short [agent/file-navigation comparison](TEST_CUTOVER.md#agent-navigation-comparison).
 Update the packaged Skill only when its real tool/schema exists. This table selects connected outcomes, not new
 crates, services, DTO hierarchies or placeholder handlers.
 
-SearchRequest is also used by Search windows: move their count/card validation in the same cutover. Continue pages
-the selected cards; Read opens their text, while Expand keeps only its verified Raw/DecodedUtf8 anchors.
-Exact/window scan semantics remain unchanged. Compact formatting never discards requested
-items or stands in for correct paging. Basic Skill corrections for available selectors can land independently;
-new Search/Read instructions ship with the working handlers.
+Within the first outcome, connect the stateless reader and its existing-citation ref emitter first. Then add scoped
+guide/path resolution and reusable Markdown structure with its actual consumers. Current Prepared v1 has only text
+and unit ranges: structure needs a versioned codec, explicit producer-profile selection/regeneration, preserved old
+reads and the inspected parser dependency. The preparation owner defines that upgrade through existing settings
+and guarded installation; repeating an unchanged Index is not an upgrade.
+Expose purpose passages and descriptive link text through those ordinary reads, not a new intent extractor or
+project registry. A missing guide falls back to available source structure/discovery; authoring a special file
+is not a prerequisite. This first route supports document links into code, not compiler-resolved code callers.
 
-The first outcome remains unqualified until the real 10,000-document comparison passes. The current CONTROL,
-publication and QuerySummary source ceilings must support that corpus; smaller wiring tests cannot close it.
+The current passage Search can supply an entry location and exact Prepared ref. Neither native document grouping,
+a new search profile nor a Search-window format migration is a prerequisite to this outcome. Preserve current
+Search/Exact/window meaning while connecting the new operations. Change ranking, grouping or excerpt policy only
+with the consumer task that needs the change; move its actual shared callers together.
 
-Ranked scope is not a DTO-only extension. The new document query uses one BM25 grouping request with whole-collection
-IDF and removes the current unconditional source-class scoring lanes. Expose the already indexed source_class
-as explicit candidate narrowing through the shared request and grouped query. General source-ID/path sets remain
-unsupported until their real indexed
-projection is connected. Do not post-filter top-k or serialize an entire path scope as an unbounded ID list. Candidate
-narrowing does not isolate scoring statistics; report the actual population. Existing default search must work.
+Ranked scope still needs a real indexed filter, not a DTO-only extension or post-filtered top-k. Candidate narrowing
+does not isolate scoring statistics. General source-ID/path sets remain unsupported until their projection is
+connected; do not serialize an entire path scope as an unbounded ID list.
 
-Address measured scale costs alongside these slices: page catalogues, reuse unchanged bodies/preparation, avoid
+Address measured scale costs alongside these outcomes: page catalogues, reuse unchanged bodies/preparation, avoid
 unnecessary no-op acceptance and share valid verified reads. Measure initial/no-op/small-edit and concurrent
 reading on representative mixed collections. The current 4096-source/8 MiB-object caps, full generation replacement,
 full-object verification and exclusive root ownership are limits, not qualified large-corpus behavior.
@@ -82,7 +83,8 @@ Choose the smallest mechanism that meets those workloads. Prefer maintained engi
 facilities over new custom publication history. Qdrant-specific Stage 3B remains conditional; engine replacement
 is an unselected measured option, not a prerequisite to navigation. Do not add unguarded upserts or drop locks.
 The [donor evidence](../audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#agent-navigation-donors) explains what to reuse.
-This update changes documentation only; progress remains in the existing registry.
+These outcomes remain unimplemented; documentation checks cannot establish understanding or context savings.
+Progress remains in the existing registry.
 
 <a id="minimal-cross-owner-values"></a>
 ## Cross-owner values

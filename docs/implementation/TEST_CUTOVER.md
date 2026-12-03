@@ -91,13 +91,14 @@ the same retained extracted text in the baseline and account separately for extr
 
 | Task | Check the useful outcome |
 |---|---|
-| Find ten documents among 10,000 | Return ten distinct documents in the selected scope; long/repeated matching passages do not consume document slots |
-| Known file/ref and range or heading | Directly read the requested material; no prerequisite ranked search, model call or live window |
-| Unfamiliar Markdown collection | Find the relevant section through paths/headings/links and quote its supporting passage |
-| Definition and callers with duplicate names | Read the right definition and supported relations; distinguish name matches and missing semantic coverage |
-| Claim phrased without the source's exact terms | Reach the relevant passage or honestly fail; literal-marker recall alone does not qualify discovery |
-| Several nearby hits/references | Batch selected reads, merge same-revision overlap and preserve distinct sources; count every follow-up call |
-| Edit, restart and unavailable producer | Old exact refs keep their retained bytes/binding or report unavailable; missing backend/indexer is not a false empty success |
+| Understand an unfamiliar project | Explain its purpose, relevant responsibilities and constraints from sources; choose a useful next read with a reason, not just a file list |
+| Explain a behavior or proposed change | Trace the relevant entrypoint, owner, caller and failure path; identify what would change and which evidence/tests would check it |
+| Navigate a research/document collection | Reach the question, relevant claim, supporting method/result and limitations through sections/references; distinguish a citation from support |
+| Missing, obsolete or conflicting guidance | Use available structure/discovery; preserve conflicts and distinguish authored intent, actual code and agent inference; no custom map is required |
+| Known file/ref and range or heading | Read directly; no prerequisite ranked search, model call or live window; combine overlapping same-revision reads without losing requested material |
+| Definition and callers with duplicate names | Reach the right definition and supported relations; distinguish name matches and missing semantic coverage |
+| Claim phrased without the source's exact terms | Reach supporting evidence or honestly fail; literal-marker recall alone does not qualify discovery |
+| Return after an edit or restart | Reuse available structure/routes; changed inputs/targets are handled, old refs read old retained bytes or report unavailable; count repeated discovery and reading |
 
 Record task correctness and evidence coverage first, then total calls, failed/repeated calls, model-visible
 tokens/bytes, time to sufficient evidence and bytes read/hashed. Include loaded tool schemas/descriptions,
@@ -105,25 +106,32 @@ source/citation overhead, all returned context and repeated input across model t
 separately where observable. Name the tokenizer/model when counting tokens; bytes or sampled estimates are not
 measured model tokens. Keep core I/O, adapter output and actual host transcript as distinct measurements.
 
-Qualify document discovery with an actual corpus of at least 10,000 registered documents and at least ten
-known matching sources. Include one document with many high-scoring matching units, duplicate text at distinct
-source identities, long bodies, non-ASCII paths and heavily escaped text. Request ten documents: native grouping
-must return ten distinct source cards, all must reach CLI/MCP, and document size/formatting must not reduce that
-number. Check source-ID/range/ref routing against the pinned view and request-order/count consistency in SDK and
-Search windows. Cards identify candidate units, not exact substring matches or verified quotations.
+For the first connected outcome, use an authored project guide to choose a responsibility, inspect its relevant
+section/link cue, follow a local reference into code or a document, then read enough evidence to explain a real
+behavior and a failure or counterfactual change. Check every material claim against source. A handler that only
+returns an inventory or hides the same broad reads behind a small reply does not pass. Include a task without a
+curated project map, and do not silently convert a missing structure/relation producer into an empty result.
+Without authored purpose, accept a supported provisional role or purpose-undetermined with concrete locations
+for investigation; do not demand invented certainty. An unmarked older guide remains authored evidence tied to
+its revision, not automatically stale or authoritative. Direct code reads can establish a particular caller/path;
+this does not qualify precise caller enumeration without a language producer.
 
-Compare the new unweighted document ranking on both code and research tasks; no unconditional documentation
-penalty is retained. Count real backend calls and Source/Prepared reads: ordinary location-card discovery must
-perform no retained-body reads. A duplicate-heavy fixture exercises the actual Qdrant grouped API, not a mocked
-list that already contains ten groups. The donor's best-effort limit is not proof of exhaustive coverage. A short
-response stays visible and fails this controlled ten-document case; do not add a refill loop to hide it.
+Exercise the actual Markdown producer and versioned prepared reader: purpose/link cues preserve their source
+ranges. Start with an unchanged guide already prepared as v1; explicit profile selection must regenerate structure,
+same-input/profile reuse must avoid redoing it, and the old ref must still read v1 text. Follow uses the stored link occurrence/destination, not arbitrary caller
+text. After publishing a target edit/removal, the old expected namespace/sequence returns view-changed; after
+reorientation, the unchanged origin is resolved against the new view/target state. Check origin binding and both
+view fields; no silent retargeting. This first document-link route does not qualify code caller navigation.
+Use the definition/caller task when its actual language producer is connected.
 
-The current 4096-source cap blocks this corpus. Record that as unqualified capacity until the actual catalogue,
-publication and summary consumers support it; never reduce the fixture to fit or treat ten-of-4096 as the same
-requirement. A smaller development fixture can check wiring but cannot qualify the requested workload.
+Task correctness comes before savings: a shorter answer with an incorrect causal explanation is a failure. Compare
+all work needed to finish, including repeated reads when returning to a known area. Corpus size is a declared
+property of a scale experiment, not a task invented from a numerical example. The existing source caps, whole-body
+verification and publication costs remain explicit implementation limits; removing one does not establish useful
+understanding. No fixed corpus-count requirement qualifies this navigation outcome.
 
 Measure known-ref reads with Qdrant stopped and after the emitting session/process exits. Test missing
-Source/Prepared, binding mismatch, UTF-8/range boundaries and cancellation through actual CLI/MCP. Index cards
+Source/Prepared, binding mismatch, UTF-8/range boundaries and cancellation through actual CLI/MCP. Emitted references
 can still name unavailable evidence; Read must report its real missing/corrupt state, not a new revision or a
 fabricated quotation. Standalone Read performs no corpus-summary/source-info lookup.
 
@@ -137,20 +145,16 @@ Measure whole-object verification, working memory and actual returned context, n
 Exercise real transport paging separately with oversized requested ranges. Preserve the original target set,
 exact delivered spans and the usable remainder; consume it and verify that the combined delivery contains every
 requested byte. A gap cannot be hidden by later spans. A fitting partial page stays incomplete through the codec;
-no serialized clipping or false Complete. Check the worst-case supported small document-card shape through the
-real codec: it must fit all requested cards. Hard capacity errors and deadlines must remain failures/unfinished
+no serialized clipping or false Complete. Check the actual new navigation/read result shapes through the real
+codec. Hard capacity errors and deadlines must remain failures/unfinished
 work, not successful smaller queries. Do not introduce artificial low context caps merely to make tests pass.
-
-Measure host/schema overhead, duplicate text/structured content and every follow-up call. Correct task completion
-is the gate; lower context/time is a benefit only when observed at the same correctness and useful coverage.
-Exact scanning keeps its separate coverage contract. If the complete workflow loses to targeted file reads,
-simplify the actual retrieval/reader path before adding optional models, graphs or further retrieval stages.
 
 Report cold/warm costs and unchanged/small-edit indexing alongside interactive work for claimed corpus sizes.
 Declare sizes before a run and do not shrink them to fit existing caps. An advantage must preserve correctness
 and save total context/time or provide useful additional coverage. If it loses to targeted file reading without
 that benefit, simplify that route before adding another retrieval/model/graph layer. Existing limits may remain
-explicitly unqualified; a docs change or donor benchmark supplies no ELIOT performance result.
+explicitly unqualified; a docs change or donor benchmark supplies no ELIOT performance result. Exact scanning keeps
+its separate coverage contract.
 
 ## Legacy-test disposition
 

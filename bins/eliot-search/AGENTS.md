@@ -8,5 +8,6 @@ Publication returns generation state/counts only and has no --query/--limit rout
 excerpts and enclosing-unit citations from the daemon's pinned view. Preserve exact excerpt ranges, whole-card OutputLimit,
 8 MiB total framing, safe JSON presentation and actual child exit/reap in [FUNCTIONS.md](FUNCTIONS.md).
 Do not restore raw-score projectors, arbitrary handles or caller-created evidence authority.
-The planned [document discovery/read cutover](../../crates/search-query/README.md#one-shot-search-cutover)
-moves result-count semantics and location cards with all consumers; formatting must not discard requested documents.
+The planned [navigation/read path](../../crates/search-query/README.md#next-slice-direct-retained-read)
+adds exact retained reads and guide/structure navigation through the shared core. Preserve current Search/window
+meaning; render useful reading cues and evidence without a second analysis implementation in the CLI.

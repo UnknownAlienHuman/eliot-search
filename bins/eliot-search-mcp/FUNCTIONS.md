@@ -82,26 +82,21 @@ source-info RPC or CONTROL helper in this adapter.
 
 ## Next model-facing projection
 
-The full Terminal JSON above is current behavior. The planned [Search/Read cutover](../../crates/search-query/README.md#one-shot-search-cutover)
-returns distinct document cards from the indexed catalogue and verifies requested text through `eliot_read`.
-Search limit counts documents, independent of snippet or formatting size; existing defaults remain unchanged.
-Return every selected card with its available saved path, candidate unit/range and read ref. Do not invent titles
-or call an indexed location a verified quotation. Read supplies exact text and its verified source binding.
+The full Terminal JSON above is current behavior. The planned
+[navigation/read path](../../crates/search-query/README.md#next-slice-direct-retained-read) supplies project purpose
+and reading cues from ordinary sources, scoped outlines/links and direct retained text. The core owns selection,
+structure and verification; MCP does not add its own reasoning loop or project map.
 
-The r1 ref addresses an exact Prepared artifact. Search obtains its ObjectRef from pinned CONTROL; Read checks
-the artifact and embedded binding. Ship the ref emitter and real reader together. Keep a single text-compatible
-result, share source metadata and omit irrelevant internal diagnostics. Do not add a duplicate full structured
-copy, select a smaller ranked prefix in the adapter, or introduce a model-byte-budget parameter.
+Present enough source-backed meaning to choose the next read: a relevant authored cue or verified excerpt can be
+more useful than a list of paths. Share source headers, expose copyable exact read refs, preserve actual result
+units and gaps, and omit irrelevant internals. Do not duplicate the full result as both text and structured content.
+Current Search excerpts/counts and window anchors retain their meaning; a Read addition does not require their
+replacement with document cards. Metadata-only locations never pretend to be verified quotations.
 
-The actual RPC/frame caps still apply. A large delivery needs explicit page/remainder semantics or a typed
-capacity failure; it cannot become a successful smaller query. The supported small document-card response must
-fit whole. Count actual host/schema overhead and all follow-up reads in the comparison.
-
-Move Search window cards/counts and SDK validators with this change. Show requested versus returned document
-counts; use Read for location-card text rather than treating the card as an Expand anchor. Exact/window scan coverage and existing
-control results retain their own semantics; formatting cannot change their result set or committed cursor.
-SDK checks continue to distinguish indexed locations from verified text. Update schemas/examples and the packaged
-Skill with the implemented handlers. This documentation does not deliver the new tool or prove context savings.
+Ship the ref emitter and actual reader together. Keep real transport paging/remainders visible, with no silent
+loss of requested work. Count actual host/schema overhead and every follow-up read in the task comparison.
+Update schemas/examples and the packaged Skill when handlers exist. This page does not deliver the new tools or
+prove context savings.
 
 ## Ownership, cancellation and shutdown
 
