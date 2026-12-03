@@ -83,22 +83,103 @@ Planned, not implemented. Begin with the existing saved UTF-8 identity represent
 contained in ranked/decoded evidence. Protocol/client and CLI/MCP carry one bounded range or a small explicit
 batch; one deadline and aggregate output/read budget cover the whole operation.
 
+### First public contract
+
+Add one Read branch to the existing one-shot request/outcome, SDK and worker. MCP exposes `eliot_read` with
+`targets: [{read_ref, start, end}]` and optional `max_output_bytes`; the existing timeout applies. CLI exposes
+`read --range REF START END [--range REF START END ...] [--max-output-bytes N]` with its existing root/daemon
+settings. Both use the same request and validation. These names are selected for implementation, not available commands.
+One-shot `eliot_search` and CLI `search --query TEXT [--max-output-bytes N]` expose the same option. Carry it in
+the one-shot Query/Read wire envelope and SDK call; keep SearchRequest's query/limit meaning and the nested
+WindowQuery shape unchanged. Read's request body carries targets. Do not accept an ignored budget on legacy
+Exact/window requests. Omitted one-shot budgets use the default below.
+
+The reference spelling is `r1:<object-format>:<byte-length>:<blake3>`: Prepared kind is implied, numeric fields
+are canonical decimal without leading zeroes, and the digest is 64 lowercase hexadecimal characters. Validate
+against the existing Prepared ObjectRef limits; currently object-format is 1. Reject unknown ref/object versions
+and malformed tokens before storage I/O. The token identifies the complete saved artifact, whose checked
+PreparedBinding supplies source namespace/ID, registration revision, input ObjectRef and settings. Those facts
+need not be copied into the token. The configured data root chooses the object store; no generation or window
+is encoded. Identical Prepared refs identify the same representation; equal Source content alone does not.
+
+The Read outcome carries the processed prefix's per-target status and request index, verified source binding
+and Source/Prepared refs for content, exact emitted ranges/text, a stop reason and optional next target/byte
+position. Use the existing object/range primitives; do not fill generation, point ID or CONTROL row_revision
+with made-up values to fit a Search/Raw citation. Compact output groups a representation header once and keeps
+the target/range outcomes correlated; full diagnostic fields remain inside the validated SDK result.
+
+The first emitters are successful validated one-shot Search and Read results. Saved DecodedUtf8 evidence has
+the required Prepared binding too, but its public ref projection follows with its own connected output change;
+do not ask the model to reconstruct a token from internal fields. Raw-only results and gaps have no invented
+Prepared ref. A saved path may accompany a search ref as historical display metadata;
+it is absent from the artifact and cannot be reconstructed by Read. Read explicitly omits QuerySummary and
+source_info lookup, even if the reusable client has those options enabled. Validate their absence for Read;
+do not open a published view just to satisfy today's Search/Exact summary validator.
+
+| Initial bound | Selected behavior |
+|---|---|
+| Targets | 1..64, using the existing MAX_ITEMS bound; the existing request-frame ceiling also applies |
+| Model-facing result | max_output_bytes defaults to 16 KiB; accepted range 1 KiB..64 KiB; one aggregate serialized compact result, including refs, headers, gaps and stop/resume metadata |
+| Integrity reads | Admit at most 72 MiB of distinct declared object lengths per Read, charged before attempts including misses: the existing 64 MiB Prepared plus 8 MiB Source ceilings; per-object limits still apply |
+| Execution | One original deadline/cancellation context for the whole batch; no per-item reset |
+
+These are initial implementation bounds, not measured optimal values or large-corpus qualification. The output
+limit counts UTF-8 bytes of the actual compact result document, before the outer MCP JSON-RPC envelope; it is
+not a token limit. Existing 8 MiB private/16 MiB MCP ceilings remain separate safety limits. Before body reads,
+bound candidate ranges/counts and reserve metadata using the compact schema's size bounds. After verification,
+the daemon uses one pure compact projection/counting serializer at the existing protocol boundary to fit exact
+UTF-8 ranges before completing its terminal. CLI/MCP reuse that same projection after SDK validation and must
+not select different content. Exact escaped text size is known only after reading the retained text.
+
+### Batch and failure behavior
+
+Process targets in input order and retain their request indices. Half-open ranges address saved UTF-8 text;
+start/end must be in bounds and on UTF-8 boundaries, including a valid empty range. Coalesce overlapping bytes
+only for identical Prepared refs: covered_by names an earlier target index and its exact returned range in this
+response, followed by only the new spans. Resume offsets remain in the original target's coordinates. Disjoint ranges
+and different source bindings remain distinct. Return exact emitted ranges; no line-count-only bound.
+
+Charge a new Prepared length before its read and a newly discovered input Source length before its read.
+Account each distinct object once; request-local verified buffers/borrowed views allow later targets to reuse
+it within that same 72 MiB ceiling. Do not hold copies in an unbounded cache. Reserve result headers and stop
+metadata before acquiring bodies; use bounded UTF-8 range planning and that same compact serializer's actual encoded
+size, not text length alone. No extra corpus scan or persistent cache is required.
+
+| Condition | Result |
+|---|---|
+| Malformed request/ref, unknown version or unsupported representation | Typed request failure before content; no implicit decode/fallback |
+| Missing Prepared or its required Source | Per-target unavailable with the missing kind; later targets may proceed |
+| Other object/store I/O errors | Preserve the owner's typed failure; a transient failure is not missing evidence |
+| Invalid/out-of-bounds/non-UTF-8 range | Per-target invalid range; no content for that target |
+| Corruption, invalid saved binding or identity-map mismatch | Fail the complete batch; emit no evidence cards from that terminal |
+| Output or read-work limit | Complete usable prefix plus reason and next target index; if part of a range was emitted, include its next byte offset |
+| Deadline/cancellation or transport failure | Existing typed terminal/cleanup behavior; do not relabel it a completed partial read |
+
+A resume position only identifies the remainder of the caller's original request; it holds no session or durable
+state. Stop before the next expensive step when the work limit cannot admit it. If even one bounded item/header
+cannot fit the requested output budget, return a small typed budget refusal rather than an empty success. No
+post-serialization clipping, fabricated complete result or full request echo. Core/SDK validate target correlation,
+refs, emitted ranges and the remainder; compact presentation preserves every material outcome.
+
+### Existing execution path
+
 1. Add the read branch to the existing [framed worker](../../bins/eliot-searchd/src/framed_search.rs) after opening
    the root but before its unconditional pin_published call. A standalone ref needs no current/old generation,
    Search, Exact, QueryWindow or backend connection. Keep the root guard through terminal flush/stream closure.
 2. Read the exact Prepared ObjectRef with the [object reader](../search-source/search-revision-store/FUNCTIONS.md).
    Use [inspect_prepared_utf8](../search-prep/search-unitizer/src/prepared.rs) to validate the real saved
-   binding, then compare expected source namespace/ID/input and any supplied registration/unit facts. Resolve
-   neither an ID nor a path to the latest source as a substitute.
+   binding and derive namespace/ID/input/settings from it. When converting a current citation to a ref, preserve
+   its checked Prepared association. Resolve neither an ID nor a path to the latest source as a substitute.
 3. Preserve the source/prepared integrity and identity-map checks used by
    [visit_representation](../../bins/eliot-searchd/src/decoded_exact.rs), sharing a concrete reading helper where
-   callers overlap. Read each distinct embedded Source at most once in the batch. The stored binding,
+   callers overlap, including the exact saved-text-versus-Source byte comparison. Read each distinct embedded
+   Source at most once in the batch. The stored binding,
    not a request-supplied digest echo, establishes the source association. Missing either required object is
    unavailable; corruption/binding mismatch is failure. A raw-only ref without retained source-binding evidence
    does not acquire fabricated historical identity.
 4. Validate requested half-open ranges and UTF-8 boundaries against the retained representation; an old hit's
    unit/range can anchor validation but does not confine a deliberately requested parent/adjacent read to one
-   search chunk. Merge overlap within the same revision, keep different revisions separate, and return exact
+   search chunk. Merge overlap for the same Prepared ref, keep different bindings separate, and return exact
    content/ranges with an unprocessed-tail/limit indication when applicable.
 5. Produce a copyable self-contained read reference from verified facts. It must locate and validate the same
    retained representation after restart without a session lookup or new durable handle registry. Opaque
@@ -112,6 +193,8 @@ The first implementation still reads/hashes complete Source and Prepared objects
 the batch and measure it. Do not advertise cheap random I/O, zero-copy storage or large-file support from a bounded
 returned slice. Keep cancellation, object ceilings and the stopped-root collector's existing exclusion. Broader
 reader concurrency and format/storage improvements need their own actual lifetime and cost evidence.
+
+## Next slice: paged catalogue
 
 The next catalogue slice adds bounded saved-path/ID lookup and paging to CONTROL. Current
 [source_inventory](../search-control-redb/src/publication.rs) returns a whole Vec; wrapping that in a paginated

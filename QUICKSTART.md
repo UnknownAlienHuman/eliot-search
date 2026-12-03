@@ -53,7 +53,8 @@ not values to copy.
 The builder does not initialize/copy a dataset. The [package guide](integrations/eliot-search/README.md)
 gives native installation mappings and invocation prerequisites; no checkout or global PATH is required.
 
-All five use the unchanged canonical Skill. Codex 0.161, Claude Code 2.1.278, signed AGY CLI 1.5.3 and
+The five recorded runs used the same Skill revision. Current source clarifies local Exact scoping; it has not
+been repackaged or replayed in those clients. Codex 0.161, Claude Code 2.1.278, signed AGY CLI 1.5.3 and
 OpenCode 2.0.32 passed their selected native context/answer paths on v3. Current owned registrations target
 package-v4; those four model workflows were not replayed. OpenCode's qualified scope uses the recorded explicit
 Nemotron free model/session-only cap and corrected answer chronology. Keep client allowlists session-scoped.
@@ -65,7 +66,7 @@ entry was removed; other settings/ACL and the Skill were preserved. JSON config 
 not the current Desktop route. No Cowork qualification is claimed.
 
 Main ed8ce5b4 contains only Open schema/description clarification with equivalent validation and unchanged
-DTO/parser/handlers. Matching v4 package/schema/pin checks passed; the CLI/daemon and Skill are unchanged.
+DTO/parser/handlers. Matching v4 package/schema/pin checks passed; the CLI/daemon and Skill were unchanged at that revision.
 The observed g1 inventory is the registered selection of 361 sources, gap0, not a whole-repository guarantee.
 Saved paths remain historical with live_status:not_checked; known CONTROL lag does not verify current files.
 

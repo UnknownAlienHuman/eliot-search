@@ -109,6 +109,21 @@ missing Source/Prepared, UTF-8/range boundaries, overlapping batch ranges, aggre
 cancellation through real CLI/MCP consumers. Inspect has a separate metadata-only I/O check. First-slice read
 measurements must include the current full-object verification, not only the emitted range.
 
+For the first slice, fix one repository revision and a real Markdown/source passage before running either path.
+Give both agents the same initial excerpt and requested surrounding byte ranges; ELIOT gets its actual emitted
+ref, file tools get the matching revision/path. Ask for the same supporting quotation and explanation. Close
+the emitting session and stop Qdrant, then include two overlapping targets for that same representation. The
+read path must use one call, preserve exact bytes and avoid returning overlap twice; no discovery or live window
+is needed. Compare the complete transcript and actual full-object I/O with bounded reads of the same saved file.
+
+Exercise the default compact budget, a smaller caller budget and exhaustion inside a range and between targets.
+Verify complete parseable output with usable refs/remainder and no false completeness; the shared counter must
+equal the actual returned compact bytes. Measure outer RPC and host-inserted context separately. For one-shot
+Search, a budget stop must preserve a valid ranked prefix; it cannot mint refs for gaps or Raw-only evidence.
+Legacy Exact/windows keep their existing delivery/cursor semantics until their own connected budget change.
+Correctness and byte caps are first-slice gates. Report a context/time advantage only when observed; otherwise
+record the actual limiting read/projection cost and simplify it before adding optional retrieval/model/graph depth.
+
 Report cold/warm costs and unchanged/small-edit indexing alongside interactive work for claimed corpus sizes.
 Declare sizes before a run and do not shrink them to fit existing caps. An advantage must preserve correctness
 and save total context/time or provide useful additional coverage. If it loses to targeted file reading without

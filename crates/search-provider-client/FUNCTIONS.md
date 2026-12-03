@@ -35,11 +35,11 @@ new CLI launcher flag or source_info lookup RPC. The client validates source_inf
 and its typed/bounded shape; it does not verify the live path. NotChecked and Unavailable are annotation state,
 not permission to replace invalid evidence with live files or empty success.
 
-The new [eliot-search-mcp consumer](../../bins/eliot-search-mcp/FUNCTIONS.md) uses the existing SDK and defaults
-its tool request annotation choice on. Candidate3 has CORE/MCP SOURCE PASS with the reviewed transport/handle/
-output P2 items closed and Sol-accepted SELECTED_NATIVE_PASS, including cleanup/continuation. Native operational
-host model/context work remains pending in [AD1](../../docs/audit/ANALYSIS_REGISTRY.md#agent-delivery);
-four updated coding-client MCP entries do not prove that runtime path.
+The [eliot-search-mcp consumer](../../bins/eliot-search-mcp/FUNCTIONS.md) uses this SDK and defaults its tool
+request annotation choice on. [AD1](../../docs/audit/ANALYSIS_REGISTRY.md#agent-delivery) records the accepted
+native-client scopes separately from earlier Candidate3 source/SDK checks; configuration alone proves no model workflow.
+The planned [standalone Read](../search-query/README.md#next-slice-direct-retained-read) uses the same one-shot
+client but explicitly requests no corpus summary or source-info lookup.
 
 ## Actual I/O and cleanup
 

@@ -1,9 +1,13 @@
 # Working on ELIOT Search
 
-Read the [work register](docs/audit/ANALYSIS_REGISTRY.md#work-register), take the first ready unfinished task, then its current
-[delivery stage](docs/implementation/README.md#delivery-sequence), then only its owner recipe and actual callers.
+Read the [next task](docs/audit/ANALYSIS_REGISTRY.md#resume), its row in
+[next product work](docs/implementation/README.md#next-product-work), then only its owner recipe and actual callers.
 The [working guide](docs/implementation/WORKING_GUIDE.md) gives commands, checks and update rules;
 the [code map](docs/implementation/CODE_MAP.md) identifies real entrypoints.
+Read the linked section first; follow another owner only to resolve a boundary this change touches. Historical
+qualification, the full package map and every linked recipe are not startup context. Delegate bounded questions
+with paths; return findings and source locations rather than copies of the documents. Stop discovery once the
+input, owner, output, failures and check for the selected change are known.
 
 ## Product boundary
 
@@ -28,7 +32,8 @@ Do not replace code with receipts, hashes, status tables or a new lifecycle fram
 ## Check and publish
 
 After code, run the smallest locked check and Clippy for changed owners and real consumers; include real binaries
-when wiring changes. Tests and broad qualification follow the working product, not this documentation task.
+when wiring changes. Before landing source, run the [merge gate](docs/implementation/WORKING_GUIDE.md#merge-gate).
+Broad native/relevance/scale qualification has its own scope; prose-only edits require no Rust run.
 For docs, check links/anchors, whitespace, source claims and agreement with the owning rule.
 
 Update the owning recipe once, its affected incoming links and the existing registry's next step/checks. Recheck

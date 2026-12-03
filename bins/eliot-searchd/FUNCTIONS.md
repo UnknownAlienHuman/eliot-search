@@ -181,10 +181,12 @@ allocation or reply-budget failure is typed Unavailable; it does not suppress re
 False/omitted requests retain legacy output without annotations. Optional hint bytes count within existing private
 frame limits; the hint never becomes evidence identity or a separate public source_info RPC.
 
-The new [MCP binary](../eliot-search-mcp/FUNCTIONS.md) is a separate rmcp JSON-RPC consumer over QueryClient /
+The [MCP binary](../eliot-search-mcp/FUNCTIONS.md) is a separate rmcp JSON-RPC consumer over QueryClient /
 OwnedQuerySession. eliot-searchd remains the private owned-child endpoint, not an MCP server by renaming its argv.
-Candidate3 has CORE/MCP SOURCE PASS with all reviewed P2 items closed. Native five-client delivery remains
-IN_PROGRESS in [AD1](../../docs/audit/ANALYSIS_REGISTRY.md#agent-delivery); no public client runtime acceptance is claimed.
+[AD1](../../docs/audit/ANALYSIS_REGISTRY.md#agent-delivery) records accepted five-client scopes separately from
+earlier Candidate3 source checks; neither qualifies a later source change. The next
+[standalone Read](../../crates/search-query/README.md#next-slice-direct-retained-read) branches before published-view
+pinning and does not use this captured-source hint path.
 
 ## FIRST RAW execution
 

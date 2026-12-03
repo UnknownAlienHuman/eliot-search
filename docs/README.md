@@ -8,7 +8,7 @@ Choose one route; do not load the whole documentation tree.
 | Task | Read |
 |---|---|
 | Understand what to build | [Architecture](architecture/README.md), [local scope](architecture/LOCAL_SCOPE.md) |
-| Continue implementation | [Work register](audit/ANALYSIS_REGISTRY.md#work-register) → first ready task → its owner |
+| Continue implementation | [Next task](audit/ANALYSIS_REGISTRY.md#resume) → selected [product slice](implementation/README.md#next-product-work) → its owner and actual callers |
 | Remove or consolidate a package | [Complete workspace map](audit/WORKSPACE_MEMBER_DISPOSITION_2026-10-21.md#package-register) |
 | Find the actual files/callers | [Code map](implementation/CODE_MAP.md) |
 | Check a change / update documentation | [Working guide](implementation/WORKING_GUIDE.md) |
@@ -27,7 +27,8 @@ Choose one route; do not load the whole documentation tree.
 ## Authority and maintenance
 
 Architecture/local scope own the product boundary. Implementation owns order and cross-owner meaning.
-Each owner's FUNCTIONS.md owns its algorithm and failure behavior. AGENTS.md owns editing constraints;
+Each owner's FUNCTIONS.md owns its algorithm and failure behavior; the query README currently owns the first
+direct-read integration recipe. AGENTS.md owns editing constraints;
 READMEs route readers; the registry records current evidence and next work. Do not copy an algorithm into them.
 
 [Update rules](implementation/WORKING_GUIDE.md#what-to-update) specify which files change with each kind of work.

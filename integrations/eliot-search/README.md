@@ -116,7 +116,9 @@ registers the MCP server nor makes local stdio a cloud connector.
 
 Artifact creation, native configuration/enablement, Skill discovery/use and actual MCP work are separate
 outcomes. All five recorded native scopes are accepted in [AD1](../../docs/audit/ANALYSIS_REGISTRY.md#agent-delivery).
-The unchanged canonical Skill SHA256 is 3DC3E8F73AD6E827DC1A3EF6C3208875BC593CE599F678947D73AE4D86D1242C.
+The Skill used by those recorded runs had SHA256 3DC3E8F73AD6E827DC1A3EF6C3208875BC593CE599F678947D73AE4D86D1242C.
+Current source adds explicit narrowing for local Exact claims; that instruction-only revision has not been
+repackaged or replayed in native clients. It adds no tool or runtime capability.
 Four native coding-client copies and Desktop account upload/enablement (by you, v1) are retained; actual native
 chats selected the account Skill. Existing custom Skills and client/profile entries were preserved.
 

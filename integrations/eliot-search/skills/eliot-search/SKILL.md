@@ -17,7 +17,9 @@ For question answering, stay read-only: do not implicitly index, publish, prepar
   and a high score does not establish identity, correctness or completeness.
   Cite the returned `excerpt` byte range for the quoted text and keep the enclosing retained-unit citation.
 - For a literal predicate, use `eliot_exact`: `raw` over saved undecoded Source bytes or `decoded_utf8` over the
-  actual saved Prepared UTF-8 representation. Follow its input schema and supported encodings. Honor the declared published inventory
+  actual saved Prepared UTF-8 representation. Narrow to the known source IDs or supported saved path/class scope
+  for a local claim; scan all published sources only for a corpus-wide question. `limit` bounds returned matches,
+  not scan work. Follow its input schema and supported encodings. Honor the declared published inventory
   and each capability's selection support; never widen an unknown or empty selection. New unpublished heads
   and current filesystem contents do not silently join that scope.
 - Report scan completeness separately from output limits. Claim a negative only when the operation verifies

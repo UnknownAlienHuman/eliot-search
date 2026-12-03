@@ -1,8 +1,9 @@
 # Working on query and results
 
-Read [query semantics](README.md), the current [delivery stage](../../docs/implementation/README.md#delivery-sequence)
-and the affected owner/callers. Connect the real handler to pinned evidence and bounded output; no recipe/plan,
+Read the affected section of [query semantics](README.md), the selected [product slice](../../docs/implementation/README.md#next-product-work)
+and the affected owner/callers. Connect the real handler to verified retained evidence and bounded output; no recipe/plan,
 grant, ticket, scheduler or second result store.
+Search/Exact use a pinned published view; standalone Read uses its checked PreparedBinding without that pin.
 
 Search uses the [lexical profile](../search-lexical/FUNCTIONS.md) through the private bridge. Exact scans retained
 sources independently. Continue/Expand use the [window owner](search-continuation/FUNCTIONS.md). Optional operations
