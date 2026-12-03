@@ -24,13 +24,15 @@ The product works without a model, agent controller or ELIOT integration.
 | Operation | Required behavior |
 |---|---|
 | Inspect | Bounded source inventory and available document/code structure, locations, freshness observations and gaps; no complete corpus read or generated architectural verdict. |
-| Search | Ranked starting points within an explicit/default scope, with short useful excerpts, locations and reasons for grouping. Narrow before top-k. |
+| Search | Find the requested number of distinct documents in the selected scope; return ranked locations and read references. Matching passages belong to their document, not extra document slots. Narrow before top-k. |
 | Read | Direct bounded reading of a known source revision and range or structural element, including a small batch of references; no prior search match or window is required. |
 | Follow | Traverse source-backed document links, imports, definitions or references when a concrete producer supplies them. Preserve ambiguity and unavailable relations. |
 | Exact | Evaluate a stated predicate over a named inventory and representation, reporting actual coverage, matches, incomplete work and gaps. |
 
 These are responsibilities, not prescribed tool names, DTOs or packages. Comparison and explanation consume
 these operations and their evidence; Search does not own the agent's reasoning or task plan.
+Count the unit the operation promises: documents for collection discovery, occurrences for Exact, symbols for
+a supported symbol lookup. Grouping document results must not erase distinct occurrences or symbols in those tasks.
 
 Known evidence takes the direct-read path. A known path is resolved in the selected catalogue, not searched as
 body text. Only ranked discovery needs the retrieval engine; retained reads and available structural navigation
@@ -44,16 +46,24 @@ or signatures, then expose selected bodies and nearby dependencies. A broad map 
 never parse or rank the whole collection again just to answer a small navigation request. Prepare reusable
 structure by changed source; preserve ordinary text access when a structural producer is absent.
 
-Every response has an aggregate budget including excerpts, metadata, citations, gaps and batch overhead. Per-file
-or per-item limits alone are insufficient. Apply selection and output planning before unnecessary body reads;
-return usable references and explicit limits instead of silently cutting a result. Byte limits are enforceable
-without choosing a model; a token estimate names its tokenizer/estimation method and is not an exact token cap.
+The requested operation determines the work: finding ten documents means selecting ten distinct documents,
+reading a range means returning that range, and an exhaustive check means examining its declared scope. A smaller
+snippet, compact formatting or a transport page must not change the selected documents, their order or the task's
+completion state. If ranked discovery returns fewer candidates, report that shortfall without inventing documents
+or proving absence.
+If execution is interrupted, report unfinished work; a response-size cutoff is not a successful smaller search.
 
-The model-facing result is a compact projection of verified evidence, not a dump of internal storage/protocol
-records. Keep a readable location, a reusable exact read reference, useful text and material scope/coverage facts.
-Share source metadata across hits, merge overlapping reads and expose only new context on expansion. Preserve
-validation internally; omitting diagnostic repetition does not permit losing citation identity or failure facts.
-No persistent conversation memory or new result registry is needed for this projection.
+Save context through useful representations: document/location cards for discovery, headings/signatures for
+orientation, and requested text for reading. Search can resolve indexed locations from a pinned catalogue without
+reading and hashing every source body. Such locations are navigation observations; Read verifies retained bytes
+before returning quoted evidence. Do not label an indexed location as an exact textual match or verified quotation.
+Share source metadata, merge overlapping reads and omit internal diagnostics from ordinary output. Read references
+need no conversation memory or new result registry.
+
+Frame sizes, allocations, cancellation and deadlines are engineering constraints. Page or stream large deliveries
+without silently lowering the logical result count; unsupported capacity is an explicit failure, not a narrower
+successful task. Do not add a default model-byte/token quota to decide which requested results exist. Optional
+context summaries may select what to show, but cannot stand in for a requested complete list or exact read.
 
 ## Source and representation model
 
@@ -68,7 +78,7 @@ its own representation, transform identity, coordinates and known losses; its of
 
 Preserve useful hierarchy: collection → source → section/function/table → range. Prepared structure and observed
 links carry source coordinates and producer identity. Retrieval units and reading context need not be identical:
-find a small useful passage, then read its parent or adjacent ranges within budget. Unsupported structure remains
+find a small useful passage, then read its requested parent or adjacent ranges. Unsupported structure remains
 explicit; it never blocks ordinary supported text search. Individual parsers/extractors extend this same path.
 
 ## Result contract
@@ -119,8 +129,10 @@ or useful coverage needs simplification; a small final snippet alone is not succ
 ## Invariants
 
 **One source of evidence.** Immutable source/prepared data and its coordinates establish citations. Retrieval
-indexes are rebuildable derived state; control storage holds compact application metadata. Backend hints or
-echoed digests do not substitute for the retained reader's real integrity and binding checks.
+indexes are rebuildable derived state; control storage holds compact application metadata. Discovery checks index
+routing against the pinned catalogue; a read checks the actual retained bytes and binding. A navigation reference
+does not assert that its body was just read, remains available or proves a claim. Backend hints or echoed digests
+do not substitute for integrity checks when returning text as evidence.
 
 **One coherent view and scope.** Discovery and corpus operations use one published view and a non-widening source
 selection. Reads/follows within that view stay in its scope. A standalone citation read binds its exact retained

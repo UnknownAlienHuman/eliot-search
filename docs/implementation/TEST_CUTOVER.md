@@ -91,6 +91,7 @@ the same retained extracted text in the baseline and account separately for extr
 
 | Task | Check the useful outcome |
 |---|---|
+| Find ten documents among 10,000 | Return ten distinct documents in the selected scope; long/repeated matching passages do not consume document slots |
 | Known file/ref and range or heading | Directly read the requested material; no prerequisite ranked search, model call or live window |
 | Unfamiliar Markdown collection | Find the relevant section through paths/headings/links and quote its supporting passage |
 | Definition and callers with duplicate names | Read the right definition and supported relations; distinguish name matches and missing semantic coverage |
@@ -104,35 +105,46 @@ source/citation overhead, all returned context and repeated input across model t
 separately where observable. Name the tokenizer/model when counting tokens; bytes or sampled estimates are not
 measured model tokens. Keep core I/O, adapter output and actual host transcript as distinct measurements.
 
-Measure known-ref reads with Qdrant stopped and after the emitting session/process exits. Test binding mismatch,
-missing Source/Prepared, UTF-8/range boundaries, overlapping batch ranges, aggregate budget exhaustion and
-cancellation through real CLI/MCP consumers. Inspect has a separate metadata-only I/O check. First-slice read
-measurements must include the current full-object verification, not only the emitted range.
+Qualify document discovery with an actual corpus of at least 10,000 registered documents and at least ten
+known matching sources. Include one document with many high-scoring matching units, duplicate text at distinct
+source identities, long bodies, non-ASCII paths and heavily escaped text. Request ten documents: native grouping
+must return ten distinct source cards, all must reach CLI/MCP, and document size/formatting must not reduce that
+number. Check source-ID/range/ref routing against the pinned view and request-order/count consistency in SDK and
+Search windows. Cards identify candidate units, not exact substring matches or verified quotations.
 
-For the first slice, fix one repository revision and a real Markdown/source passage before running either path.
-Give both agents the same initial excerpt and requested surrounding byte ranges; ELIOT gets its actual emitted
-ref, file tools get the matching revision/path. Ask for the same supporting quotation and explanation. Close
-the emitting session and stop Qdrant, then include two overlapping targets for that same representation whose
-complete compact response fits the default budget. This read must use one call, preserve exact bytes and avoid
-returning overlap twice; no discovery or live window is needed. Compare the complete transcript and actual
-full-object I/O with bounded reads of the same saved file.
+Compare the new unweighted document ranking on both code and research tasks; no unconditional documentation
+penalty is retained. Count real backend calls and Source/Prepared reads: ordinary location-card discovery must
+perform no retained-body reads. A duplicate-heavy fixture exercises the actual Qdrant grouped API, not a mocked
+list that already contains ten groups. The donor's best-effort limit is not proof of exhaustive coverage. A short
+response stays visible and fails this controlled ten-document case; do not add a refill loop to hide it.
 
-Exercise the default compact budget, a smaller caller budget and exhaustion inside a range and between targets.
-The oversized/tight-budget cases may require explicit resume calls; count them separately from the fitting one-call case.
-Include disjoint then bridging same-ref targets [0,2), [4,6), [1,5): the result's spans cover [0,6) once. If the
-third target stops after adding [2,3), its delivered range is [1,3) and next offset is 3; the existing [4,6) span
-does not hide the [3,4) gap. Verify this grouped-span/target correlation through SDK and actual output.
-Verify complete parseable output with usable refs/remainder and no false completeness; the shared counter must
-equal the actual returned compact bytes. Measure outer RPC and host-inserted context separately. For one-shot
-Search, a budget stop must preserve a valid ranked prefix; it cannot mint refs for gaps or Raw-only evidence.
-Use more distinct nominated groups than fit a small compact budget and count actual object reads: hydration
-must stop with the prefix plus at most one group of sizing lookahead. A prefix stopped by that compact budget
-but fitting the 8 MiB private frame must still serialize as OutputLimit. An unstopped nomination set stays
-Complete; private-frame exhaustion stays OutputLimit. These checks exercise producer-to-codec propagation,
-not only the final document's size.
-Legacy Exact/windows keep their existing delivery/cursor semantics until their own connected budget change.
-Correctness and byte caps are first-slice gates. Report a context/time advantage only when observed; otherwise
-record the actual limiting read/projection cost and simplify it before adding optional retrieval/model/graph depth.
+The current 4096-source cap blocks this corpus. Record that as unqualified capacity until the actual catalogue,
+publication and summary consumers support it; never reduce the fixture to fit or treat ten-of-4096 as the same
+requirement. A smaller development fixture can check wiring but cannot qualify the requested workload.
+
+Measure known-ref reads with Qdrant stopped and after the emitting session/process exits. Test missing
+Source/Prepared, binding mismatch, UTF-8/range boundaries and cancellation through actual CLI/MCP. Index cards
+can still name unavailable evidence; Read must report its real missing/corrupt state, not a new revision or a
+fabricated quotation. Standalone Read performs no corpus-summary/source-info lookup.
+
+For the read comparison, fix a real Markdown/source passage and the same requested surrounding ranges for both
+paths. ELIOT receives its emitted ref; file tools receive the matching revision/path. Ask for the same quotation
+and explanation. Two overlapping ranges whose complete response fits the real transport must take one Read call,
+return all requested bytes and omit repeated overlap. Include same-ref targets [0,2), [4,6), [1,5): shared spans
+cover [0,6) once while every target remains correlated. No model-size or aggregate-read quota can omit a target.
+Measure whole-object verification, working memory and actual returned context, not just the tiny emitted range.
+
+Exercise real transport paging separately with oversized requested ranges. Preserve the original target set,
+exact delivered spans and the usable remainder; consume it and verify that the combined delivery contains every
+requested byte. A gap cannot be hidden by later spans. A fitting partial page stays incomplete through the codec;
+no serialized clipping or false Complete. Check the worst-case supported small document-card shape through the
+real codec: it must fit all requested cards. Hard capacity errors and deadlines must remain failures/unfinished
+work, not successful smaller queries. Do not introduce artificial low context caps merely to make tests pass.
+
+Measure host/schema overhead, duplicate text/structured content and every follow-up call. Correct task completion
+is the gate; lower context/time is a benefit only when observed at the same correctness and useful coverage.
+Exact scanning keeps its separate coverage contract. If the complete workflow loses to targeted file reads,
+simplify the actual retrieval/reader path before adding optional models, graphs or further retrieval stages.
 
 Report cold/warm costs and unchanged/small-edit indexing alongside interactive work for claimed corpus sizes.
 Declare sizes before a run and do not shrink them to fit existing caps. An advantage must preserve correctness

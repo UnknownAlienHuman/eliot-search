@@ -41,14 +41,15 @@ data and remove the displaced route/dependencies. Do not build a provider framew
 
 The December 2026 product priorities extend the recorded V1/AD1 scope; the following outcomes are not delivered.
 
-The first useful slice is direct reading, ahead of ranked scope: a scoped search still cannot read a known
-citation. The existing saved UTF-8 artifact already carries its source binding; no new reference database,
-parser platform or backend replacement is needed to expose it.
+The first useful slice is document discovery plus direct reading. Reuse Qdrant's native source grouping and
+existing CONTROL locations for document cards, then the saved UTF-8 artifact for requested text. This removes
+unit-count ambiguity and unnecessary body verification during discovery. No new reference database, parser
+platform or backend replacement is required.
 
 | Order / user result | Change the existing path | Stop condition |
 |---|---|---|
-| 1. Read a known retained range, including a small batch | [Query read recipe](../../crates/search-query/README.md#next-slice-direct-retained-read), protocol/client, daemon and CLI/MCP; compact one-shot Search/Read after SDK validation | A returned ref reads exact old bytes after restart without Search/Exact/window/Qdrant; errors/limits are explicit; correctness and the aggregate compact cap pass the first-slice comparison |
-| 2. Find paths and narrow discovery | Paged CONTROL catalogue and selection, Search/bridge, then compact scoped Exact/window output through their core owners | A known path leads to a read; pages do not materialize the population; filters apply before top-k; scope never widens; compact limits preserve Exact coverage and output-committed window cursors |
+| 1. Find N documents and read selected retained ranges | [Query recipe](../../crates/search-query/README.md#next-slice-direct-retained-read), native grouped bridge query, protocol/client, daemon and CLI/MCP; move Search window consumers with the new cards | N counts distinct documents; discovery returns their locations without body I/O; Read returns requested old bytes after restart without Search/window/Qdrant; task correctness and the agent/file comparison pass |
+| 2. Find paths and narrow discovery | Paged CONTROL catalogue and selection, Search/bridge, then compact scoped Exact output through its core owners | A known path leads to a read; pages do not materialize the population; filters apply before top-k; scope never widens; formatting preserves Exact coverage and output-committed window cursors |
 | 3. Read sections and follow document links | [Preparation](../../crates/search-prep/README.md#first-structural-producer) plus Inspect/Read/Follow consumers | Markdown headings, enclosing sections and link occurrences have exact retained offsets; local resolution and unsupported fragments are distinct |
 | 4. Add code/document depth for a demonstrated task | Concrete syntax, language-index or format producer using the same representation/reader | Outlines and relations save work on the comparison tasks; producer coverage and ambiguity remain visible |
 
@@ -56,14 +57,19 @@ Each slice includes a short [agent/file-navigation comparison](TEST_CUTOVER.md#a
 Update the packaged Skill only when its real tool/schema exists. This table selects connected outcomes, not new
 crates, services, DTO hierarchies or placeholder handlers.
 
-The first slice does not change Exact/window payloads or claim that every current tool protects model context.
-Their next compact-output change must preserve scan completeness and window delivery semantics at the core;
-adapter-only truncation is not an implementation. Basic Skill corrections for already available selectors can
-land independently; new Read instructions ship with the working handler.
+SearchRequest is also used by Search windows: move their count/card validation in the same cutover. Continue pages
+the selected cards; Read opens their text, while Expand keeps only its verified Raw/DecodedUtf8 anchors.
+Exact/window scan semantics remain unchanged. Compact formatting never discards requested
+items or stands in for correct paging. Basic Skill corrections for available selectors can land independently;
+new Search/Read instructions ship with the working handlers.
 
-Ranked scope is not a DTO-only extension: the current bridge queries source-class lanes with whole-collection IDF.
-First expose its already indexed source_class as candidate narrowing through the shared request and every
-class/diversity lane. General source-ID/path sets remain explicitly unsupported until their real indexed
+The first outcome remains unqualified until the real 10,000-document comparison passes. The current CONTROL,
+publication and QuerySummary source ceilings must support that corpus; smaller wiring tests cannot close it.
+
+Ranked scope is not a DTO-only extension. The new document query uses one BM25 grouping request with whole-collection
+IDF and removes the current unconditional source-class scoring lanes. Expose the already indexed source_class
+as explicit candidate narrowing through the shared request and grouped query. General source-ID/path sets remain
+unsupported until their real indexed
 projection is connected. Do not post-filter top-k or serialize an entire path scope as an unbounded ID list. Candidate
 narrowing does not isolate scoring statistics; report the actual population. Existing default search must work.
 

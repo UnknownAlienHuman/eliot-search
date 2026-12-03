@@ -82,31 +82,26 @@ source-info RPC or CONTROL helper in this adapter.
 
 ## Next model-facing projection
 
-The full Terminal JSON above is current behavior. The next direct-read slice connects `eliot_read` and compact
-one-shot Search/Read output after the SDK has validated the complete reply. Their selected request/ref format,
-16 KiB default aggregate result budget and failure rules live in the
-[query recipe](../../crates/search-query/README.md#first-public-contract). These planned tools/schemas are not yet
-delivered. Retain readable
-path/title where available, exact excerpt/range, a reusable read reference, material gaps and scope/completeness
-facts. Group repeated source metadata; do not repeat object descriptors, routing IDs, scores or control counters
-when they do not help the next read. Detailed machine diagnostics may remain explicitly available.
+The full Terminal JSON above is current behavior. The planned [Search/Read cutover](../../crates/search-query/README.md#one-shot-search-cutover)
+returns distinct document cards from the indexed catalogue and verifies requested text through `eliot_read`.
+Search limit counts documents, independent of snippet or formatting size; existing defaults remain unchanged.
+Return every selected card with its available saved path, candidate unit/range and read ref. Do not invent titles
+or call an indexed location a verified quotation. Read supplies exact text and its verified source binding.
 
-The r1 ref addresses the checked Prepared artifact and its embedded binding, not a window handle or lookup
-database. The real read handler must consume it before Search starts emitting it. Keep the existing text-compatible
-single result and do not add a second full structured copy. Search exposes the same max_output_bytes option;
-core planning uses the shared compact serializer to fit a whole ranked prefix before completing its terminal.
-Do not cut JSON/text, drop validated cards in the adapter or hide incomplete work to fit. Wire/RPC caps remain
-separate from this compact-document cap; host/schema overhead is measured separately in the agent comparison.
+The r1 ref addresses an exact Prepared artifact. Search obtains its ObjectRef from pinned CONTROL; Read checks
+the artifact and embedded binding. Ship the ref emitter and real reader together. Keep a single text-compatible
+result, share source metadata and omit irrelevant internal diagnostics. Do not add a duplicate full structured
+copy, select a smaller ranked prefix in the adapter, or introduce a model-byte-budget parameter.
 
-Current Exact and window results keep their existing full-output, coverage and cursor contracts in this first
-slice. Their compact budget follows with scoped navigation and must reach the core before a page/cursor is
-committed. Merely rendering fewer fields cannot qualify them as context-bounded. Cancel/Close remain their
-existing small control results. No all-tools context-economy claim follows from Search/Read alone.
+The actual RPC/frame caps still apply. A large delivery needs explicit page/remainder semantics or a typed
+capacity failure; it cannot become a successful smaller query. The supported small document-card response must
+fit whole. Count actual host/schema overhead and all follow-up reads in the comparison.
 
-This is a presentation change with existing SDK integrity/cancellation checks intact, not another evidence
-implementation. The core plans bounded results before reading; the adapter only renders validated outcomes and
-enforces its own complete outgoing RPC cap. Update exposed schemas/examples and the packaged Skill with the
-actual handler in the same code change. No new tool is delivered by this documentation.
+Move Search window cards/counts and SDK validators with this change. Show requested versus returned document
+counts; use Read for location-card text rather than treating the card as an Expand anchor. Exact/window scan coverage and existing
+control results retain their own semantics; formatting cannot change their result set or committed cursor.
+SDK checks continue to distinguish indexed locations from verified text. Update schemas/examples and the packaged
+Skill with the implemented handlers. This documentation does not deliver the new tool or prove context savings.
 
 ## Ownership, cancellation and shutdown
 
