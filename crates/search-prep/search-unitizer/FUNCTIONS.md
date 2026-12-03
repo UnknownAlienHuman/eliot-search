@@ -64,10 +64,15 @@ the full captured guard atomically. Stale success/failure cannot install across 
 The first actual consumer is prepare-source --source-id UUID --data-root ROOT, using verified retained bytes
 even if the original path changes or disappears. retain-file does not acquire an automatic preparation route.
 
-Q1 will consume the stored artifact when its actual publication path is implemented. The old receipt unitizer,
+The publication path consumes the stored artifact. The old receipt unitizer,
 v3 manifest, Markdown/JATS unitsets and layout-only codec are physically removed with exclusive fixtures.
 Their obsolete external projection/publication interfaces are retired by the integration owner. No future
 consumer name justifies preserving those routes.
+
+The planned [direct-read slice](../../search-query/README.md#next-slice-direct-retained-read) also consumes this
+artifact. inspect_prepared_utf8 returns its validated PreparedBinding and borrowed representation without requiring
+a current-source row. That existing binding can validate a historical ref; it does not itself verify the outer
+Prepared ObjectRef, replace the retained Source check or promise retention after collection.
 
 ## Verification
 

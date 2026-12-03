@@ -16,6 +16,11 @@ the observed nomination/grouping basis; and material gaps or freshness observati
 and avoid repeating complete source metadata on every hit. Batch related reads within one response budget when
 that removes round trips. Exact checks can be suggested, but are never reported as completed without execution.
 
+Expose a copyable read reference that preserves the binding without asking the model to reconstruct internal
+ObjectRef/point/control fields. Show the source header once per representation; hits refer to it with ranges.
+Keep complete machine validation in the core/SDK and offer diagnostic details only when needed. Compact output
+still carries meaningful gaps, limited coverage and the requested content, not just IDs or success counters.
+
 The common scope selects a collection or source set and may narrow by available path, type, revision or metadata.
 Apply it before top-k and preserve it across operations within that view. A standalone citation read explicitly
 selects its retained revision as described in the [architecture](../architecture/README.md#invariants).
@@ -27,6 +32,21 @@ Ranked retrieval is navigation. It does not prove identity, correctness, consens
 operations own those claims over the inventory, predicate and representation they actually evaluate.
 
 ## Required user workflows
+
+### Choose the next operation
+
+| What the agent knows | First useful operation | Context to return |
+|---|---|---|
+| Exact retained reference and range | Read directly | Requested text and its citation; no ranking or window |
+| Path or filename | Lookup in the selected saved catalogue, then read/inspect | Matching paths and refs; ambiguous names stay separate |
+| Source, but not the relevant part | Inspect its available outline | Headings/signatures, parent/ranges and read refs; bodies on demand |
+| Exact spelling or a literal claim | Exact within a narrow scope; indexed acceleration must preserve that predicate | Matching ranges and the actual coverage; no semantic rewrite |
+| Topic or unfamiliar terminology | Scoped ranked discovery, then selected reads | Diverse useful passages and locations; optional semantic work only when justified |
+| Known entity/link | Follow one selected relation kind/direction | Origin, target/candidates and producer/coverage; selected bodies on demand |
+
+These are operation choices, not an extra router or prescribed tool-call chain. A caller with an exact location
+skips inventory/search. Path/name matching uses saved metadata, not a whole-body search. Unsupported structure or
+relations are explicit; literal candidates remain available under their own meaning.
 
 ### Orient an unfamiliar repository
 
@@ -46,6 +66,12 @@ Reading must not require finding an Exact needle, reopening a search or obtainin
 Return verified content and coordinates, with useful parent/adjacent context under the caller's output budget.
 Merge overlapping requested ranges where this preserves meaning and avoids repeating text.
 
+A batch shares one deadline, total output budget and finite requested-reference count. Account for metadata as
+well as text; bound actual read/verification work before acquisition. Reuse one verified representation for all
+its ranges in that request. Return per-reference unavailable/unsupported outcomes and identify an unprocessed
+tail; a partial batch is not success for every requested item. Lines may be arbitrarily long, so a line count
+alone cannot enforce a context budget.
+
 Read the requested retained representation. For extracted text, preserve the mapping to available page/section/
 region coordinates and disclose losses; never fabricate raw-byte identity. Missing or collected revisions are
 unavailable, with no latest/live fallback. A direct read proves only its cited spans, not a fresh corpus-wide view.
@@ -62,6 +88,17 @@ Follow actual document references, imports, definitions, uses or other produced 
 revision. Return both the relation's origin and target location, or an unresolved/unsupported result. Resolve
 against the chosen view; do not silently follow a newer revision or infer relationships from similar names.
 Simple relation records suffice; no universal knowledge graph or semantic ontology is required.
+
+| Produced relation | What it establishes | What it does not establish |
+|---|---|---|
+| Parsed document link/citation | A use site and, when separate, its definition name a destination; local resolution may identify its source/fragment | That destination text is a verbatim use-site span or that the target supports the surrounding claim |
+| Syntax/import/name observation | The parser observed that construct at a retained location | Resolved runtime calls, dependency identity or complete usage |
+| Language-indexer relation | A producer resolved symbol identities under its indexed revision/configuration | All dynamic usages, unindexed dependencies or universal completeness |
+
+Store outgoing records with their prepared source and add reverse lookup only for an actual incoming-link
+consumer. Bound one-hop results and return target refs before bodies. Further traversal is explicit; do not
+expand a transitive graph or run whole-corpus PageRank per request. A heuristic name match stays labelled even
+when it is useful. Analyses such as impact/comparison collect these facts; the agent supplies the interpretation.
 
 ### Compare selected implementations
 
@@ -94,6 +131,12 @@ An agent can enter through an inventory, a query, a known source or a citation. 
 then allow direct reads, following links, pagination and exact checks. Excerpts should select useful matching
 passages and respect available line/section/function boundaries; an arbitrary prefix is not a relevance guarantee.
 Small output does not imply cheap upstream work: count actual source reads, integrity work and backend operations.
+
+Budget exhaustion returns a usable prefix or a clear refusal with a narrower next operation, while preserving
+the distinction between output truncation and incomplete analysis. Do not repeat a complete outline/source
+header on every expansion. Keep tool descriptions small and non-overlapping; do not expose internal methods as
+separate tools. Count the result the host actually inserts into model context, including any text/structured
+duplication, rather than only the private wire frame.
 
 One QueryWindow may retain final ordering and a pinned view for same-session paging/context. Restart/disconnect
 may expire that window. A one-shot response must not advertise an unusable continuation token. A citation has
@@ -130,18 +173,8 @@ labels and summaries remain derived assistance. Search owns neither free-form re
 
 ## Evidence for delivery
 
-Use a small reproducible set of ordinary tasks across code and document collections:
-
-- orient in an unfamiliar collection and read a known source without an anchor search;
-- inspect an entity with duplicate names and distinguish definitions from mentions;
-- find an implementation with relevant tests/documentation and compare supported axes;
-- locate a document claim, read its enclosing section/table and follow a real reference;
-- keep copies, conflicting evidence and unsupported relations distinct;
-- distinguish a newer source observation from the pinned revision;
-- report exact raw/decoded results and truthful incomplete cases;
-- page, batch-read and expand without re-reading unrelated results;
-- refresh unchanged data, edit one source, and read coherently during update/restart.
-
-Measure correctness/coverage together with tool calls, returned context, time to useful evidence, bytes read,
-update/no-op work and total memory/disk. Compare complete workflows with the existing path; do not claim an engine
-or tiny snippet is cheaper from an isolated timing. These observations require no evaluation operating system.
+Use the small [file-navigation comparison](../implementation/TEST_CUTOVER.md#agent-navigation-comparison) across
+code and document tasks, including direct Markdown reads and questions without literal term overlap. It checks
+correct evidence, ambiguity, unsupported relations, old revisions and all reads needed to finish the task.
+The same checklist owns context/call/I/O measurements; do not copy a second task matrix here or claim that an
+engine or tiny snippet is cheaper from an isolated timing.

@@ -77,6 +77,50 @@ them through the same selection and retained-reader owners; do not create a seco
 Comparison consumes actual facts; syntax/name/literal observations are not compiler-resolved semantics.
 Individual parsers and relationship producers are optional extensions, not a public planning framework.
 
+## Next slice: direct retained read
+
+Planned, not implemented. Begin with the existing saved UTF-8 identity representation and references already
+contained in ranked/decoded evidence. Protocol/client and CLI/MCP carry one bounded range or a small explicit
+batch; one deadline and aggregate output/read budget cover the whole operation.
+
+1. Add the read branch to the existing [framed worker](../../bins/eliot-searchd/src/framed_search.rs) after opening
+   the root but before its unconditional pin_published call. A standalone ref needs no current/old generation,
+   Search, Exact, QueryWindow or backend connection. Keep the root guard through terminal flush/stream closure.
+2. Read the exact Prepared ObjectRef with the [object reader](../search-source/search-revision-store/FUNCTIONS.md).
+   Use [inspect_prepared_utf8](../search-prep/search-unitizer/src/prepared.rs) to validate the real saved
+   binding, then compare expected source namespace/ID/input and any supplied registration/unit facts. Resolve
+   neither an ID nor a path to the latest source as a substitute.
+3. Preserve the source/prepared integrity and identity-map checks used by
+   [visit_representation](../../bins/eliot-searchd/src/decoded_exact.rs), sharing a concrete reading helper where
+   callers overlap. Read each distinct embedded Source at most once in the batch. The stored binding,
+   not a request-supplied digest echo, establishes the source association. Missing either required object is
+   unavailable; corruption/binding mismatch is failure. A raw-only ref without retained source-binding evidence
+   does not acquire fabricated historical identity.
+4. Validate requested half-open ranges and UTF-8 boundaries against the retained representation; an old hit's
+   unit/range can anchor validation but does not confine a deliberately requested parent/adjacent read to one
+   search chunk. Merge overlap within the same revision, keep different revisions separate, and return exact
+   content/ranges with an unprocessed-tail/limit indication when applicable.
+5. Produce a copyable self-contained read reference from verified facts. It must locate and validate the same
+   retained representation after restart without a session lookup or new durable handle registry. Opaque
+   encoding is presentation, not authentication or a retention promise. Keep complete SDK validation; use the
+   [compact MCP projection](../../bins/eliot-search-mcp/FUNCTIONS.md#next-model-facing-projection) for agent output.
+
+This binding proves the source registration and exact content/representation, not a historical CONTROL
+row_revision or later path metadata. Preserve available historical path hints without a current-state lookup.
+
+The first implementation still reads/hashes complete Source and Prepared objects; deduplicate that work within
+the batch and measure it. Do not advertise cheap random I/O, zero-copy storage or large-file support from a bounded
+returned slice. Keep cancellation, object ceilings and the stopped-root collector's existing exclusion. Broader
+reader concurrency and format/storage improvements need their own actual lifetime and cost evidence.
+
+The next catalogue slice adds bounded saved-path/ID lookup and paging to CONTROL. Current
+[source_inventory](../search-control-redb/src/publication.rs) returns a whole Vec; wrapping that in a paginated
+response does not make the implementation paged. Resolve path ambiguity in the chosen published view before
+reading. Add an ordered saved-path-to-source index in that same CONTROL publication for exact/prefix lookup;
+the existing generation/source-ID key order is not a path index. Preserve native path/component semantics.
+Other matching modes may use an explicitly bounded metadata scan with incomplete coverage, not a hidden full
+catalogue allocation. A later path observation never retargets a previously emitted exact ref.
+
 ## Lifetime and windows
 
 [Window](search-continuation/FUNCTIONS.md) owns paging, emitted-item expansion, expiry and prepared output state.
