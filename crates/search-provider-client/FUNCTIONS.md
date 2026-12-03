@@ -2,7 +2,7 @@
 
 ## Public consumer
 
-`QueryClient::new()` constructs one Tokio 1.53.1 current-thread I/O runtime outside an async context.
+`QueryClient::new()` constructs one Tokio current-thread I/O runtime outside an async context.
 `query_owned_child(&mut self, executable: &Path, args: &[OsString], request: SearchRequest,
 deadline: Instant, cancelled: &AtomicBool)` returns QueryCompletion or content-free ClientError.
 raw_exact_owned_child has the same ownership/deadline arguments with RawExactRequest and returns the same
@@ -13,10 +13,12 @@ It validates the complete decoded terminal against literal, selection, retained 
 and item bound before returning QueryCompletion. It performs no materialization or on-the-fly source decoding.
 The CLI supplies native invocation settings, starts the original deadline before setup and owns safe rendering.
 
-The three QueryClient owned-child methods send include_summary=true and validate requested summary presence,
+The three current Search/Raw/DecodedUtf8 owned-child methods send include_summary=true and validate requested summary presence,
 selection/counts and Known revision/lag consistency along with the result. A typed Unavailable CONTROL observation
 preserves an otherwise valid query result. It does not excuse evidence/transport/cancellation failures. Legacy
 omitted/false wire requests retain their old shape; this is not a new CLI switch.
+The planned standalone Read branch explicitly omits summary and source-info; do not copy these three methods'
+flags into it. Its correlated validation follows the [Read contract](../search-query/README.md#first-public-contract).
 
 The CLI explicitly calls enable_ctrl_c() before its query. Other callers leave signal handling disabled.
 The maintained Tokio listener is first polled and registered before child spawn, then the same pinned future

@@ -112,14 +112,24 @@ measurements must include the current full-object verification, not only the emi
 For the first slice, fix one repository revision and a real Markdown/source passage before running either path.
 Give both agents the same initial excerpt and requested surrounding byte ranges; ELIOT gets its actual emitted
 ref, file tools get the matching revision/path. Ask for the same supporting quotation and explanation. Close
-the emitting session and stop Qdrant, then include two overlapping targets for that same representation. The
-read path must use one call, preserve exact bytes and avoid returning overlap twice; no discovery or live window
-is needed. Compare the complete transcript and actual full-object I/O with bounded reads of the same saved file.
+the emitting session and stop Qdrant, then include two overlapping targets for that same representation whose
+complete compact response fits the default budget. This read must use one call, preserve exact bytes and avoid
+returning overlap twice; no discovery or live window is needed. Compare the complete transcript and actual
+full-object I/O with bounded reads of the same saved file.
 
 Exercise the default compact budget, a smaller caller budget and exhaustion inside a range and between targets.
+The oversized/tight-budget cases may require explicit resume calls; count them separately from the fitting one-call case.
+Include disjoint then bridging same-ref targets [0,2), [4,6), [1,5): the result's spans cover [0,6) once. If the
+third target stops after adding [2,3), its delivered range is [1,3) and next offset is 3; the existing [4,6) span
+does not hide the [3,4) gap. Verify this grouped-span/target correlation through SDK and actual output.
 Verify complete parseable output with usable refs/remainder and no false completeness; the shared counter must
 equal the actual returned compact bytes. Measure outer RPC and host-inserted context separately. For one-shot
 Search, a budget stop must preserve a valid ranked prefix; it cannot mint refs for gaps or Raw-only evidence.
+Use more distinct nominated groups than fit a small compact budget and count actual object reads: hydration
+must stop with the prefix plus at most one group of sizing lookahead. A prefix stopped by that compact budget
+but fitting the 8 MiB private frame must still serialize as OutputLimit. An unstopped nomination set stays
+Complete; private-frame exhaustion stays OutputLimit. These checks exercise producer-to-codec propagation,
+not only the final document's size.
 Legacy Exact/windows keep their existing delivery/cursor semantics until their own connected budget change.
 Correctness and byte caps are first-slice gates. Report a context/time advantage only when observed; otherwise
 record the actual limiting read/projection cost and simplify it before adding optional retrieval/model/graph depth.

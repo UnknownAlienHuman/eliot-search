@@ -102,11 +102,11 @@ PreparedBinding supplies source namespace/ID, registration revision, input Objec
 need not be copied into the token. The configured data root chooses the object store; no generation or window
 is encoded. Identical Prepared refs identify the same representation; equal Source content alone does not.
 
-The Read outcome carries the processed prefix's per-target status and request index, verified source binding
-and Source/Prepared refs for content, exact emitted ranges/text, a stop reason and optional next target/byte
-position. Use the existing object/range primitives; do not fill generation, point ID or CONTROL row_revision
-with made-up values to fit a Search/Raw citation. Compact output groups a representation header once and keeps
-the target/range outcomes correlated; full diagnostic fields remain inside the validated SDK result.
+The Read outcome groups verified content once per Prepared ref: a header with the source binding and
+Source/Prepared refs, followed by exact non-overlapping text spans. Per-target outcomes retain request index,
+status, header index and delivered range; the result carries a stop reason and optional next target/byte position.
+Use existing object/range primitives, without made-up generation, point ID or CONTROL row_revision values.
+Compact projection keeps this grouping/correlation while full diagnostic fields remain in the validated SDK result.
 
 The first emitters are successful validated one-shot Search and Read results. Saved DecodedUtf8 evidence has
 the required Prepared binding too, but its public ref projection follows with its own connected output change;
@@ -131,13 +131,25 @@ the daemon uses one pure compact projection/counting serializer at the existing 
 UTF-8 ranges before completing its terminal. CLI/MCP reuse that same projection after SDK validation and must
 not select different content. Exact escaped text size is known only after reading the retained text.
 
+### One-shot Search cutover
+
+Pass the compact budget into [verified_query::execute](../../bins/eliot-searchd/src/verified_query.rs), not just
+the final serializer. Today it hydrates every nominated group before prepare_complete chooses a wire prefix.
+Keep bounded nominations/metadata and final rank order, but hydrate only the output prefix, with at most one
+additional group for size lookahead. Reuse the existing captured-binding group hydration; do not retain every
+object body in a new cache or refill omitted ranks from elsewhere. Stop further body reads once the prefix ends.
+Carry the producer's OutputLimit through terminal framing: a short vector fitting the 8 MiB private frame must
+not reset the compact-budget stop to Complete. The private-frame limit may shorten it further, never upgrade it.
+
 ### Batch and failure behavior
 
 Process targets in input order and retain their request indices. Half-open ranges address saved UTF-8 text;
-start/end must be in bounds and on UTF-8 boundaries, including a valid empty range. Coalesce overlapping bytes
-only for identical Prepared refs: covered_by names an earlier target index and its exact returned range in this
-response, followed by only the new spans. Resume offsets remain in the original target's coordinates. Disjoint ranges
-and different source bindings remain distinct. Return exact emitted ranges; no line-count-only bound.
+start/end must be in bounds and on UTF-8 boundaries, including a valid empty range. Under each header, keep sorted,
+non-overlapping spans and emit overlapping bytes only once; adjacent spans may merge. Each delivered target range
+must be covered by that header's span union. A partial range is a contiguous prefix from the target's original
+start, and its resume offset is that prefix's end. Earlier targets may have supplied spans beyond that end; a gap
+still prevents claiming the whole target. No backward coverage aliases or reconstructed text copies are needed.
+Coalesce only identical Prepared refs; distinct bindings remain separate. No line-count-only output bound.
 
 Charge a new Prepared length before its read and a newly discovered input Source length before its read.
 Account each distinct object once; request-local verified buffers/borrowed views allow later targets to reuse
@@ -187,7 +199,8 @@ refs, emitted ranges and the remainder; compact presentation preserves every mat
    [compact MCP projection](../../bins/eliot-search-mcp/FUNCTIONS.md#next-model-facing-projection) for agent output.
 
 This binding proves the source registration and exact content/representation, not a historical CONTROL
-row_revision or later path metadata. Preserve available historical path hints without a current-state lookup.
+row_revision or later path metadata. Historical path hints belong to Search results; standalone Read has no path
+input or saved locator and emits none. Do not add a lookup/cache merely to recover an earlier display hint.
 
 The first implementation still reads/hashes complete Source and Prepared objects; deduplicate that work within
 the batch and measure it. Do not advertise cheap random I/O, zero-copy storage or large-file support from a bounded
