@@ -1,9 +1,10 @@
 # ELIOT Search — architecture
 
-ELIOT Search gives agents and people a low-cost way to understand and work with large collections of code,
-texts, research and documents. It supplies useful structure, targeted discovery, direct reading and exact
-evidence without loading the whole corpus into model context. Success is the total cost of a correctly completed
-user task: retrieval and reading, agent calls and context, preparation and updates, storage and maintenance.
+ELIOT Search helps an agent build and reuse a working understanding of a project or information collection:
+what it is for, how its parts fit together, where a task belongs, and which evidence to read next. Code, texts,
+research and documents use the same navigation path. The agent should not have to rediscover that structure or
+reread whole sources for each question. Success is a correctly completed task at low total cost, including
+preparation, updates, navigation, reading, model context and maintenance.
 
 This page owns product requirements. [Agent workflows](../product/AGENT_ANALYSIS_FRAMEWORK.md) define observable
 behavior; [implementation](../implementation/README.md) owns selected mechanisms and delivery order; the
@@ -16,23 +17,39 @@ The product is a local, general-purpose source navigation system, comparable in 
 code and document collections. Large repositories, portfolios and mixed research collections are core workloads.
 Useful navigation must work before every format, symbol relation or semantic feature is available.
 
-The basic interaction is **inspect a scope → search within it → read selected evidence → follow known links →
-verify a precise claim**. An agent can enter at any step with a known source or location. CLI and agent interfaces
-such as MCP must use one application core and share selection, retrieval, reading and evidence semantics.
-The product works without a model, agent controller or ELIOT integration.
+The useful result is a working model, not a pile of retrieved passages. An agent must be able to explain a relevant
+behavior or claim, identify its responsible parts and constraints, and locate the evidence needed to check or
+change it. A file tree alone supplies names, not this understanding.
+
+Three kinds of information cooperate:
+
+| Information | Where it comes from | How it helps the next step |
+|---|---|---|
+| Purpose, responsibilities, rationale and reading routes | Existing README, architecture/ADR, guide text, document introductions and symbol documentation | Explain what a part is for and when/why to read a linked section, implementation or test |
+| Structure and observed relations | Source-mapped headings, symbols, imports, links and supported language indexes | Locate a part, its parent and relevant neighbors without rereading whole sources |
+| Explanation or synthesis | The consuming agent, optionally a reusable source-linked note | Connect selected facts into an answer; keep inferences and unknowns distinct from source statements |
+
+An orientation view combines available purpose excerpts and reading cues with a scoped structural view and exact
+references. Ordinary authored documents already serve as guides; no custom memory file or generated wiki is
+required. When guidance is absent, return observed structure and likely entry sources so the agent can investigate;
+do not invent intent from filenames. Conflicting or explicitly historical guidance stays distinguishable.
+
+An agent can **orient → inspect a relevant part → read → follow a relation**, search when it lacks an entry point,
+or verify an exact claim. These are choices, not a mandatory pipeline. CLI and MCP share one application core.
+The core supplies evidence and navigation without running a model or managing the agent's task.
 
 | Operation | Required behavior |
 |---|---|
-| Inspect | Bounded source inventory and available document/code structure, locations, freshness observations and gaps; no complete corpus read or generated architectural verdict. |
-| Search | Find the requested number of distinct documents in the selected scope; return ranked locations and read references. Matching passages belong to their document, not extra document slots. Narrow before top-k. |
+| Inspect | Orient within a project/source using available purpose and reading cues, structure, locations, freshness observations and gaps; let the caller drill into the relevant part. |
+| Search | Discover useful locations in the selected scope when a route is unknown. State whether results are passages, documents or symbols; narrow before top-k. |
 | Read | Direct bounded reading of a known source revision and range or structural element, including a small batch of references; no prior search match or window is required. |
 | Follow | Traverse source-backed document links, imports, definitions or references when a concrete producer supplies them. Preserve ambiguity and unavailable relations. |
 | Exact | Evaluate a stated predicate over a named inventory and representation, reporting actual coverage, matches, incomplete work and gaps. |
 
 These are responsibilities, not prescribed tool names, DTOs or packages. Comparison and explanation consume
 these operations and their evidence; Search does not own the agent's reasoning or task plan.
-Count the unit the operation promises: documents for collection discovery, occurrences for Exact, symbols for
-a supported symbol lookup. Grouping document results must not erase distinct occurrences or symbols in those tasks.
+Count the unit the caller requests: a document request counts documents, while an occurrence or symbol request
+keeps its own meaning. A result-count example does not define the product or its implementation order.
 
 Known evidence takes the direct-read path. A known path is resolved in the selected catalogue, not searched as
 body text. Only ranked discovery needs the retrieval engine; retained reads and available structural navigation
@@ -41,29 +58,26 @@ corpus view; a standalone retained reference supplies its own exact read scope.
 
 ## Context economy
 
-Keep navigation metadata outside model context until it is useful. Start with paths/titles and available headings
-or signatures, then expose selected bodies and nearby dependencies. A broad map is optional, bounded and scoped;
-never parse or rank the whole collection again just to answer a small navigation request. Prepare reusable
-structure by changed source; preserve ordinary text access when a structural producer is absent.
+Save context by making the next reading choice informative: purpose and responsibility cues, relevant headings
+or signatures, source-linked relations, then the selected bodies. Return enough surrounding structure to interpret
+a fragment. Keep unrelated detail outside the conversation; do not inject every guide, a complete map or previously
+read bodies on each call. A useful excerpt may save a round trip; metadata-only output is not an end in itself.
 
-The requested operation determines the work: finding ten documents means selecting ten distinct documents,
-reading a range means returning that range, and an exhaustive check means examining its declared scope. A smaller
-snippet, compact formatting or a transport page must not change the selected documents, their order or the task's
-completion state. If ranked discovery returns fewer candidates, report that shortfall without inventing documents
-or proving absence.
-If execution is interrupted, report unfinished work; a response-size cutoff is not a successful smaller search.
+Reuse extracted structure by input content and producer/profile. Resolve link targets against the selected view:
+an unchanged link can change meaning after its target is moved or removed. Ordinary guides remain source documents;
+optional generated notes identify their inputs and become stale when those inputs change. Matching recorded inputs
+does not prove that a note covers every dependency or still explains the whole project. No conversation-memory
+service, universal graph or whole-corpus summarization loop is needed.
 
-Save context through useful representations: document/location cards for discovery, headings/signatures for
-orientation, and requested text for reading. Search can resolve indexed locations from a pinned catalogue without
-reading and hashing every source body. Such locations are navigation observations; Read verifies retained bytes
-before returning quoted evidence. Do not label an indexed location as an exact textual match or verified quotation.
-Share source metadata, merge overlapping reads and omit internal diagnostics from ordinary output. Read references
-need no conversation memory or new result registry.
+Location lookup can use indexed metadata without reading every body. Actual quotations use retained-reader
+verification. Share source metadata, combine overlapping reads and omit internal diagnostics from ordinary output.
+Reading an emitted reference needs no old conversation or search window. Never parse or rank the entire collection
+again for a small navigation request; missing structure still permits ordinary supported text reads/search.
 
-Frame sizes, allocations, cancellation and deadlines are engineering constraints. Page or stream large deliveries
-without silently lowering the logical result count; unsupported capacity is an explicit failure, not a narrower
-successful task. Do not add a default model-byte/token quota to decide which requested results exist. Optional
-context summaries may select what to show, but cannot stand in for a requested complete list or exact read.
+The task determines the required evidence and result unit. Compact formatting, a transport page or an optional
+summary must not silently change that task. Frame sizes, allocations, cancellation and deadlines are engineering
+constraints: preserve unfinished work and gaps, page large deliveries and report unsupported capacity explicitly.
+Do not use an invented model-byte/token quota to decide which requested results exist.
 
 ## Source and representation model
 
@@ -76,10 +90,11 @@ Retain originals and the prepared representations needed for evidence. For an id
 the original body with descriptors instead of requiring another full text copy. Extracted or normalized text has
 its own representation, transform identity, coordinates and known losses; its offsets are not raw-source offsets.
 
-Preserve useful hierarchy: collection → source → section/function/table → range. Prepared structure and observed
-links carry source coordinates and producer identity. Retrieval units and reading context need not be identical:
-find a small useful passage, then read its requested parent or adjacent ranges. Unsupported structure remains
-explicit; it never blocks ordinary supported text search. Individual parsers/extractors extend this same path.
+Preserve useful hierarchy: collection → component/document → section/function/table → range. A component's authored
+responsibility, its observed contents and its dependencies are related facts, not interchangeable evidence.
+Prepared structure and observed links carry source coordinates and producer identity. Retrieval units and reading
+context need not be identical: find a small useful passage, then read its parent, contract or selected caller.
+Unsupported structure remains explicit; individual parsers/extractors extend this same path.
 
 ## Result contract
 

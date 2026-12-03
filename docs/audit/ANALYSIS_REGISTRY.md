@@ -7,21 +7,21 @@ changes the selected implementation. Detailed measurements and handoffs remain i
 <a id="resume-after-interruption"></a>
 ## Next task
 
-**NEXT: document discovery and direct retained read.** Read the first row of
+**NEXT: source-backed project orientation and targeted reading.** Read the first row of
 [next product work](../implementation/README.md#next-product-work), then the
 [query recipe](../../crates/search-query/README.md#next-slice-direct-retained-read) and its actual callers.
-It owns document counts, indexed location cards, direct reads and failures. Implement that path through protocol/client
-and CLI/MCP; stop after its [first-slice comparison](../implementation/TEST_CUTOVER.md#agent-navigation-comparison).
+It owns guide/path selection, reusable structure, direct reads and failures. Connect the real consumers through
+protocol/client and CLI/MCP; check the [explanation task](../implementation/TEST_CUTOVER.md#agent-navigation-comparison).
 Do not preload completed stages, donor audits or this page's evidence index.
 
-Search must count distinct source documents using native grouping, then return indexed locations without body
-reads. Read checks actual retained bytes/bindings after restart without Search, Exact, a window or Qdrant.
-Formatting must not reduce the requested document count or ranges. Update actual schemas, Search window
-consumers, examples and the packaged Skill together. No new reference registry or backend is required.
+Start with stateless Read from existing citations, then scoped guide/path resolution and Markdown structure/links
+in the existing prepared artifact. Purpose and why-to-read cues come from ordinary authored sources. Follow a guide
+to the relevant evidence and explain a real behavior/change; a path list alone is insufficient. Preserve current
+passage Search and window semantics. No document-grouping cutover, corpus-count gate or reference database is needed.
 
-Current document-card/direct-read handlers remain unimplemented. An architectural choice is not a passing
-runtime or agent-economy result. Subsequent path lookup, ranked scope and Markdown structure/links follow the
-implementation order; general code intelligence and other formats require a demonstrated consumer.
+Direct Read, orientation and structural Follow remain unimplemented. Prepared v1 has no outline/link records.
+This first authored route into code does not deliver code caller navigation; the next code producer must serve
+that real task. Update schemas/examples/Skill with actual handlers. No runtime or context saving is claimed here.
 
 <a id="work-register"></a>
 <a id="delivery-remaining"></a>
@@ -29,9 +29,9 @@ implementation order; general code intelligence and other formats require a demo
 
 | Work / status | Existing owner | Next outcome |
 |---|---|---|
-| Document discovery and retained read / NEXT | Bridge, query, protocol/client, daemon, CLI/MCP | Native document grouping, indexed cards and exact requested reads; actual task/file comparison |
-| Catalogue and ranked scope / NEXT | CONTROL, selection and bridge | Paged path lookup; supported indexed filters before top-k |
-| Markdown structure and links / NEXT | Preparation and retained readers | Exact section/link ranges and bounded navigation |
+| Purpose, reading routes and retained evidence / NEXT | Query, CONTROL, preparation, protocol/client, daemon, CLI/MCP | Guide → section/link → relevant evidence and explanation; actual task/file comparison |
+| Code structure and relations / NOT DELIVERED | Preparation, concrete syntax/language-index producer and query | Definitions/callers and affected behavior for a real code task; explicit language/index coverage |
+| Catalogue and ranked scope / NOT DELIVERED | CONTROL, selection and bridge | Efficient path access and supported indexed filters where actual workflows need them |
 | Large-corpus cost / UNQUALIFIED | Source/preparation/publication/read owners | Measured initial/no-op/small-edit and interactive workloads; remove actual limiting costs without lowering declared corpus needs |
 | O1 / DEFERRED | [Selected depth](../product/AGENT_ANALYSIS_FRAMEWORK.md#optional-depth) | A concrete source-backed consumer; no unused scaffolds |
 

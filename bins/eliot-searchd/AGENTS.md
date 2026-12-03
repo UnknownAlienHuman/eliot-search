@@ -12,5 +12,6 @@ Current Search pins bounded committed metadata, then checks only returned eviden
 expectations from that same snapshot. Never add a per-query corpus scan, latest-preparation substitution, live
 fallback, repair/reprepare or write. Keep whole-unit framing and explicit missing/corrupt failure scope.
 Only the bridge uses SDK types; the operator owns Qdrant. Preserve unresolved target obligations and root safety.
-The planned [document cards](../../crates/search-query/README.md#one-shot-search-cutover) use pinned metadata
-without body hydration; their indexed locations become verified text only through the retained read path.
+The planned [navigation/read path](../../crates/search-query/README.md#next-slice-direct-retained-read) reuses
+pinned metadata and actual retained readers. Location metadata is not verified text; any quoted purpose, cue or
+source passage uses the same integrity checks. Current Search/window semantics do not change with this addition.

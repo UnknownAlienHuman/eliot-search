@@ -68,12 +68,9 @@ These restrictions belong to session Expand. The planned [direct-read operation]
 uses an exact retained reference and explicit bounded ranges without an emitted item or live window; it does
 not extend TTL, keep an idle root guard or turn window handles into persistent citations.
 
-The [document Search cutover](../README.md#one-shot-search-cutover) also moves WindowQuery::Search: limit,
-retained_items and page counts refer to distinct document cards. Retain requested_documents and returned_documents
-so a completed delivery cannot hide retrieval underfill. Keep selected order across Continue; the window does not
-page beyond the donor's selected set. Location cards are not Expand anchors: reject that operation and use Read
-with their ref and absolute half-open Prepared UTF-8 ranges. Do not invent excerpt text or another expansion state
-model. Existing Raw/DecodedUtf8 anchors and scan coverage remain unchanged.
+The [navigation/read addition](../README.md#next-slice-direct-retained-read) preserves current Search/Raw/DecodedUtf8
+anchors, counts and coverage. Existing citations can carry direct read refs without migrating windows to a new
+result unit. Later result-shape changes, if a concrete task needs them, must move real window consumers together.
 
 ## Operation ownership
 

@@ -74,6 +74,13 @@ artifact. inspect_prepared_utf8 returns its validated PreparedBinding and borrow
 a current-source row. That existing binding can validate a historical ref; it does not itself verify the outer
 Prepared ObjectRef, replace the retained Source check or promise retention after collection.
 
+The first [structural consumer](../README.md#first-structural-producer) adds reusable Markdown outline/link ranges
+through Prepared v2 here. Its binding includes the structural profile from the same preparation settings/cache key;
+v1 decodes as profile 0 with text/units and unavailable structure. Keep the current v1 description above as implemented
+behavior. The linked owner specifies compatible current-row decoding and explicit profile selection before
+re-preparation: repeating unchanged ordinary Index must not be claimed to upgrade cached v1 artifacts. Preserve old
+reads and the shared reader/marking path; do not introduce a second artifact store.
+
 ## Verification
 
 After the designated lock-resolution handoff, run the smallest locked check/strict Clippy for both prep owners

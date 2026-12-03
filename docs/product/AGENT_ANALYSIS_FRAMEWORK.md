@@ -11,11 +11,19 @@ graph database or package topology is prescribed.
 
 ## Core result
 
-A discovery result provides distinct source documents, their saved locations, candidate ranges and read references,
-with the observed grouping basis and material coverage facts. A requested document count counts documents, not
-chunks, excerpt bytes or rendered cards that happen to fit. Read returns verified text for selected ranges.
-Keep available paths/titles readable and avoid repeated source metadata. Batch related reads when that removes
-round trips. Exact checks are never reported as completed without execution.
+The agent can explain what a project or collection is for, how the relevant parts work together, and where to
+read or change something for its task. The system supplies a reusable route to that understanding: authored
+purpose/responsibility cues, source structure, meaningful relations and direct evidence reads. Search is useful
+when the next location is unknown; it is not the required starting point or the whole product.
+
+For example, a behavior-change task should reach the owning contract/implementation, relevant caller and test,
+with enough evidence to explain the effect of the change. A research task should reach the relevant question,
+claim, method/result and limitations. These are task-dependent reading routes, not compulsory checklists or
+an automatic analysis of every source. The agent decides when its evidence is sufficient.
+
+Keep paths/titles and why-to-read cues readable. A result identifies its actual unit: passage, document, section,
+symbol or relation. Respect a requested unit/count without making document counting a prerequisite to navigation.
+Read returns verified text; Exact claims require actual execution. Batch related reads when that removes work.
 
 Expose a copyable read reference that preserves the binding without asking the model to reconstruct internal
 ObjectRef/point/control fields. Show the source header once per representation; hits refer to it with ranges.
@@ -38,11 +46,12 @@ operations own those claims over the inventory, predicate and representation the
 
 | What the agent knows | First useful operation | Context to return |
 |---|---|---|
+| Unfamiliar project or collection | Inspect its available entry guidance and structure | Sourced purpose/roles, task-to-entry cues and locations for the next read |
 | Exact retained reference and range | Read directly | Requested text and its citation; no ranking or window |
 | Path or filename | Lookup in the selected saved catalogue, then read/inspect | Matching paths and refs; ambiguous names stay separate |
 | Source, but not the relevant part | Inspect its available outline | Headings/signatures, parent/ranges and read refs; bodies on demand |
 | Exact spelling or a literal claim | Exact within a narrow scope; indexed acceleration must preserve that predicate | Matching ranges and the actual coverage; no semantic rewrite |
-| Topic or unfamiliar terminology | Scoped ranked document discovery, then selected reads | Requested distinct documents with candidate locations and read refs; optional semantic work only when justified |
+| Topic or unfamiliar terminology | Scoped discovery over guides and source content | Relevant passages/locations with context explaining why to inspect them; optional semantic work only when justified |
 | Known entity/link | Follow one selected relation kind/direction | Origin, target/candidates and producer/coverage; selected bodies on demand |
 
 These are operation choices, not an extra router or prescribed tool-call chain. A caller with an exact location
@@ -51,14 +60,32 @@ relations are explicit; literal candidates remain available under their own mean
 
 ### Orient an unfamiliar repository
 
-Start from a bounded inventory and available hierarchy: projects/documents, paths/titles, sections or code outlines,
-with exact locations for the next read. Show useful entry files, definitions, configuration, tests and documents
-when actual prepared facts support them. Do not infer an architectural verdict from filenames or lexical rank.
-The first useful response does not require a generated map or summary of the entire corpus.
+Start from the selected scope and an existing guide when known. Otherwise expose available entry candidates
+from saved paths/metadata and available structure. README, architecture/ADR, project guidance, introductions and
+manifest descriptions are ordinary sources; no project-specific memory schema or hand-authored map is required.
+
+Orientation must help choose a read, not merely list files. Show an available purpose passage, relevant authored
+responsibilities, and link/section cues explaining when and why a route applies, each with its source location.
+Inspecting a chosen part reveals its children, enclosing context and available relations. Keep initial orientation
+scoped; loading every guide or summarizing the entire corpus first defeats the operation.
+
+Authored purpose is evidence of stated intent, not proof that code implements it. If it is missing, expose actual
+entrypoints, signatures, configuration and relations that let the agent infer a provisional role. The inference
+belongs to the agent and cites its inputs; thin evidence leaves purpose unknown. Preserve conflicting guidance
+and explicit current/historical markers. Filename, ranking and modification time alone do not establish authority.
+
+For this repository a useful route can start from a guide's explanation of a query owner, follow its code link,
+then read the implementation and relevant caller to explain a failure or proposed change. A list of matching files
+cannot pass that task. Markdown links support this authored route; they do not establish code call relationships.
 
 Report what is published, known newer source observations, unsupported/unfinished work and available handlers from
 existing state. Do not add a full source scan merely for a status summary. A corpus delta names the two actual
 observations/views compared; neither saved inventory nor absence of known lag proves live filesystem freshness.
+
+Reuse source-derived outlines/link occurrences by content and producer/profile. Resolve destinations in the chosen
+view, since an unchanged source link can have a changed target. Purpose/route notes stay ordinary readable sources;
+optional generated notes name the revisions they used. A changed recorded input invalidates their freshness claim,
+while unchanged inputs do not prove whole-project correctness. No new conversation-memory store is required.
 
 ### Read known evidence
 
@@ -133,11 +160,11 @@ then allow direct reads, following links, pagination and exact checks. Excerpts 
 passages and respect available line/section/function boundaries; an arbitrary prefix is not a relevance guarantee.
 Small output does not imply cheap upstream work: count actual source reads, integrity work and backend operations.
 
-A transport page is part of the same requested result, not a new smaller search. Keep task completion, page
-delivery and exhaustive coverage distinct. For the ordinary ten-document request, return all ten compact cards
-in one call when ten candidates are available; nearby text is requested separately. Do not repeat a complete
-outline/source header on every expansion. Keep tool descriptions small and non-overlapping. Count the result
-the host actually inserts into model context, including text/structured duplication, not just the private frame.
+A transport page is part of the same requested result, not a new smaller task. Keep task completion, page delivery
+and exhaustive coverage distinct. Return useful evidence or reading cues together when that avoids another call;
+do not force all discoveries into metadata-only cards. Do not repeat a complete outline/source header on every
+expansion. Keep tool descriptions small and non-overlapping. Count the result the host actually inserts into model
+context, including text/structured duplication, not just the private frame.
 
 One QueryWindow may retain final ordering and a pinned view for same-session paging/context. Restart/disconnect
 may expire that window. A one-shot response must not advertise an unusable continuation token. A citation has
@@ -152,17 +179,19 @@ common; do not add parallel permanent backends or a provider framework merely to
 Base ranking-statistics population and request-only candidate narrowing remain distinct. Unsupported scoring
 scope must be explicit; do not claim a filter also isolates IDF or scan the corpus per query to manufacture it.
 
-Resolve a discovery nomination through the chosen view to its saved source/representation/unit range. This
-metadata lookup supplies a location to read, not verified text or an exact match span. Read verifies actual bytes
-and binding before emitting a quotation. Reuse verified data within its valid lifetime. Provenance alone does not
-establish relevance; a catalogue reference alone does not establish that the retained body remains available.
+Resolve a discovery nomination through the chosen view to its saved source/representation/unit range. A metadata
+lookup supplies a location, not verified text or an exact match span. Any operation returning a quotation uses
+actual-byte/binding verification; the direct Read path reuses that reader. A useful verified excerpt may accompany
+a discovery. Reuse verified data within its valid lifetime. Provenance alone does not establish relevance; a
+catalogue reference alone does not establish that the retained body remains available.
 
 ## Optional depth
 
-Bounded orientation, scoped search and direct reading are core outcomes. Individual language parsers, SCIP/LSP
-indexers, format extractors, editor overlays and models are concrete optional producers: lack of one must remain
-visible without blocking supported navigation. Reuse maintained donors instead of implementing a compiler,
-document parser or model orchestration system. Add a producer only with:
+Purpose-aware orientation, code/document structure, direct reading and relation navigation are product outcomes.
+Coverage is concrete: Markdown links do not complete code dependency navigation. Select a maintained syntax donor
+for a supported language's outlines/definitions and SCIP/LSP data for its precise references; unsupported languages
+retain ordinary text navigation. Individual extractors, editor overlays and models extend this path. Reuse donors
+instead of implementing a compiler, document parser or model orchestration system. Add a producer only with:
 
 - a real workflow and caller;
 - exact source/profile identity and mapped coordinates;

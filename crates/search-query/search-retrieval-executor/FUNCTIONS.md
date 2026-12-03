@@ -6,10 +6,10 @@ The Rust package, manifest and exclusive fixtures are removed. Actual execution 
 
 <a id="request-construction"></a>
 <a id="execution"></a>
-The [query recipe](../README.md#one-shot-search-cutover) owns the planned document cutover: one native grouped
-request, distinct source-document counts, pinned CONTROL resolution and indexed location cards without body
-reads. Read verifies actual retained text. The current handler still returns verified passage excerpts until
-that connected replacement; this removed package is not another executor or implementation route.
+The [query recipe](../README.md#next-slice-direct-retained-read) owns the planned navigation/read additions.
+Current Search returns verified passage excerpts and can emit their exact Prepared refs for direct reads.
+It need not change grouping or result units to support that path. This removed package is not another executor
+or implementation route; only ranked discovery needs the retrieval engine.
 
 <a id="semantics-and-ranking"></a>
 [Selection](../search-access/FUNCTIONS.md) owns candidate versus IDF scope; the bridge owns exact SDK requests.

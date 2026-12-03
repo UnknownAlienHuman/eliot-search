@@ -217,34 +217,20 @@ meets the cap completes without another backend call. The grouping path works wi
 subwords in any order. With Code tokenizer, ranking queries also receive joined camel/snake tokens while filters
 receive subwords only. Therefore typed required/excluded text filters are not exact identifiers or phrases.
 
-## Document discovery cutover
+<a id="document-discovery-cutover"></a>
+## Document grouping when a task needs it
 
-For [document Search](../../search-query/README.md#one-shot-search-cutover), make one native
-[Query Groups](https://api.qdrant.tech/api-reference/search/query-points-groups) call with the existing scalar
-`source_id`, `group_size=1`, `limit=requested_documents` and existing BM25 parameters. Initially use the whole
-published collection and whole-collection IDF. Later supported request filters narrow candidates before grouping;
-they do not isolate IDF, and class filtering requires that generation's real source_class index. Group order
-follows the best point score. Use unweighted scores; remove the three class lanes, two-unit
-diversity repair and flatten/truncate-by-unit route. Keep class only for an actual explicit filter/metadata use.
-No local grouping engine, candidate-refill planner, graph, embeddings or reranker is needed.
+Native [Query Groups](https://api.qdrant.tech/api-reference/search/query-points-groups) is an available option for
+a future document-selection request, not a prerequisite to the
+[navigation/read outcome](../../search-query/README.md#next-slice-direct-retained-read). Current passage Search
+and its class/diversity behavior remain implemented. Do not change result units, scoring lanes, physical schema
+or Search windows merely to expose known references and structural navigation.
 
-Add and verify a keyword index for the already stored source_id through the existing fresh-generation publisher.
-Qdrant [recommends indexing the grouping field](https://qdrant.tech/documentation/search/search/#grouping-api).
-Use the existing explicit [keyword profile](#physical-profile-v1), including disabled HNSW and selected memory;
-verify the field and exact schema count. The document route requires this new published profile: an old generation
-reports republish-required, not automatic adoption or a hidden unindexed fallback. Explicit publication reuses
-retained data and the normal new-generation/readback path. Scoring-weight removal alone requires no rebuild.
-
-Return only group/point routing and score, no vectors or retrieval_text. Check scalar group IDs, uniqueness,
-one selected point per group and source equality against pinned CONTROL. A generation captures one revision
-per SourceId, so that is the group key here; a content digest must not merge separately registered documents.
-Pinned evidence supplies the revision/ref/unit range without opening source bodies. The card is an indexed
-location; the retained reader supplies verified text on demand.
-
-The donor documents group limits as best-effort and has no offset pagination for groups. Preserve actual
-returned count and failures; do not infer an exhaustive negative from a short reply. A query window may page
-its selected groups but cannot manufacture the next group page. Qualify the real ten-of-ten-thousand task;
-if the donor underfills that controlled case, diagnose it instead of hiding it behind a context cap or refill loop.
+If a real consumer selects documents, group by the existing scalar source_id in one pinned generation; a digest
+must not merge separately registered sources. The donor's limit is a best-effort group count, its group_size is
+points per group, and group rank follows its best point. It has no group-offset pagination. Validate returned
+routing/counts and measure the actual task; a short response does not prove absence. Any adopted group-key index
+uses the normal explicit publication/readback path. Keep SDK mapping here and result meaning at the query owner.
 
 ## Scope and IDF
 

@@ -19,9 +19,9 @@ preserves an otherwise valid query result. It does not excuse evidence/transport
 omitted/false wire requests retain their old shape; this is not a new CLI switch.
 The planned standalone Read branch explicitly omits summary and source-info; do not copy these three methods'
 flags into it. Its correlated validation follows the [Read contract](../search-query/README.md#first-public-contract).
-The [document Search cutover](../search-query/README.md#one-shot-search-cutover) also changes one-shot and
-session Search validation to unique source-document cards and their indexed ranges/refs. Such a card has no
-verified excerpt. Read validates returned text/binding; client rendering must not reduce the selected card count.
+The [navigation path](../search-query/README.md#guide-outline-and-link-navigation) adds scoped guide/structure/link
+results with their actual view/binding checks. Current one-shot and session Search validation keep their existing
+meaning. Location metadata does not assert verified text; any returned quotation uses the common reader.
 
 The CLI explicitly calls enable_ctrl_c() before its query. Other callers leave signal handling disabled.
 The maintained Tokio listener is first polled and registered before child spawn, then the same pinned future
