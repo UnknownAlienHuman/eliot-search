@@ -109,7 +109,8 @@ The production codec's correlated Cancel and remaining-duration/QUERY_DEADLINE p
 
 `encode_client_frame` / `decode_client_frame` and `encode_terminal_frame` / `decode_terminal_frame`
 use complete u32-LE length-prefixed Serde JSON. MAX_FRAME_BYTES is the shared 8388608-byte total cap;
-MAX_BODY_BYTES is four fewer. MAX_CLIENT_FRAME_BYTES is 28672, including the prefix.
+MAX_BODY_BYTES is four fewer. The [current request ceiling](src/lib.rs) is
+MAX_CLIENT_FRAME_BYTES = 6 * (MAX_QUERY_BYTES + MAX_SCOPE_PATH_BYTES) + 4096 = 53248 bytes, including the prefix.
 
 `FrameBuffer` retains partial prefix/body positions and checks declared length before allocation. A push
 consumes only the current frame, preserving visibility of extra/trailing bytes. Callers use cancellation-safe
@@ -118,6 +119,10 @@ read/write operations with explicit cursors; Cancel bytes never enter a partial 
 `prepare_complete(request_id, generation, items, summary)` validates all supplied items/header, then uses capped real-Serde
 counting passes to select the largest whole rank prefix. It serializes the final fitting terminal before any
 output byte. Omitted tail items produce OutputLimit. No 25 MiB body is allocated and no unit/frame is clipped.
+For the planned [compact Search](../search-query/README.md#one-shot-search-cutover), this helper must preserve the
+producer's stop reason. An already limited prefix fitting the private frame remains OutputLimit; further frame
+fitting can only downgrade Complete to OutputLimit. Vector length alone cannot establish that all nominations
+were represented. This is a required change to the existing helper, not a new framing owner.
 A terminal is exposed only after complete decode, correlation, count, rank, finite-score, citation and text-byte
 validation. One handled query emits at most one terminal; damaged/truncated/alignment-unknown streams close.
 

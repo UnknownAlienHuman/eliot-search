@@ -140,7 +140,7 @@ Backend/current failures remain errors, not successful empty results.
 
 ## Read-only search
 
-Search is the sole user query route. Its first parse preserves query/limit and native child settings.
+The ranked Search route's first parse preserves query/limit and native child settings.
 TEXT is 1..4096 UTF-8 bytes without NUL; N defaults to 10 and is 1..64. The CLI constructs QueryClient outside
 an async context, enables its Ctrl-C listener before spawn and sends SearchRequest to --search-stdio with
 remaining duration sampled at send. It prints only a complete validated correlated terminal after owned-child
@@ -156,12 +156,19 @@ selected counts and preparation gaps, with Known CONTROL wanted/lag or typed Una
 freshness. Metadata-only observation failure preserves valid results; evidence corruption still fails. Session
 pages retain the original cached header. Legacy omitted/false wire requests keep their earlier shape.
 
-A hit contains the full stored unit (at most 64 KiB), original rank/finite score and the immutable citation:
+A hit contains a verified excerpt of at most 512 UTF-8 bytes with its own range, original rank/finite score and
+the enclosing stored unit's immutable citation:
 generation/point, source namespace/ID, input/prepared ObjectRefs, unit and byte/line ranges/boundary facts.
 Missing returned objects are explicit gaps; integrity/routing errors fail. Newer preparation cannot replace
 the published binding. Search does not publish, reprepare, scan the source corpus or open live paths.
 
 The [protocol](../../crates/search-provider-protocol/FUNCTIONS.md#framing-and-bounded-output) caps the entire
 u32-LE/JSON terminal at 8 MiB and emits only whole cards. OutputLimit reports an omitted tail without truncating
-unit text or inventing completeness. The [client](../../crates/search-provider-client/FUNCTIONS.md) owns serviced
+excerpt text or inventing completeness. The [client](../../crates/search-provider-client/FUNCTIONS.md) owns serviced
 I/O, cancellation and one observed child wait/reap. Publication's argv output allowance is not this frame budget.
+
+The planned [Search/Read cutover](../../crates/search-query/README.md#first-public-contract) adds the same
+max-output-bytes option and 16 KiB default compact result to CLI and MCP; it is not an MCP-only setting.
+The current full Terminal JSON remains the implementation until that cutover. Core fitting precedes final
+rendering and preserves its stop reason. Read supplies requested retained ranges beyond the short Search excerpt;
+the CLI must not reconstruct a full unit that the SDK never returned.

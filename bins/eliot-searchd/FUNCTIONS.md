@@ -156,6 +156,11 @@ Root/view stay held through complete terminal flush; the worker is joined before
 The [protocol](../../crates/search-provider-protocol/FUNCTIONS.md) admits one correlated terminal and caps total
 framing at 8 MiB with whole-card OutputLimit. Do not add detached timeout workers or a session framework.
 
+The planned [compact Search cutover](../../crates/search-query/README.md#one-shot-search-cutover) moves budget
+selection into this ranked hydration loop. Bounding only prepare_complete or MCP rendering still verifies all
+nominated groups. Stop body verification at the chosen prefix, preserve its OutputLimit through framing and
+keep the same root/worker lifetime. A smaller returned document alone proves no reduction in source reads.
+
 ## Read-only query summary
 
 [framed_search::query_summary](src/framed_search.rs) handles include_summary for Search/Raw/DecodedUtf8 and
