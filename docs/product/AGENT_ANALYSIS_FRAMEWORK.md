@@ -11,15 +11,16 @@ graph database or package topology is prescribed.
 
 ## Core result
 
-A bounded result provides the exact source, revision, representation and location; a useful verified excerpt;
-the observed nomination/grouping basis; and material gaps or freshness observations. Keep paths/titles readable
-and avoid repeating complete source metadata on every hit. Batch related reads within one response budget when
-that removes round trips. Exact checks can be suggested, but are never reported as completed without execution.
+A discovery result provides distinct source documents, their saved locations, candidate ranges and read references,
+with the observed grouping basis and material coverage facts. A requested document count counts documents, not
+chunks, excerpt bytes or rendered cards that happen to fit. Read returns verified text for selected ranges.
+Keep available paths/titles readable and avoid repeated source metadata. Batch related reads when that removes
+round trips. Exact checks are never reported as completed without execution.
 
 Expose a copyable read reference that preserves the binding without asking the model to reconstruct internal
 ObjectRef/point/control fields. Show the source header once per representation; hits refer to it with ranges.
-Keep complete machine validation in the core/SDK and offer diagnostic details only when needed. Compact output
-still carries meaningful gaps, limited coverage and the requested content, not just IDs or success counters.
+Keep machine validation in the core/SDK and offer diagnostics only when needed. Indexed candidate locations and
+verified text have different meanings; compact output preserves that distinction, requested items and real gaps.
 
 The common scope selects a collection or source set and may narrow by available path, type, revision or metadata.
 Apply it before top-k and preserve it across operations within that view. A standalone citation read explicitly
@@ -41,7 +42,7 @@ operations own those claims over the inventory, predicate and representation the
 | Path or filename | Lookup in the selected saved catalogue, then read/inspect | Matching paths and refs; ambiguous names stay separate |
 | Source, but not the relevant part | Inspect its available outline | Headings/signatures, parent/ranges and read refs; bodies on demand |
 | Exact spelling or a literal claim | Exact within a narrow scope; indexed acceleration must preserve that predicate | Matching ranges and the actual coverage; no semantic rewrite |
-| Topic or unfamiliar terminology | Scoped ranked discovery, then selected reads | Diverse useful passages and locations; optional semantic work only when justified |
+| Topic or unfamiliar terminology | Scoped ranked document discovery, then selected reads | Requested distinct documents with candidate locations and read refs; optional semantic work only when justified |
 | Known entity/link | Follow one selected relation kind/direction | Origin, target/candidates and producer/coverage; selected bodies on demand |
 
 These are operation choices, not an extra router or prescribed tool-call chain. A caller with an exact location
@@ -63,14 +64,14 @@ observations/views compared; neither saved inventory nor absence of known lag pr
 
 Accept a known source revision and range or supported structural element directly, including a bounded batch.
 Reading must not require finding an Exact needle, reopening a search or obtaining an emitted window locator first.
-Return verified content and coordinates, with useful parent/adjacent context under the caller's output budget.
+Return the requested verified content and coordinates; parent/adjacent context is an explicit reading choice.
 Merge overlapping requested ranges where this preserves meaning and avoids repeating text.
 
-A batch shares one deadline, total output budget and finite requested-reference count. Account for metadata as
-well as text; bound actual read/verification work before acquisition. Reuse one verified representation for all
-its ranges in that request. Return per-reference unavailable/unsupported outcomes and identify an unprocessed
-tail; a partial batch is not success for every requested item. Lines may be arbitrarily long, so a line count
-alone cannot enforce a context budget.
+A batch shares the original deadline and cancellation. Reuse a verified representation for its ranges, process
+representations without retaining every body, and return per-reference unavailable/unsupported outcomes. Real
+transport paging preserves the original ranges and identifies the exact remainder; a partial batch is not success
+for every requested item. Line counts do not bound physical response size, so transport still checks encoded bytes.
+There is no extra aggregate-read quota that silently leaves accepted targets unread.
 
 Read the requested retained representation. For extracted text, preserve the mapping to available page/section/
 region coordinates and disclose losses; never fabricate raw-byte identity. Missing or collected revisions are
@@ -132,11 +133,11 @@ then allow direct reads, following links, pagination and exact checks. Excerpts 
 passages and respect available line/section/function boundaries; an arbitrary prefix is not a relevance guarantee.
 Small output does not imply cheap upstream work: count actual source reads, integrity work and backend operations.
 
-Budget exhaustion returns a usable prefix or a clear refusal with a narrower next operation, while preserving
-the distinction between output truncation and incomplete analysis. Do not repeat a complete outline/source
-header on every expansion. Keep tool descriptions small and non-overlapping; do not expose internal methods as
-separate tools. Count the result the host actually inserts into model context, including any text/structured
-duplication, rather than only the private wire frame.
+A transport page is part of the same requested result, not a new smaller search. Keep task completion, page
+delivery and exhaustive coverage distinct. For the ordinary ten-document request, return all ten compact cards
+in one call when ten candidates are available; nearby text is requested separately. Do not repeat a complete
+outline/source header on every expansion. Keep tool descriptions small and non-overlapping. Count the result
+the host actually inserts into model context, including text/structured duplication, not just the private frame.
 
 One QueryWindow may retain final ordering and a pinned view for same-session paging/context. Restart/disconnect
 may expire that window. A one-shot response must not advertise an unusable continuation token. A citation has
@@ -151,9 +152,10 @@ common; do not add parallel permanent backends or a provider framework merely to
 Base ranking-statistics population and request-only candidate narrowing remain distinct. Unsupported scoring
 scope must be explicit; do not claim a filter also isolates IDF or scan the corpus per query to manufacture it.
 
-Before emission, resolve a nomination through the chosen view to its retained source/representation/range. The
-reader verifies actual bytes and binding, rather than trusting echoed payload digests or caller booleans. Reuse
-verified immutable data only within its valid identity/lifetime. Correct provenance does not establish relevance.
+Resolve a discovery nomination through the chosen view to its saved source/representation/unit range. This
+metadata lookup supplies a location to read, not verified text or an exact match span. Read verifies actual bytes
+and binding before emitting a quotation. Reuse verified data within its valid lifetime. Provenance alone does not
+establish relevance; a catalogue reference alone does not establish that the retained body remains available.
 
 ## Optional depth
 

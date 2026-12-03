@@ -22,10 +22,10 @@ range; it does not resolve a source ID through current membership. Catalogue/pat
 and returns the binding before reading. Unknown names, ambiguous paths and unavailable old bindings never
 silently select the latest source.
 
-For the next ranked consumer, first expose the already indexed source_class candidate filter through all query
-and diversity lanes, retaining the declared whole-collection statistics. General source-ID/path-set filters
+After the document-query cutover, expose source_class as an explicit candidate filter on that one grouped
+query, using a generation with the actual class index and retaining whole-collection statistics. General source-ID/path-set filters
 remain unsupported until their actual indexed projection is connected. Current Exact path selection
 materializes the published inventory; do not reuse that allocation strategy for an unbounded catalogue or put
 every selected source ID in a request frame. Page metadata and give the backend a bounded supported filter.
-Candidate filters apply before top-k and every diversity/grouping lane. Keep the declared statistics population
+Candidate filters apply before native grouping/top-k. Keep the declared statistics population
 separate; either support a requested population or report it unsupported instead of silently claiming scoped IDF.

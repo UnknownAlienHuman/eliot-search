@@ -7,18 +7,19 @@ changes the selected implementation. Detailed measurements and handoffs remain i
 <a id="resume-after-interruption"></a>
 ## Next task
 
-**READY: direct retained read and compact agent output.** Read the first row of
+**NEXT: document discovery and direct retained read.** Read the first row of
 [next product work](../implementation/README.md#next-product-work), then the
 [query recipe](../../crates/search-query/README.md#next-slice-direct-retained-read) and its actual callers.
-It owns the reference, batch, failure and budget choices. Implement that connected path through protocol/client
+It owns document counts, indexed location cards, direct reads and failures. Implement that path through protocol/client
 and CLI/MCP; stop after its [first-slice comparison](../implementation/TEST_CUTOVER.md#agent-navigation-comparison).
 Do not preload completed stages, donor audits or this page's evidence index.
 
-The handler must read exact retained bytes after restart without Search, Exact, a window or Qdrant. It keeps
-object/binding validation and returns compact reusable refs with bounded work/output. Update actual schemas,
-examples and the packaged Skill in the same source delivery. No new reference registry or backend is required.
+Search must count distinct source documents using native grouping, then return indexed locations without body
+reads. Read checks actual retained bytes/bindings after restart without Search, Exact, a window or Qdrant.
+Formatting must not reduce the requested document count or ranges. Update actual schemas, Search window
+consumers, examples and the packaged Skill together. No new reference registry or backend is required.
 
-Current direct-read/compact-output handlers remain unimplemented. Documentation readiness is not a passing
+Current document-card/direct-read handlers remain unimplemented. An architectural choice is not a passing
 runtime or agent-economy result. Subsequent path lookup, ranked scope and Markdown structure/links follow the
 implementation order; general code intelligence and other formats require a demonstrated consumer.
 
@@ -28,7 +29,7 @@ implementation order; general code intelligence and other formats require a demo
 
 | Work / status | Existing owner | Next outcome |
 |---|---|---|
-| Direct retained read / READY | Query, protocol/client, daemon, CLI/MCP | First connected read + compact response, with exact source checks and agent/file comparison |
+| Document discovery and retained read / NEXT | Bridge, query, protocol/client, daemon, CLI/MCP | Native document grouping, indexed cards and exact requested reads; actual task/file comparison |
 | Catalogue and ranked scope / NEXT | CONTROL, selection and bridge | Paged path lookup; supported indexed filters before top-k |
 | Markdown structure and links / NEXT | Preparation and retained readers | Exact section/link ranges and bounded navigation |
 | Large-corpus cost / UNQUALIFIED | Source/preparation/publication/read owners | Measured initial/no-op/small-edit and interactive workloads; remove actual limiting costs without lowering declared corpus needs |

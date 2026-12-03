@@ -12,6 +12,10 @@ same-session page progress and item lifetime. The current implementation is
 [shared object reader](../../search-source/search-revision-store/FUNCTIONS.md).
 The former crate/manifest and raw result-projector callers/fixtures are removed; this path retains the rule.
 
+The planned [document cards](../README.md#one-shot-search-cutover) stop after pinned metadata resolution and
+contain no asserted text. They are indexed locations to read. The actual-byte checks below apply when returning
+text as evidence; they are not a requirement to hash whole bodies merely to list those locations.
+
 ## Current U1 consumer
 
 Search uses bounded pin_published rather than the publication/recovery full-graph validator. Backend nominations
@@ -49,8 +53,8 @@ resolve_evidence(
    in Qdrant is only a routing hint. On a miss, do not search another source or the latest view.
 3. Obtain the exact retained source/prepared `ObjectRef`, revision, representation, occurrence and ranges from
    that row.
-4. Reserve the shared request's remaining read/item/output allowance before I/O. Use the original absolute
-   deadline and cancellation; no per-candidate reset.
+4. Check the actual requested ranges and object/frame capacity before I/O. Use the original absolute deadline
+   and cancellation; do not stop accepted reads at a separate model-output or aggregate-read quota.
 5. Read through the real immutable-object/prepared-representation owner. Verify content/address/integrity under
    the format actually stored, not echoed metadata. Group selected reads by object when useful; do not rehash a
    multi-megabyte object once per excerpt merely to create another receipt.

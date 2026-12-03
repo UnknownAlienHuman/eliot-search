@@ -8,7 +8,9 @@ Publication/recovery verifies the full saved graph, backend readback and indepen
 acceptance. Persist only compact references; reuse one verified Prepared buffer/decoded view across adjacent
 same-source pages per pass. Publication returns state/counts, not user hits.
 
-Search pins bounded committed metadata, then checks only returned evidence and retained objects using decoder
+Current Search pins bounded committed metadata, then checks only returned evidence and retained objects using decoder
 expectations from that same snapshot. Never add a per-query corpus scan, latest-preparation substitution, live
 fallback, repair/reprepare or write. Keep whole-unit framing and explicit missing/corrupt failure scope.
 Only the bridge uses SDK types; the operator owns Qdrant. Preserve unresolved target obligations and root safety.
+The planned [document cards](../../crates/search-query/README.md#one-shot-search-cutover) use pinned metadata
+without body hydration; their indexed locations become verified text only through the retained read path.

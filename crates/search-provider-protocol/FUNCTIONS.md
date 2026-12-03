@@ -48,10 +48,14 @@ validated; false requests omit the field rather than serializing null. Session O
 Annotation bytes are charged within the unchanged 8 MiB TOTAL owned-child frame cap. Exact fitting may replace
 optional path hints with typed Unavailable/output_limit while preserving match items/ranges and scan accounting;
 ranked/window output retains whole-card/page bounds. These are private SDK frame rules, not a blanket size or
-allocation guarantee for the [MCP transport](../../bins/eliot-search-mcp/FUNCTIONS.md), nor a useful model-context
-budget. [AD1](../../docs/audit/ANALYSIS_REGISTRY.md#agent-delivery) records accepted native-client scopes separately
+allocation guarantee for the [MCP transport](../../bins/eliot-search-mcp/FUNCTIONS.md), nor a product rule for
+how many requested documents to return. [AD1](../../docs/audit/ANALYSIS_REGISTRY.md#agent-delivery) records accepted native-client scopes separately
 from earlier Candidate3 checks. The planned [Read contract](../search-query/README.md#next-slice-direct-retained-read)
-defines the new request/ref and compact-output bounds; those branches are not implemented yet.
+defines the planned request/ref and document-card semantics; those branches are not implemented yet. Search
+cards represent indexed locations, without an invented excerpt. Move request-count semantics, one-shot and
+window DTO validation together. Preserve requested_documents and returned_documents; page completion is not
+proof of request fulfillment or corpus exhaustion. Read verifies actual retained text; its stateless next-target/
+byte remainder follows the query recipe. No model-byte-budget field is selected.
 
 ## Query scope summary
 
@@ -119,10 +123,12 @@ read/write operations with explicit cursors; Cancel bytes never enter a partial 
 `prepare_complete(request_id, generation, items, summary)` validates all supplied items/header, then uses capped real-Serde
 counting passes to select the largest whole rank prefix. It serializes the final fitting terminal before any
 output byte. Omitted tail items produce OutputLimit. No 25 MiB body is allocated and no unit/frame is clipped.
-For the planned [compact Search](../search-query/README.md#one-shot-search-cutover), this helper must preserve the
-producer's stop reason. An already limited prefix fitting the private frame remains OutputLimit; further frame
-fitting can only downgrade Complete to OutputLimit. Vector length alone cannot establish that all nominations
-were represented. This is a required change to the existing helper, not a new framing owner.
+For planned [document Search](../search-query/README.md#one-shot-search-cutover), the supported small card set
+must fit as a whole: encode all selected cards or fail. Do not use prepare_complete's existing prefix-dropping
+behavior on document Search. Check the worst-case supported shape through the real codec. For a genuinely paged
+Read, preserve the producer's delivery stop and
+exact remainder; a fitting partial page is not Complete. Keep transport completion separate from exhaustive
+search coverage. Reuse the existing codec, without a second model-output planner or framing owner.
 A terminal is exposed only after complete decode, correlation, count, rank, finite-score, citation and text-byte
 validation. One handled query emits at most one terminal; damaged/truncated/alignment-unknown streams close.
 

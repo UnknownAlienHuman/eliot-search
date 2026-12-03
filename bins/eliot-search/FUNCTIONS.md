@@ -167,8 +167,8 @@ u32-LE/JSON terminal at 8 MiB and emits only whole cards. OutputLimit reports an
 excerpt text or inventing completeness. The [client](../../crates/search-provider-client/FUNCTIONS.md) owns serviced
 I/O, cancellation and one observed child wait/reap. Publication's argv output allowance is not this frame budget.
 
-The planned [Search/Read cutover](../../crates/search-query/README.md#first-public-contract) adds the same
-max-output-bytes option and 16 KiB default compact result to CLI and MCP; it is not an MCP-only setting.
-The current full Terminal JSON remains the implementation until that cutover. Core fitting precedes final
-rendering and preserves its stop reason. Read supplies requested retained ranges beyond the short Search excerpt;
-the CLI must not reconstruct a full unit that the SDK never returned.
+The planned [Search/Read cutover](../../crates/search-query/README.md#one-shot-search-cutover) changes limit to
+distinct documents and emits compact indexed-location cards; existing defaults stay unchanged. Direct Read
+supplies the requested verified text. Move the shared Search window consumers too. The renderer preserves all
+selected cards and actual delivery state; it adds no model-output quota and fabricates no excerpt or full unit.
+Current full Terminal JSON remains implemented until the connected cutover.

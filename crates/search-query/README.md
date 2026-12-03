@@ -43,7 +43,7 @@ Do not copy schema/default tables here. Changing request scoring alone does not 
 Free-text ranking is not a hidden Boolean/phrase/exact-identifier grammar; byte spelling uses retained-source Exact.
 The [source-class profile](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#query-scoring-profile)
 keeps primary code, documentation and vendored candidates in the same selected population while weighting their ranks.
-Ranked results retain at most two units from each registered source.
+Current ranked results retain at most two units from each registered source; limit counts units, not documents.
 Ranked responses carry an excerpt of up to 512 verified UTF-8 bytes with an absolute source range inside
 the cited unit. Open a live [window](search-continuation/FUNCTIONS.md) to expand context around an emitted excerpt.
 
@@ -61,7 +61,8 @@ base/IDF override, but request-only filters remain. Incompatible score populatio
 
 [Evidence](search-candidate-validator/FUNCTIONS.md) resolves backend hints in the pinned metadata snapshot, verifies
 actual retained bytes and keeps raw/decoded/extracted coordinate domains distinct. A missing or corrupt object is
-not a fallback live pathname. Select the output page before object reads; charge actual integrity/read cost.
+not a fallback live pathname. The planned document cards below use only indexed locations; their text is verified
+on Read. Measure actual integrity/read cost, not just returned bytes.
 
 ## Ranking and completeness
 
@@ -79,133 +80,125 @@ Individual parsers and relationship producers are optional extensions, not a pub
 
 ## Next slice: direct retained read
 
-Planned, not implemented. Begin with the existing saved UTF-8 identity representation and references already
-contained in ranked/decoded evidence. Protocol/client and CLI/MCP carry one bounded range or a small explicit
-batch; one deadline and aggregate output/read budget cover the whole operation.
-
-### First public contract
-
-Add one Read branch to the existing one-shot request/outcome, SDK and worker. MCP exposes `eliot_read` with
-`targets: [{read_ref, start, end}]` and optional `max_output_bytes`; the existing timeout applies. CLI exposes
-`read --range REF START END [--range REF START END ...] [--max-output-bytes N]` with its existing root/daemon
-settings. Both use the same request and validation. These names are selected for implementation, not available commands.
-One-shot `eliot_search` and CLI `search --query TEXT [--max-output-bytes N]` expose the same option. Carry it in
-the one-shot Query/Read wire envelope and SDK call; keep SearchRequest's query/limit meaning and the nested
-WindowQuery shape unchanged. Read's request body carries targets. Do not accept an ignored budget on legacy
-Exact/window requests. Omitted one-shot budgets use the default below.
-
-The reference spelling is `r1:<object-format>:<byte-length>:<blake3>`: Prepared kind is implied, numeric fields
-are canonical decimal without leading zeroes, and the digest is 64 lowercase hexadecimal characters. Validate
-against the existing Prepared ObjectRef limits; currently object-format is 1. Reject unknown ref/object versions
-and malformed tokens before storage I/O. The token identifies the complete saved artifact, whose checked
-PreparedBinding supplies source namespace/ID, registration revision, input ObjectRef and settings. Those facts
-need not be copied into the token. The configured data root chooses the object store; no generation or window
-is encoded. Identical Prepared refs identify the same representation; equal Source content alone does not.
-
-The Read outcome groups verified content once per Prepared ref: a header with the source binding and
-Source/Prepared refs, followed by exact non-overlapping text spans. Per-target outcomes retain request index,
-status, header index and delivered range; the result carries a stop reason and optional next target/byte position.
-Use existing object/range primitives, without made-up generation, point ID or CONTROL row_revision values.
-Compact projection keeps this grouping/correlation while full diagnostic fields remain in the validated SDK result.
-
-The first emitters are successful validated one-shot Search and Read results. Saved DecodedUtf8 evidence has
-the required Prepared binding too, but its public ref projection follows with its own connected output change;
-do not ask the model to reconstruct a token from internal fields. Raw-only results and gaps have no invented
-Prepared ref. A saved path may accompany a search ref as historical display metadata;
-it is absent from the artifact and cannot be reconstructed by Read. Read explicitly omits QuerySummary and
-source_info lookup, even if the reusable client has those options enabled. Validate their absence for Read;
-do not open a published view just to satisfy today's Search/Exact summary validator.
-
-| Initial bound | Selected behavior |
-|---|---|
-| Targets | 1..64, using the existing MAX_ITEMS bound; the existing request-frame ceiling also applies |
-| Model-facing result | max_output_bytes defaults to 16 KiB; accepted range 1 KiB..64 KiB; one aggregate serialized compact result, including refs, headers, gaps and stop/resume metadata |
-| Integrity reads | Admit at most 72 MiB of distinct declared object lengths per Read, charged before attempts including misses: the existing 64 MiB Prepared plus 8 MiB Source ceilings; per-object limits still apply |
-| Execution | One original deadline/cancellation context for the whole batch; no per-item reset |
-
-These are initial implementation bounds, not measured optimal values or large-corpus qualification. The output
-limit counts UTF-8 bytes of the actual compact result document, before the outer MCP JSON-RPC envelope; it is
-not a token limit. Existing 8 MiB private/16 MiB MCP ceilings remain separate safety limits. Before body reads,
-bound candidate ranges/counts and reserve metadata using the compact schema's size bounds. After verification,
-the daemon uses one pure compact projection/counting serializer at the existing protocol boundary to fit exact
-UTF-8 ranges before completing its terminal. CLI/MCP reuse that same projection after SDK validation and must
-not select different content. Exact escaped text size is known only after reading the retained text.
+Planned, not implemented. Connect document discovery to direct reading through the existing bridge, pinned
+CONTROL rows, object reader, protocol/client and CLI/MCP. The requested documents/ranges determine the work;
+formatting does not select a smaller task. No model-output budget or aggregate integrity-read quota is added.
 
 ### One-shot Search cutover
 
-Pass the compact budget into [verified_query::execute](../../bins/eliot-searchd/src/verified_query.rs), not just
-the final serializer. Today it hydrates every nominated group before prepare_complete chooses a wire prefix.
-Keep bounded nominations/metadata and final rank order, but hydrate only the output prefix, with at most one
-additional group for size lookahead. Reuse the existing captured-binding group hydration; do not retain every
-object body in a new cache or refill omitted ranks from elsewhere. Stop further body reads once the prefix ends.
-Carry the producer's OutputLimit through terminal framing: a short vector fitting the 8 MiB private frame must
-not reset the compact-budget stop to Complete. The private-frame limit may shorten it further, never upgrade it.
+`limit` becomes the number of distinct source documents, with one best candidate unit/location per document.
+Use the existing Qdrant grouped query as the primary route: `group_by=source_id`, `group_size=1`, `limit=N` in
+one pinned generation. Initially search the whole published collection with unweighted BM25 and whole-collection
+IDF; SearchRequest has no scope field yet. Remove unconditional code/document/vendor penalties and their three
+query lanes. Subsequent explicit filters narrow candidates before grouping, without claiming isolated IDF.
+Class remains available metadata for explicit filtering,
+not a universal relevance prior. The [bridge](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#document-discovery-cutover)
+owns the native request and required group-key index. Do not flatten multiple passages and call them N documents.
+
+Resolve every returned group/point through `PublishedView::resolve_point`; check group/source routing against
+that pinned capture. Return a compact document card with rank, saved path (or its unavailable state), source
+identity, candidate unit/range and a reusable read ref. The unit range uses absolute half-open UTF-8 byte offsets
+in the named Prepared representation. CONTROL already contains those fields; it contains no
+invented title, heading or exact substring match. Cards report indexed locations, not verified quotations.
+Default discovery reads no Source/Prepared bodies. Text and wider context come from the explicit Read operation.
+Keep object/binding verification there, instead of hashing every whole document to print its location.
+
+Return every selected card in order. N=10 with ten returned groups means ten cards, regardless of document size,
+JSON escaping or how much context a later Read requests. Qdrant's grouped limit is best-effort; fewer returned
+groups are a retrieval shortfall, not proof that the scope has no more matching documents. Corrupt routing fails;
+missing retained bodies are discovered by Read and cannot silently replace a selected document with another.
+Include requested_documents and returned_documents in the result and retain them in Search window metadata.
+Their difference reports underfill; delivery Complete never proves that N documents were returned or that the
+corpus was exhausted. Do not add a refill/planning loop to conceal donor limitations. Test the real backend.
+
+Use the same explicit document-count meaning in CLI, MCP and `WindowQuery::Search`; retain their existing defaults.
+Move the
+DTO, validators, retained window cards and consumers together; no adapter-only grouping. The current full-text
+SearchHit cannot be reused with an empty invented excerpt: add the indexed-location shape at its existing owner.
+Search windows page the same selected document cards through Continue. Read accepts their exact refs and desired
+ranges. A location card is not an Expand anchor: reject that combination and use Read, without creating another
+expansion state model. Raw/DecodedUtf8 windows retain their verified anchors and independent match/coverage meaning.
+
+The private frame ceiling remains a transport guard. The accepted compact document-card shape must fit the
+supported small result count as a complete response. Encode the entire selected set or fail explicitly; do not
+use prepare_complete's current prefix-dropping behavior for document Search. For larger
+result deliveries use actual paging, preserving the selected set and order, or reject unsupported capacity.
+Qdrant groups have no offset paging: a window can page the already selected set, not discover an unseen next top-k.
+
+### First public contract
+
+Add Read to the existing one-shot request/outcome, SDK and worker. MCP exposes `eliot_read` with
+`targets: [{read_ref, start, end}]`; CLI exposes `read --range REF START END [--range REF START END ...]` with
+existing root/daemon settings. Validate the nonempty request, ranges and complete frame before body I/O.
+The existing timeout/cancellation covers the whole request. No `max_output_bytes` parameter is selected.
+These names are implementation choices, not available commands.
+
+The reference spelling is `r1:<object-format>:<byte-length>:<blake3>`: Prepared kind is implied, numeric fields
+are canonical decimal without leading zeroes, and the digest is 64 lowercase hexadecimal characters. Validate
+against existing Prepared ObjectRef limits; currently object-format is 1. Reject unknown versions/malformed refs
+before storage I/O. Search encodes the actual Prepared ObjectRef from its pinned CONTROL row; Read verifies the
+addressed artifact and its embedded PreparedBinding. The ref is a locator, not a claim that the body was just
+verified. The binding supplies source namespace/ID, registration revision, input ObjectRef and settings.
+No generation, session, current-state lookup or new reference registry is needed to read it.
+
+Read groups returned content once per Prepared ref: a verified binding/header and sorted, non-overlapping exact
+text spans. Per-target outcomes retain the input index, status, header index and delivered range. Each delivered
+range must be covered by that header's span union. Merge overlap only for the same Prepared ref; different source
+bindings remain separate. CLI/MCP render this same validated result without a second full diagnostic copy.
+
+Raw-only/gap results have no invented Prepared ref. Standalone Read omits QuerySummary and source_info lookup,
+even if the reusable client enables those options. Saved path hints belong to Search; the artifact has no path
+locator to recover. Read proves its stored registration/content binding, not a historical CONTROL row_revision
+or live filesystem state. Do not open a published view or a backend just to read an explicit retained reference.
 
 ### Batch and failure behavior
 
-Process targets in input order and retain their request indices. Half-open ranges address saved UTF-8 text;
-start/end must be in bounds and on UTF-8 boundaries, including a valid empty range. Under each header, keep sorted,
-non-overlapping spans and emit overlapping bytes only once; adjacent spans may merge. Each delivered target range
-must be covered by that header's span union. A partial range is a contiguous prefix from the target's original
-start, and its resume offset is that prefix's end. Earlier targets may have supplied spans beyond that end; a gap
-still prevents claiming the whole target. No backward coverage aliases or reconstructed text copies are needed.
-Coalesce only identical Prepared refs; distinct bindings remain separate. No line-count-only output bound.
-
-Charge a new Prepared length before its read and a newly discovered input Source length before its read.
-Account each distinct object once; request-local verified buffers/borrowed views allow later targets to reuse
-it within that same 72 MiB ceiling. Do not hold copies in an unbounded cache. Reserve result headers and stop
-metadata before acquiring bodies; use bounded UTF-8 range planning and that same compact serializer's actual encoded
-size, not text length alone. No extra corpus scan or persistent cache is required.
+Half-open ranges address saved UTF-8 text. Validate bounds and UTF-8 boundaries, including a valid empty range.
+Delivery progresses in input-target order so a next-target/byte position identifies one exact remaining suffix.
+Reuse verification for targets sharing a representation; process representation groups without keeping every
+whole object body in memory. The existing per-object size checks remain capacity guards. Do not turn their sum
+into a per-request quota that stops before later accepted targets. Measure total actual reads/hashes separately
+from live working memory and returned text.
 
 | Condition | Result |
 |---|---|
-| Malformed request/ref, unknown version or unsupported representation | Typed request failure before content; no implicit decode/fallback |
-| Missing Prepared or its required Source | Per-target unavailable with the missing kind; later targets may proceed |
+| Malformed request/ref, unknown version or unsupported representation | Typed request failure; no implicit decode/fallback |
+| Missing Prepared or its required Source | Per-target unavailable with the missing kind; process the other targets |
 | Other object/store I/O errors | Preserve the owner's typed failure; a transient failure is not missing evidence |
 | Invalid/out-of-bounds/non-UTF-8 range | Per-target invalid range; no content for that target |
-| Corruption, invalid saved binding or identity-map mismatch | Fail the complete batch; emit no evidence cards from that terminal |
-| Output or read-work limit | Complete usable prefix plus reason and next target index; if part of a range was emitted, include its next byte offset |
-| Deadline/cancellation or transport failure | Existing typed terminal/cleanup behavior; do not relabel it a completed partial read |
+| Corruption, invalid saved binding or identity-map mismatch | Fail the complete terminal; emit no evidence from it |
+| Real transport frame fills | Explicit delivery page and exact next target/byte position; the original request remains unfinished |
+| Deadline/cancellation or transport failure | Existing typed terminal/cleanup behavior; never completed work |
 
-A resume position only identifies the remainder of the caller's original request; it holds no session or durable
-state. Stop before the next expensive step when the work limit cannot admit it. If even one bounded item/header
-cannot fit the requested output budget, return a small typed budget refusal rather than an empty success. No
-post-serialization clipping, fabricated complete result or full request echo. Core/SDK validate target correlation,
-refs, emitted ranges and the remainder; compact presentation preserves every material outcome.
+Only a real delivery-page boundary may split a requested range. Its delivered part is a contiguous prefix and
+its next byte offset is that prefix's end; spans from earlier targets beyond a gap do not make it complete.
+The optional remainder is `next: {target_index, byte_offset}` relative to this call's targets: it names the first
+unfinished target and first undelivered byte (its original start at a between-target boundary). Omit next only
+after every target has an outcome. Resume by submitting targets[next.target_index..] with the first start replaced
+by next.byte_offset; new-call indices restart at zero. Span coalescing is per reply, with no cross-call memory.
+Preserve OutputLimit
+through framing when such a page is incomplete. If even the header cannot fit, fail rather than return empty
+success. Reuse the existing capped encoder for frame safety; no model-budget planner or size-lookahead search.
+SDK validation checks target correlation, refs, ranges and the remainder. Never clip serialized JSON or text.
 
 ### Existing execution path
 
-1. Add the read branch to the existing [framed worker](../../bins/eliot-searchd/src/framed_search.rs) after opening
-   the root but before its unconditional pin_published call. A standalone ref needs no current/old generation,
-   Search, Exact, QueryWindow or backend connection. Keep the root guard through terminal flush/stream closure.
-2. Read the exact Prepared ObjectRef with the [object reader](../search-source/search-revision-store/FUNCTIONS.md).
-   Use [inspect_prepared_utf8](../search-prep/search-unitizer/src/prepared.rs) to validate the real saved
-   binding and derive namespace/ID/input/settings from it. When converting a current citation to a ref, preserve
-   its checked Prepared association. Resolve neither an ID nor a path to the latest source as a substitute.
-3. Preserve the source/prepared integrity and identity-map checks used by
-   [visit_representation](../../bins/eliot-searchd/src/decoded_exact.rs), sharing a concrete reading helper where
-   callers overlap, including the exact saved-text-versus-Source byte comparison. Read each distinct embedded
-   Source at most once in the batch. The stored binding,
-   not a request-supplied digest echo, establishes the source association. Missing either required object is
-   unavailable; corruption/binding mismatch is failure. A raw-only ref without retained source-binding evidence
-   does not acquire fabricated historical identity.
-4. Validate requested half-open ranges and UTF-8 boundaries against the retained representation; an old hit's
-   unit/range can anchor validation but does not confine a deliberately requested parent/adjacent read to one
-   search chunk. Merge overlap for the same Prepared ref, keep different bindings separate, and return exact
-   content/ranges with an unprocessed-tail/limit indication when applicable.
-5. Produce a copyable self-contained read reference from verified facts. It must locate and validate the same
-   retained representation after restart without a session lookup or new durable handle registry. Opaque
-   encoding is presentation, not authentication or a retention promise. Keep complete SDK validation; use the
-   [compact MCP projection](../../bins/eliot-search-mcp/FUNCTIONS.md#next-model-facing-projection) for agent output.
+1. Add Read to the [framed worker](../../bins/eliot-searchd/src/framed_search.rs) after opening the root and before
+   pin_published. Keep the root guard through terminal flush/stream closure; Read needs neither Qdrant nor a view.
+2. Read the exact Prepared ObjectRef through the [object reader](../search-source/search-revision-store/FUNCTIONS.md).
+   Use [inspect_prepared_utf8](../search-prep/search-unitizer/src/prepared.rs) to validate the actual saved binding.
+3. Reuse the concrete integrity/identity-range checks in
+   [visit_representation](../../bins/eliot-searchd/src/decoded_exact.rs), including the exact saved-text-versus-Source
+   comparison. Verify the required Source; missing is unavailable, corruption is failure, latest/live is no substitute.
+4. Validate and return the requested ranges, not merely the search unit. Reuse buffers within a representation,
+   merge overlap and release whole bodies before the next group. Additional groups are not refused because earlier
+   objects consumed an invented total-read allowance.
+5. Return verified text/binding through the same SDK and [compact output](../../bins/eliot-search-mcp/FUNCTIONS.md#next-model-facing-projection).
+   Ship the real read consumer with its ref emitter and update schemas/examples/Skill together.
 
-This binding proves the source registration and exact content/representation, not a historical CONTROL
-row_revision or later path metadata. Historical path hints belong to Search results; standalone Read has no path
-input or saved locator and emits none. Do not add a lookup/cache merely to recover an earlier display hint.
-
-The first implementation still reads/hashes complete Source and Prepared objects; deduplicate that work within
-the batch and measure it. Do not advertise cheap random I/O, zero-copy storage or large-file support from a bounded
-returned slice. Keep cancellation, object ceilings and the stopped-root collector's existing exclusion. Broader
-reader concurrency and format/storage improvements need their own actual lifetime and cost evidence.
+This reader initially hashes complete Source and Prepared objects; a tiny returned range is not cheap random I/O.
+Measure that cost. Keep cancellation, per-object guards and the stopped-root collector's exclusion. Improve the
+actual retained reader if it loses to bounded file reading; do not conceal that cost by returning less requested work.
 
 ## Next slice: paged catalogue
 
