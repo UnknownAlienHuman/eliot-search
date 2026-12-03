@@ -197,7 +197,7 @@ the old search session or promising indefinite history.
 
 ## Retrieval and evidence boundary
 
-The [selected implementation](../implementation/README.md#selected-implementation) currently uses Qdrant BM25; its selected target is an embedded index with name, word and meaning signals.
+The [selected implementation](../implementation/README.md#selected-implementation) uses Qdrant: BM25 today; the plan adds a name field and passage vectors fused into the same query.
 The product contracts do not require a particular engine. Selection, stable evidence and bounded operations stay
 common; do not add parallel permanent backends or a provider framework merely to evaluate a replacement.
 Base ranking-statistics population and request-only candidate narrowing remain distinct. Unsupported scoring
@@ -226,14 +226,12 @@ parser, embedding runtime or model orchestration system. Every producer comes wi
 - the common preparation/evidence/operation path;
 - removal of displaced scaffolding or duplicate ownership.
 
-Semantic retrieval is part of discovery; its model and settings are chosen by measured workflows at a recorded
-preparation and query cost. A reranker, OCR and further formats are later depth for a real workflow. Generated
-labels and summaries remain derived assistance. Search owns neither free-form research planning nor task authority.
+Semantic retrieval is part of discovery; [W5](../implementation/README.md#w5) names its model and runtime. A
+reranker, OCR and further formats are later depth for a real workflow. Generated labels and summaries remain
+derived assistance. Search owns neither free-form research planning nor task authority.
 
 ## Evidence for delivery
 
-Use the small [file-navigation comparison](../implementation/TEST_CUTOVER.md#agent-navigation-comparison) across
-code and document tasks, including direct Markdown reads and questions without literal term overlap. It checks
-correct evidence, ambiguity, unsupported relations, old revisions and all reads needed to finish the task.
-The same checklist owns context/call/I/O measurements; do not copy a second task matrix here or claim that an
-engine or tiny snippet is cheaper from an isolated timing.
+The [acceptance tasks](../implementation/TEST_CUTOVER.md#agent-navigation-comparison) cover code and document
+tasks, including direct Markdown reads and questions without literal term overlap. They check correct evidence,
+ambiguity, unsupported relations and old revisions through the real binaries; do not copy a second task matrix here.

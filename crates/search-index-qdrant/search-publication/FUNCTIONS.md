@@ -125,23 +125,33 @@ replacement may use the same fixed input in another never-reused generation; nev
 attempt or reuse its collection name. Bound replacement count/retained disk/cleanup backlog and stop writes on
 exhaustion. The external server is not ours to kill merely to claim a fence.
 
-## Stage 3A release gate
+<a id="stage-3a-release-gate"></a>
+## Stage 3A role
 
-The complete-generation path is the correctness/reference implementation. Ship a corpus class only after its
-predeclared #215 correctness/latency/throughput/resource budgets pass. Include current+building+reader-retained
-collections, redb retained pages, maximum reader/window lifetime and cleanup backlog. Coalesce newer desired state
-without unbounded work. Failed budgets require Stage 3B for that class, not arbitrary internal thresholds.
+The complete-generation path is the correctness/reference implementation. It serves the first build of a root,
+a schema/profile change and recovery. Coalesce newer desired state without unbounded work. Ordinary edits use
+Stage 3B.
 
-## Stage 3B optional incremental publication
+<a id="stage-3b-optional-incremental-publication"></a>
+## Stage 3B incremental publication
 
-Only after measured need: persist one fixed complete-source delta; reuse unambiguous unchanged occurrences; create
-new points with InsertOnly; close replaced points once at a fixed exclusive validity boundary without creating
-missing points; verify effects and scoring/optimizer convergence; atomically commit matching complete-source
-metadata. Old views retain their original eligibility/evidence.
+Selected in [W3](../../../docs/implementation/README.md#w3). Persist one fixed complete-source delta per changed,
+added or removed source; keep unambiguous unchanged occurrences as the
+[planner](../search-projection-planner/FUNCTIONS.md) decides; create new points with InsertOnly and
+`valid_from = g+1`; close replaced points once with `valid_to = g+1` by filter, without creating missing points;
+verify the effects; then atomically commit the matching complete-source metadata as publication `g+1`. Every
+point carries integer-indexed `valid_from` and, once closed, `valid_to`. A view at sequence `g` filters
+`valid_from <= g` and (`valid_to` empty or `valid_to > g`), so old views keep their eligibility and evidence.
 
-No physical point deletion. Profile changes, interval exhaustion or measured closed-point growth build a fresh
-generation. Oversize delta uses fresh generation or explicit gap. Do not reinterpret an existing collection as the
-incremental profile or use custom source shards as an unmeasured ranking/publication shortcut.
+A crash before the CONTROL commit leaves view `g` intact: its closed points still satisfy `valid_to > g` and the
+new points are invisible to it. Recovery completes the same fixed delta or reverses it: clear `valid_to = g+1`
+and delete the points with `valid_from = g+1`.
+
+A reader holds a shared lock on `views/<g>.lock` while it uses view `g`. After each publication the publisher
+finds the oldest live view by trying exclusive locks on older view files and deletes the points whose `valid_to`
+is at or below that sequence in one filtered delete, which also keeps closed points out of BM25 statistics. A
+schema/profile change or interval exhaustion builds a fresh generation. Do not reinterpret an existing collection
+as the incremental profile or use custom per-source shards.
 
 ## Commit/install gap and restart
 
@@ -177,5 +187,6 @@ pending input, current/evidence/cleanup metadata and the small view manager.
 
 After code run minimal locked Rust 1.98 check/Clippy for actual consumers. Focused connected cases cover initial/
 empty/gap builds, lost responses, conflict, commit/install crash, restart, dropped notifications, edit/removal,
-incomplete inventory, old guards, delayed effects versus cleanup, bounded recovery and declared Stage 3A budgets.
-Stage 3B cases apply only if selected. No runtime success is claimed by this recipe.
+incomplete inventory, old guards, delayed effects versus cleanup and bounded recovery. Stage 3B adds per-source
+close/insert, old and new views side by side, a crash before the CONTROL commit and cleanup below the oldest live
+view. No runtime success is claimed by this recipe.

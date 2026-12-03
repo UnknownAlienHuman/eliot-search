@@ -16,8 +16,8 @@ requirements; [the registry](../audit/ANALYSIS_REGISTRY.md#evidence-status) reco
 
 The [scale requirements](../architecture/README.md#workload-and-cost) cover the complete agent task, unchanged
 and small-edit work, concurrent readers and the absence of size ceilings. Current Stage 3A rebuilds complete
-generations behind an exclusive lock and does not meet them; the embedded index of
-[next product work](../implementation/README.md#next-product-work) replaces it.
+generations behind an exclusive lock and does not meet them; [W3](../implementation/README.md#w3) adds shared
+readers and per-source publication.
 
 The [operation choices](AGENT_ANALYSIS_FRAMEWORK.md#choose-the-next-operation) keep known-source reading direct
 and reserve discovery for unknown locations. [Context economy](../architecture/README.md#context-economy) applies

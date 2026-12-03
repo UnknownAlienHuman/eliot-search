@@ -1,5 +1,8 @@
 # Plain control metadata, current sources and preparation
 
+> Bounds on sources, objects, results, queries and time stated below describe current code. They are ceilings
+> that [W3](../../docs/implementation/README.md#w3) removes; do not keep or extend them. The 8 MiB frame stays as the transport page size.
+
 The retained CONTROL implementation owns control/control.redb through vendored redb 4.5.0. The existing plain_control_meta format marker and all root initialization, read-only inspection, empty-probe, savepoint, and incomplete-discard rules remain unchanged.
 
 ## Operation-scoped CONTROL writer
@@ -40,7 +43,7 @@ absence in the refreshed scopes authorizes removal; excluded-but-present and ina
 ## Catalogue capacity and bounded reconciliation
 
 Source schema v2 stores exact current_source_totals in source_state; legacy v1 remains readable only through
-its supported bounded paths. The existing 4096-source / 16 MiB catalogue bounds are unchanged. Accounting
+its supported bounded paths. The current 4096-source / 16 MiB catalogue bounds are removed in W3. Accounting
 includes encoded source rows AND reverse-locator bytes, not Source object content size. Source mutations
 compare guards and projected totals in the same transaction; inserts/replacements cannot commit an unreadable
 catalogue. Current readers and publication paths enforce the same accounting even when publication's own

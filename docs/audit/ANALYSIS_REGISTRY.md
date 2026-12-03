@@ -7,19 +7,18 @@ changes the selected implementation. Detailed measurements and handoffs remain i
 <a id="resume-after-interruption"></a>
 ## Next task
 
-**NEXT: W1 — ship main to the agents and record the baseline.** Read [W1](../implementation/README.md#w1) and
-the [seed tasks](../implementation/TEST_CUTOVER.md#seed-tasks). The installed agent package predates main: on
-2026-12-03 it still returned whole retrieval units, and its operator-started Qdrant was not running, so ranked
-Search failed for every client ([observation](#navigation-baseline-2026-12-03)). Package and reinstall main,
-then record the seed tasks for file tools and for ELIOT.
+**NEXT: W1 — direct Read.** Read [W1](../implementation/README.md#w1), then the
+[direct-read recipe](../../crates/search-query/README.md#next-slice-direct-retained-read) and its actual callers.
+Connect the real consumers through protocol/client and CLI/MCP and update schemas/examples/Skill with the
+handler. Do not preload completed stages, donor audits or this page's evidence index.
 
-After W1 take the [planned order](../implementation/README.md#next-product-work): W2 direct Read, then W3, the
-embedded index that removes the separate server, the exclusive lock, whole-generation updates and every size or
-count ceiling. Do not preload completed stages, donor audits or this page's evidence index.
+Then take the [planned order](../implementation/README.md#next-product-work): W2, ELIOT starts its packaged Qdrant;
+W3, shared readers, per-source publication and removal of every size or count ceiling; then names and scope,
+semantic discovery, structure, documents, code relations, history and notes.
 
 Direct Read, name and scoped discovery, semantic discovery, structure, document extraction, code relations,
 history and notes are unimplemented. Prepared v1 has no outline/link records and only UTF-8 text is prepared.
-Update schemas/examples/Skill with actual handlers. No runtime or context saving is claimed here.
+The installed agent package of 2026-11-08 predates main.
 
 <a id="work-register"></a>
 <a id="delivery-remaining"></a>
@@ -27,11 +26,11 @@ Update schemas/examples/Skill with actual handlers. No runtime or context saving
 
 | Work / status | Existing owner | Next outcome |
 |---|---|---|
-| [W1](../implementation/README.md#w1) Ship main, baseline / NEXT | Package source, MCP, test cutover | Installed MCP shows main's behavior; seed tasks recorded both ways |
-| [W2](../implementation/README.md#w2) Direct Read / READY | Query, protocol/client, daemon, CLI/MCP | An emitted reference is read after the emitting process exited |
-| [W3](../implementation/README.md#w3) Embedded index / PLANNED | Index (replaces bridge and publisher), CONTROL, root, daemon | No server; parallel reads during indexing; incremental update; ceilings removed |
-| [W4](../implementation/README.md#w4) Names, paths, scope, Exact at scale / PLANNED | Index, selection, protocol, Exact | A file is found by name; scope before ranking; complete Exact without a full scan |
-| [W5](../implementation/README.md#w5) Semantic discovery / PLANNED | Preparation (vectors), index, query | Evidence reached without lexical overlap and across languages |
+| [W1](../implementation/README.md#w1) Direct Read / NEXT | Query, protocol/client, daemon, CLI/MCP | An emitted reference is read after the emitting process exited |
+| [W2](../implementation/README.md#w2) Search always available / PLANNED | Daemon bootstrap, bridge connection, package | Search works without anyone starting Qdrant |
+| [W3](../implementation/README.md#w3) Shared readers, per-source publication, no ceilings / PLANNED | Root, CONTROL, publisher, bridge, MCP | Parallel searches during Index; a one-file edit replaces one source; no refusal by size or count |
+| [W4](../implementation/README.md#w4) Names, paths, scope / PLANNED | Lexical, bridge, selection, protocol | File by name first; scope before ranking; document results |
+| [W5](../implementation/README.md#w5) Semantic discovery / PLANNED | Preparation (vectors), bridge, query | Evidence reached without lexical overlap and across languages |
 | [W6](../implementation/README.md#w6) Structure, Inspect, Follow / PLANNED | Preparation, query, CLI/MCP | Guide → section/link → evidence → explanation |
 | [W7](../implementation/README.md#w7) Research documents / PLANNED | Preparation (Extracted), Exact, query | A PDF question answered with page-cited evidence |
 | [W8](../implementation/README.md#w8) Continuous freshness / PLANNED | MCP, watch, source acquisition | An edit is searchable without a command; freshness shown |
@@ -40,10 +39,10 @@ Update schemas/examples/Skill with actual handlers. No runtime or context saving
 | [W11](../implementation/README.md#w11) History / PLANNED | Source acquisition, query | From a line to the commit message that explains it |
 | [W12](../implementation/README.md#w12) Notes and structural map / PLANNED | Source, preparation, query | Notes with staleness; orientation without guides |
 
-Qdrant is the current engine only until the W3 cutover. The 4096-source/8 MiB source-object caps, UTF-8 identity
-preparation, whole-generation publication, whole-object verification and exclusive root ownership are defects
-scheduled in W3 and W7, not accepted limits. Larger mixed corpora, concurrent readers/updates and the new
-handlers are not qualified by the earlier V1/AD1 runs.
+Qdrant, redb and immutable objects stay the selected implementation; the plan extends them. The 4096-source/8 MiB
+source-object caps, UTF-8 identity preparation, whole-generation publication, whole-object verification and
+exclusive root ownership are defects scheduled in W3 and W7. Larger mixed corpora, concurrent readers/updates and
+the new handlers are not covered by the earlier V1/AD1 runs.
 
 The [package register](WORKSPACE_MEMBER_DISPOSITION_2026-10-21.md#package-register) is needed only for an actual
 package/dependency change. Existing issues track this work; this page does not create a parallel task system.
@@ -74,34 +73,6 @@ accepted in the recorded functional and optimized RELEASE profile; old R1-open s
 V1/AD1 completion does not complete the new navigation work. No fresh build, all-platform, cold-cache,
 unsampled-peak or universal process/power-loss qualification follows from the records below. Current checkout
 checks belong to the change that executes them; a prose edit does not inherit a historical PASS.
-
-<a id="navigation-baseline-2026-12-03"></a>
-### Navigation baseline observation, 2026-12-03
-
-Installed agent package `package-v4` (binaries built 2026-11-08, older than main `e3f4883d`) against its saved
-corpus of this repository: 366 sources, 553 units, generation 3, Qdrant 1.20.0, Windows. One run; it is neither
-current main nor a controlled agent comparison. [W1](../implementation/README.md#w1) replaces it with the real baseline.
-
-- Ranked Search returned BACKEND_TRANSPORT_FAILED until the operator-owned Qdrant was started by hand. Exact
-  worked without it.
-- A second MCP call issued in parallel returned MCP_ROOT_BUSY.
-- `eliot-search search --query Q --limit 5` took 34–49 ms per query after the first (290 ms) and returned
-  38.7–68.8 KB per query, because that build returns whole retrieval units. `rg -n -F MCP_ROOT_BUSY` on the same
-  repository returns 1.0 KB.
-- Qdrant storage held 3,651 MB for six collections, four of them with one to four points.
-- Building main in the shared target directory failed twice with os error 32 on an `.rlib` rename. It is a file
-  lock, not a compile error, and it is unresolved; no current-head build or test result is claimed.
-
-| Query | Expected evidence | Outcome |
-|---|---|---|
-| `MCP_ROOT_BUSY` | MCP window/server source | Reached at rank 5, after four audit passages that mention it |
-| root lock busy second process | `plain_root.rs` | Reached at rank 2 |
-| why was encryption removed from the product | `LOCAL_SCOPE.md` | Reached at rank 2 |
-| where is text split into chunks | unitizer `layout.rs` | Not reached; vendored code ranks first |
-| how do I add support for PDF files | preparation README | Not reached; vendored file-type list, licenses, changelog |
-| what is this project for | `README.md` | Not reached; test plan and license files |
-| `framed_search.rs` | the file itself | Not reached; only documents that mention it |
-| как устроена публикация индекса | publication source or recipe | Not reached; only Russian-language documents |
 
 <a id="qdrant-update-2026-11-17"></a>
 ### Qdrant update, 2026-11-17
