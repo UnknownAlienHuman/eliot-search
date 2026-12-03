@@ -17,11 +17,15 @@ Do not preload completed stages, donor audits or this page's evidence index.
 Start with stateless Read from existing citations, then scoped guide/path resolution and Markdown structure/links
 in the existing prepared artifact. Purpose and why-to-read cues come from ordinary authored sources. Follow a guide
 to the relevant evidence and explain a real behavior/change; a path list alone is insufficient. Preserve current
-passage Search and window semantics. No document-grouping cutover, corpus-count gate or reference database is needed.
+passage Search and window semantics. Inspect must connect a fragment to its available named container and emit
+ready-to-use Read arguments; path/outline/cue helpers stay inside that operation. No document-grouping cutover,
+corpus-count gate or reference database is needed.
 
 Direct Read, orientation and structural Follow remain unimplemented. Prepared v1 has no outline/link records.
-This first authored route into code does not deliver code caller navigation; the next code producer must serve
-that real task. Update schemas/examples/Skill with actual handlers. No runtime or context saving is claimed here.
+This first authored route into code does not deliver code caller navigation. The
+[selected Rust syntax donor](../../crates/search-prep/search-code-enricher/FUNCTIONS.md) supplies the later
+definition-range slice, not resolved callers. Update schemas/examples/Skill with actual handlers. No runtime or
+context saving is claimed here.
 
 <a id="work-register"></a>
 <a id="delivery-remaining"></a>

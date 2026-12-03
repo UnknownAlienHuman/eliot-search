@@ -97,6 +97,7 @@ the same retained extracted text in the baseline and account separately for extr
 | Missing, obsolete or conflicting guidance | Use available structure/discovery; preserve conflicts and distinguish authored intent, actual code and agent inference; no custom map is required |
 | Known file/ref and range or heading | Read directly; no prerequisite ranked search, model call or live window; combine overlapping same-revision reads without losing requested material |
 | Definition and callers with duplicate names | Reach the right definition and supported relations; distinguish name matches and missing semantic coverage |
+| Right file, wrong plausible wrapper | Compare the relevant definitions/sections and reach the actual owner; a wrapper or same-named neighbor is not accepted merely because the file is correct |
 | Claim phrased without the source's exact terms | Reach supporting evidence or honestly fail; literal-marker recall alone does not qualify discovery |
 | Return after an edit or restart | Reuse available structure/routes; changed inputs/targets are handled, old refs read old retained bytes or report unavailable; count repeated discovery and reading |
 
@@ -123,6 +124,16 @@ text. After publishing a target edit/removal, the old expected namespace/sequenc
 reorientation, the unchanged origin is resolved against the new view/target state. Check origin binding and both
 view fields; no silent retargeting. This first document-link route does not qualify code caller navigation.
 Use the definition/caller task when its actual language producer is connected.
+
+Check fragment-to-container navigation on a range inside a section and one crossing sibling boundaries. Follow
+the emitted Read arguments unchanged, including Unicode before/inside the range; the agent must not compute byte
+offsets. A container read may cross retrieval-unit boundaries. Preserve the original hit and rank, distinguish
+heading/name spans from body/section spans, and keep old profile-0 text readable when structure is unavailable.
+Include a retrieval unit spanning two elements with its displayed excerpt inside one: automatic context follows
+the excerpt, while inspecting the whole unit preserves both. DecodedUtf8 Exact uses its match range, not its excerpt.
+Raw-source offsets require a checked mapping before this lookup; never apply them directly to transformed text.
+Compare a useful local cue with the same task using a full outline: more structure is not automatically cheaper.
+Do not require a particular tool sequence if a different route reaches sufficient correct evidence.
 
 Task correctness comes before savings: a shorter answer with an incorrect causal explanation is a failure. Compare
 all work needed to finish, including repeated reads when returning to a known area. Corpus size is a declared

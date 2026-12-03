@@ -49,14 +49,15 @@ operations own those claims over the inventory, predicate and representation the
 | Unfamiliar project or collection | Inspect its available entry guidance and structure | Sourced purpose/roles, task-to-entry cues and locations for the next read |
 | Exact retained reference and range | Read directly | Requested text and its citation; no ranking or window |
 | Path or filename | Lookup in the selected saved catalogue, then read/inspect | Matching paths and refs; ambiguous names stay separate |
-| Source, but not the relevant part | Inspect its available outline | Headings/signatures, parent/ranges and read refs; bodies on demand |
+| Source, but not the relevant part | Inspect its available outline | Available headings/names, parent/ranges and read refs; signatures only when supplied; bodies on demand |
+| Located fragment, but insufficient context | Inspect its enclosing structure | Named container and ready-to-use read ranges; preserve the original fragment and any boundary ambiguity |
 | Exact spelling or a literal claim | Exact within a narrow scope; indexed acceleration must preserve that predicate | Matching ranges and the actual coverage; no semantic rewrite |
 | Topic or unfamiliar terminology | Scoped discovery over guides and source content | Relevant passages/locations with context explaining why to inspect them; optional semantic work only when justified |
 | Known entity/link | Follow one selected relation kind/direction | Origin, target/candidates and producer/coverage; selected bodies on demand |
 
-These are operation choices, not an extra router or prescribed tool-call chain. A caller with an exact location
-skips inventory/search. Path/name matching uses saved metadata, not a whole-body search. Unsupported structure or
-relations are explicit; literal candidates remain available under their own meaning.
+These are operation choices, not an extra router or prescribed tool-call chain. Inspect can resolve a selected
+path, load its outline and read a selected authored cue within one operation/view. A caller with an exact location
+skips inventory/search. Unsupported structure or relations stay explicit; ordinary text reading remains available.
 
 ### Orient an unfamiliar repository
 
@@ -107,8 +108,14 @@ unavailable, with no latest/live fallback. A direct read proves only its cited s
 ### Inspect an entity
 
 Start with an explicit location or actual observed definitions/occurrences. Preserve ambiguity between same-named
-definitions. Show the containing structural element and related evidence when available. A mention, comment or
-string is not automatically a definition; syntax is not compiler-resolved call truth.
+definitions. A fragment exposes its containing section/definition when available, with its meaningful name and
+copyable Read arguments. It does not require the agent to infer a function name from a snippet or calculate UTF-8
+offsets. A range crossing sibling elements is not silently assigned to the first one. The
+[query owner](../../crates/search-query/README.md#from-a-fragment-to-its-reading-context) defines this lookup.
+
+Inspect siblings or a parent outline when comparing alternatives; read only the selected bodies. A correct file
+with the wrong wrapper/function is still a wrong location. A mention, comment or string is not automatically a
+definition; syntax is not compiler-resolved call truth.
 
 ### Follow evidence links
 
@@ -124,7 +131,8 @@ Simple relation records suffice; no universal knowledge graph or semantic ontolo
 | Language-indexer relation | A producer resolved symbol identities under its indexed revision/configuration | All dynamic usages, unindexed dependencies or universal completeness |
 
 Store outgoing records with their prepared source and add reverse lookup only for an actual incoming-link
-consumer. Bound one-hop results and return target refs before bodies. Further traversal is explicit; do not
+consumer. One-hop results identify the use site and containing source/element, with a verified local excerpt when
+needed to understand that use. Full caller/target bodies are separate read choices. Further traversal is explicit; do not
 expand a transitive graph or run whole-corpus PageRank per request. A heuristic name match stays labelled even
 when it is useful. Analyses such as impact/comparison collect these facts; the agent supplies the interpretation.
 

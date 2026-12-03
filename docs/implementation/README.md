@@ -49,7 +49,7 @@ locations; the agent connects them. This is not a generated wiki or a search-res
 | Order / user result | Change the existing path | Stop condition |
 |---|---|---|
 | 1. Orient through an existing guide and read the relevant evidence | [Direct Read](../../crates/search-query/README.md#next-slice-direct-retained-read), saved-path/guide resolution in pinned CONTROL, [Markdown preparation](../../crates/search-prep/README.md#first-structural-producer), Inspect/Follow and actual CLI/MCP consumers | Purpose and why-to-read cues lead to the right section/source and an explanation supported by linked passages/direct reads; old refs survive session exit; missing code-navigation coverage stays explicit |
-| 2. Navigate code structure and dependencies | A concrete maintained syntax producer for the first supported language; precise references from a suitable SCIP/LSP producer through the same representation/reader | A real definition/caller/change-impact task reaches the right evidence; duplicate names, revision/configuration and missing coverage stay visible |
+| 2. Navigate code structure and dependencies | [Rust outline from Tree-sitter's maintained tags query](../../crates/search-prep/search-code-enricher/FUNCTIONS.md) through the same prepared artifact/Inspect/Read; precise references need a language-index producer | Reach the right definition, including same-file alternatives; caller/change-impact claims require the actual relation producer and explicit revision/configuration/coverage |
 | 3. Extend discovery and corpus scale where the tasks expose a cost | Scoped Search/bridge, catalogue access, source/preparation/publication/read owners | Unknown entrypoints can be found; filters apply before top-k; lookups/updates reuse work and avoid unrelated population scans; actual workload observations support the scale claimed |
 
 Each slice includes a short [agent/file-navigation comparison](TEST_CUTOVER.md#agent-navigation-comparison).
@@ -64,6 +64,8 @@ and guarded installation; repeating an unchanged Index is not an upgrade.
 Expose purpose passages and descriptive link text through those ordinary reads, not a new intent extractor or
 project registry. A missing guide falls back to available source structure/discovery; authoring a special file
 is not a prerequisite. This first route supports document links into code, not compiler-resolved code callers.
+Inspect composes path/outline/cue lookup and connects a known fragment to its named container with ready-to-use
+Read arguments. It does not make the agent relay internal metadata or load every candidate's body.
 
 The current passage Search can supply an entry location and exact Prepared ref. Neither native document grouping,
 a new search profile nor a Search-window format migration is a prerequisite to this outcome. Preserve current
