@@ -79,8 +79,8 @@ a timeout is not rollback. Do not add a universal retry/compensation service.
 
 Bound real bytes, allocations, queue entries and work before expensive operations. Reuse the original deadline
 and charged counters. Never add a whole-corpus scan, per-item full-object verification, global sort or duplicate
-body copy just to produce status/receipts. Share required integrity reads where safe; measure necessary scans
-against the selected corpus budgets before adding caches, incremental histories or parallel workers.
+body copy just to produce status/receipts. Share required integrity reads where safe. Add caches, incremental
+publication or parallel workers where the [plan](README.md#next-product-work) selects them.
 
 ## Minimal production checks
 

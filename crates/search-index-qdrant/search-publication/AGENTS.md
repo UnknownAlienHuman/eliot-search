@@ -8,9 +8,9 @@ RO validation and the independent checked singleton canary when adding the next 
 
 Stage 2/3A uses one serialized publisher, fixed complete generation input, InsertOnly build, exact readiness,
 bounded evidence/current commit and explicit view installation. No sequence, closure or occurrence matching.
-Conditional Stage 3B follows its own recipe only after failed measured budgets.
+Stage 3B per-source publication, selected in W3, follows its own recipe.
 
-Cleanup is whole-generation in both profiles; no physical point deletion or point-cleanup ledger. Never treat a
+Retired generations are deleted whole; Stage 3B closed points go in one filtered delete below the oldest live view. No point-cleanup ledger. Never treat a
 timeout or matching readback as proof that every earlier dispatched writer has stopped. No redb writer/view lock
 spans backend or object I/O. Local object collection remains stopped-root maintenance.
 

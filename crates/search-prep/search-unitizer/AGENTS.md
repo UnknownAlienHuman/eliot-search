@@ -7,7 +7,7 @@ and bounded descriptors; no second parser, object reader, manifest tree or self-
 <a id="correct-results"></a>
 Reuse useful range logic; preserve source/representation coordinates, UTF-8 boundaries, actual gaps and limits.
 Unit position inside one immutable preparation is valid; it does not claim cross-revision continuity. Qdrant point
-IDs belong to publication/projection. Old/new matching remains conditional Stage 3B work.
+IDs belong to publication/projection. Old/new matching is Stage 3B work in W3.
 
 <a id="replacement-and-checks"></a>
 Move the selected producer/consumer together, not every historical format. Remove duplicate replay, encodings and

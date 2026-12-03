@@ -1,5 +1,8 @@
 # One child query wire
 
+> Bounds on sources, objects, results, queries and time stated below describe current code. They are ceilings
+> that [W3](../../docs/implementation/README.md#w3) removes; do not keep or extend them. The 8 MiB frame stays as the transport page size.
+
 ## Actual API
 
 `SearchRequest { query, limit }` is shared by CLI and daemon. `ClientFrame` has JSON tag `type`:

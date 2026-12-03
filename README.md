@@ -7,12 +7,12 @@ No application encryption, key management, pairing or multi-user access platform
 
 **Connected:** explicit file/tree indexing, retained Search and Raw/DecodedUtf8 Exact, live windows,
 CLI/MCP delivery and stopped-root GC/export/import. Search returns verified retained excerpts and citations.
-**Next:** the [planned order](docs/implementation/README.md#next-product-work): ship main to the agents, direct
-reads, then an embedded index with no separate server, concurrent readers and no size ceilings, followed by name
-and semantic discovery, structure, research documents, code relations, history and notes. None of these is
-implemented. Today's implementation still needs an operator-started same-host Qdrant and has corpus caps,
-whole-generation updates and exclusive root ownership; [recorded qualification](docs/audit/ANALYSIS_REGISTRY.md#evidence-status)
-does not establish general large-corpus or current-head performance.
+**Next:** the [planned order](docs/implementation/README.md#next-product-work): direct reads; Qdrant started by
+ELIOT itself; shared readers, per-source updates and no size ceilings; then name and semantic discovery,
+structure, research documents, code relations, history and notes. None of these is implemented. Today Search
+needs an operator-started same-host Qdrant, and the code has corpus caps, whole-generation updates and exclusive
+root ownership; [recorded qualification](docs/audit/ANALYSIS_REGISTRY.md#evidence-status) does not establish
+general large-corpus or current-head performance.
 
 | Need | Start here |
 |---|---|

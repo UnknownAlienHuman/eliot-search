@@ -14,10 +14,10 @@ input, owner, output, failures and check for the selected change are known.
 Follow [architecture](docs/architecture/README.md): a local search and navigation system that lets agents
 understand large code/text/research collections and find things by name, words or meaning, through shared scoped
 navigation, direct reading and exact evidence. Reuse maintained donors; keep owned code focused on those
-consumers. [Local scope](docs/architecture/LOCAL_SCOPE.md) keeps one OS account and plain storage. Same-host
-Qdrant and the exclusive root lock are today's implementation; the selected target is the embedded index of
-[W3](docs/implementation/README.md#w3), so build nothing new on them. No application encryption, key platform,
-pairing/grants, remote users or multi-tenant policy.
+consumers. [Local scope](docs/architecture/LOCAL_SCOPE.md) keeps one OS account and plain storage. Qdrant, redb
+and immutable objects are the selected implementation; extend them as the
+[plan](docs/implementation/README.md#next-product-work) says, never replace them. No application encryption, key
+platform, pairing/grants, remote users or multi-tenant policy.
 Keep data integrity, no-execute input handling, bounded working memory and preservation of user files. Never add
 a size or count ceiling on user data: stream, segment, page and continue instead.
 

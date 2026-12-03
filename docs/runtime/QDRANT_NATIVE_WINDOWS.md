@@ -1,9 +1,6 @@
 <a id="qdrant-on-windows"></a>
 # Local Qdrant on Windows — status and update route
 
-> Interim. Qdrant is today's engine only until the [W3 cutover](../implementation/README.md#w3) to an embedded
-> index. Do not build a launcher, supervisor or any further Qdrant-specific mechanism.
-
 ## Selected implementation baseline
 
 The bridge uses the Rust SDK API from 1.20 and requires a stable Qdrant server 1.20.0 or later.
@@ -13,11 +10,12 @@ SDK/server choice and gRPC endpoint; [root Quickstart](../../QUICKSTART.md) owns
 
 ## Baseline product mode
 
-The operator starts Qdrant on the same machine and controls its private data directory and listeners. ELIOT
-connects through the [local bridge](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#local-connection).
-Do not add a mode selector, launcher, server download, generated credential or configuration writer to the app.
-A pre-existing key is passed privately only when required. Client loopback selection does not configure server
-listeners; deployment must keep them local. No remote/anonymous fallback on connection failure.
+ELIOT connects through the [local bridge](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#local-connection).
+An explicitly configured `--qdrant-url` that answers is used as it is. Otherwise ELIOT starts the packaged Qdrant
+with a configuration, loopback listeners and storage it keeps under the data root, as
+[W2](../implementation/README.md#w2) specifies; until W2 lands the operator starts Qdrant. No mode selector, server
+download, generated credential, lease or receipt. A pre-existing key is passed privately only when required.
+No remote/anonymous fallback on connection failure.
 
 The previous illustrative ELIOT TOML was not an implemented schema. Do not copy it into production settings.
 The actual consumer accepts explicit --qdrant-url input; this does not make the old illustrative TOML schema valid.
@@ -31,16 +29,14 @@ Restart/old-view/cleanup/resource cases join their delivery stages; do not run a
 a prerequisite for writing the first path. Linux API/source inspection is not Windows execution.
 
 <a id="optional-managed-child-mode"></a>
-## Deferred managed-server convenience
+## On-demand server start
 
-The [supervisor removal map](../../crates/search-index-qdrant/search-qdrant-supervisor/FUNCTIONS.md) owns the old
-source boundary. A later explicitly selected launcher must not revive its leases, receipts or state machines.
-No managed server is needed to establish a working connection or publish a generation.
+Selected in [W2](../implementation/README.md#w2). The [supervisor removal map](../../crates/search-index-qdrant/search-qdrant-supervisor/FUNCTIONS.md)
+owns the old source boundary; the W2 start must not revive its leases, receipts or state machines.
 
-## Qdrant Edge is separate
+## Qdrant Edge
 
-Any future embedded evaluation is a replacement experiment, not a second backend or fallback. Recheck current
-upstream evidence only for a real adoption task; historical release observations do not select an implementation.
+Not selected. The plan keeps the Qdrant server process.
 
 ## Updating Qdrant
 

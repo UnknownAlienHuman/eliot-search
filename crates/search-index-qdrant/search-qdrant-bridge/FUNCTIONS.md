@@ -280,8 +280,8 @@ inferred from an empty response. Text with alphanumeric characters but no known 
 readiness-unproven. A true zero-point generation instead requires exact zero count plus complete saved
 inventory/evidence/schema validation, without a sentinel or readiness RPC. User query_text belongs to search.
 
-Qdrant text statistics can include stale updated/deleted data until segment optimization. Stage 3B, if selected,
-qualifies scoring convergence in addition to mutation readback.
+Qdrant text statistics can include stale updated/deleted data until segment optimization. Stage 3B deletes closed
+points after each publication, so that window stays short, and checks mutation readback.
 
 ## Cleanup and process boundary
 
@@ -289,8 +289,8 @@ Delete a retired collection only after publication proves no durable/current/pen
 unresolved attempt can use it. Delete terminally, verify exact absence, never reuse name and retain cleanup row on
 uncertainty. Logical absence is not physical erase proof.
 
-The operator-started local endpoint is the baseline; do not require the legacy supervisor. Managed-server
-convenience needs a separate explicit selection. Qdrant Edge is only a later replacement experiment, not fallback.
+An explicitly configured local endpoint is used when it answers; otherwise the server ELIOT starts on demand
+([W2](../../../docs/implementation/README.md#w2)). Do not require the legacy supervisor. Qdrant Edge is not selected.
 
 ## Verification
 

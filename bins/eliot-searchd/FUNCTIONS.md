@@ -1,5 +1,8 @@
 # Daemon — retained input, publication and read-only search
 
+> Bounds on sources, objects, results, queries and time stated below describe current code. They are ceilings
+> that [W3](../../docs/implementation/README.md#w3) removes; do not keep or extend them. The 8 MiB frame stays as the transport page size.
+
 The daemon owns native invocation, bootstrap settings, root dispatch and factual output. Retention, preparation and publish-prepared use the existing root-owned CLI child; --search-stdio services one framed query with one joinable synchronous worker.
 
 ## Index and refresh path

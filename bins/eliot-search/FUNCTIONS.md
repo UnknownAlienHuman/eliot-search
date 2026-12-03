@@ -1,5 +1,8 @@
 # CLI — one owned daemon operation
 
+> Bounds on sources, objects, results, queries and time stated below describe current code. They are ceilings
+> that [W3](../../docs/implementation/README.md#w3) removes; do not keep or extend them. The 8 MiB frame stays as the transport page size.
+
 The CLI owns local help/version, native argument capture, daemon selection, owned-child completion and safe bounded output. Root, retention, preparation and publication retain their argv operation path; search uses the serviced framed query child.
 
 <a id="capture-and-dispatch"></a>

@@ -1,5 +1,8 @@
 # MCP stdio adapter
 
+> Bounds on sources, objects, results, queries and time stated below describe current code. They are ceilings
+> that [W3](../../docs/implementation/README.md#w3) removes; do not keep or extend them. The 8 MiB frame stays as the transport page size.
+
 This binary is the MCP boundary, consuming search-provider-client directly. It
 does not execute the CLI, open CONTROL, initialize roots, publish, start Qdrant,
 or reinterpret the daemon's private u32-length protocol as MCP.

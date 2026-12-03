@@ -127,7 +127,7 @@ Query requests explicitly return no vectors and only the routing payload require
 response; the retained object supplies evidence.
 
 Stage 2/3A visible collections are immutable. Qdrant notes that text statistics can remain stale after point
-updates/deletes until segment optimization; Stage 3B must measure that behavior if activated.
+updates/deletes until segment optimization; Stage 3B keeps that window short by deleting closed points promptly.
 
 ## Remove with callers
 

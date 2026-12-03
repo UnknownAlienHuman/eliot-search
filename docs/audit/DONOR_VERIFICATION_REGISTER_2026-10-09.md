@@ -108,9 +108,10 @@ meaningful results, consolidating routine API steps into useful tools and task-l
 (2025-09-29) describes loading content on demand from lightweight references and warns about exploration cost.
 Neither proves a speed/token improvement for this product.
 [NoLiMa, ICML 2025](https://proceedings.mlr.press/v267/modarressi25a.html) evaluates retrieval without direct
-lexical overlap; it motivates including such tasks, not extrapolating its model results to all 2026 agents. Semantic retrieval is
-required by the [architecture](../architecture/README.md#discovery); its benefit is still measured locally. The [local comparison](../implementation/TEST_CUTOVER.md#agent-navigation-comparison) must
-measure the actual implementation against competent targeted file reading.
+lexical overlap; it motivates including such tasks, not extrapolating its model results to all 2026 agents.
+Semantic retrieval is required by the [architecture](../architecture/README.md#discovery); the
+[acceptance tasks](../implementation/TEST_CUTOVER.md#agent-navigation-comparison) include queries without the
+source's words.
 
 The new interface inference is narrow: preserve a hit's exact location, offer its named container/read range, and
 let the agent inspect siblings or selected relations when needed. RepoNav motivates testing correct-function
@@ -133,62 +134,64 @@ Open upstream reports [#6066](https://github.com/tree-sitter/tree-sitter/issues/
 JavaScript/TypeScript trees. They are not ELIOT/Rust measurements; they prevent inferring hard interruption bounds
 from the callback API alone. These dependencies and grammar compatibility remain unqualified in this repository.
 
-<a id="embedded-index-donor"></a>
-## Embedded index donor
+<a id="qdrant-capabilities-used-by-the-plan"></a>
+## Qdrant capabilities used by the plan
 
-Inspected on 2026-12-03: crates.io metadata, docs.rs and source at tag 0.27.0. Nothing is installed; these are
-API and source observations, not ELIOT runs. The [implementation](../implementation/README.md#selected-implementation)
-selects this donor as the target engine.
+Executed on 2026-12-03 on Windows against a throwaway Qdrant 1.20.0 server (the binary of the earlier
+qualification runs) with private ports and storage, over REST. Requests follow the
+[OpenAPI schema of v1.20.3](https://github.com/qdrant/qdrant/blob/v1.20.3/docs/redoc/master/openapi.json). The gRPC
+types of [rust-client 1.20.0](https://github.com/qdrant/rust-client/blob/v1.20.0/src/qdrant.rs) carry the same
+operations: `PrefetchQuery` holds a nested `Query` whose variants include `Text`, `Nearest`, `Fusion` and `Rrf`,
+and `QueryPointGroups` has `prefetch`. These are functional checks on three or four points, not ELIOT runs.
 
-[Tantivy 0.27.0](https://github.com/quickwit-oss/tantivy/tree/0.27.0), released 2026-10-17, MIT, `rust-version` 1.88:
-
-| Inspected fact | Source | Use in [W3](../implementation/README.md#w3) and [W4](../implementation/README.md#w4) |
+| Plan item | Request | Observed |
 |---|---|---|
-| `INDEX_WRITER_LOCK` prevents another process from opening an `IndexWriter`. `META_LOCK` protects files being opened by `IndexReader::reload()` from garbage collection and "makes it possible for another process to safely consume our index in-writing" | [directory_lock.rs](https://github.com/quickwit-oss/tantivy/blob/0.27.0/src/directory/directory_lock.rs) | One writer process and any number of reader processes |
-| A held `Searcher` is an immutable point-in-time snapshot. On Windows, garbage collection cannot delete a memory-mapped file; the failed delete is kept for a later pass | [ARCHITECTURE.md](https://github.com/quickwit-oss/tantivy/blob/0.27.0/ARCHITECTURE.md), [managed_directory.rs](https://github.com/quickwit-oss/tantivy/blob/0.27.0/src/directory/managed_directory.rs) | Readers keep their view through updates and merges |
-| `commit()` saves `meta.json` atomically; `rollback()` discards uncommitted changes; `prepare_commit()` with `set_payload()` attaches application metadata that readers get from `Index::load_metas()` | [segment_updater.rs](https://github.com/quickwit-oss/tantivy/blob/0.27.0/src/indexer/segment_updater.rs), [index_writer.rs](https://github.com/quickwit-oss/tantivy/blob/0.27.0/src/indexer/index_writer.rs) | Publication is one commit; its payload can carry the publication identity |
-| `delete_term` affects documents of previous commits and earlier documents of the same commit, visible after `commit()` | index_writer.rs | Per-source update: delete by source key, add, commit |
-| `ReloadPolicy::Manual` and `OnCommitWithDelay`, which watches `meta.json` | [ReloadPolicy](https://docs.rs/tantivy/0.27.0/tantivy/enum.ReloadPolicy.html) | Short-lived readers open the latest commit; long-lived ones reload explicitly |
-| Tokenizers Simple, Whitespace, Raw, Regex, Ngram and Facet; filters LowerCaser, AsciiFolding, RemoveLong, SplitCompoundWords, StopWord and a Stemmer with 18 languages including Russian | [tokenizer module](https://docs.rs/tantivy/0.27.0/tantivy/tokenizer/index.html) | Identifier-aware and stemmed analysis; n-gram prefilter for Exact |
-| Field types text, integer, float, bool, date, bytes, JSON and hierarchical facet, with STORED and FAST options | [schema module](https://docs.rs/tantivy/0.27.0/tantivy/schema/index.html) | Stored evidence reference and scope filters |
-| Boolean, phrase (with slop), regex, fuzzy-term, term-set and range queries; per-field boosts in the query parser; `TopDocs::with_limit` with `and_offset`; custom collectors | [query](https://docs.rs/tantivy/0.27.0/tantivy/query/index.html) and [collector](https://docs.rs/tantivy/0.27.0/tantivy/collector/index.html) modules | Name and fuzzy discovery, paging |
-| The writer's memory budget has a minimum of 15 MB per indexing thread | index_writer.rs | Indexing memory independent of corpus size |
+| Today and W5 | One collection with a named dense vector, a `code`-tokenized text index with `bm25` scoring, keyword and integer payload indexes | Accepted |
+| Today | BM25 `text` query with `using` the text field | Ranked the matching point |
+| W5 | Prefetch a BM25 text query and a dense query, fuse with `rrf` | One fused ranking |
+| W4 | The same hybrid query with a filter on a keyword-array field (`path_prefixes` any of `src`) | Only points in scope |
+| W3 | Close a source's open points with `set_payload valid_to = 2` by filter, insert its new point with `valid_from = 2`, query with the validity filter | View 1 returned the old point, view 2 the new one |
+| W4 | `query/groups` with prefetch, RRF and `group_by = source_id` | One group per source |
+| W3 | Delete by filter `valid_to <= 2` | Only the closed point was removed |
+| W5 | Named multivector with `max_sim` and int8 scalar quantization; one query vector against units of three and one passage vectors; hybrid with parametrized `rrf` (`k = 60`) | Accepted; MaxSim ranking; fused ranking |
+| W5 | Points inserted without vectors; BM25 query on them; `has_vector` count; hybrid over a partly embedded collection | Searchable lexically; counted as missing vectors; fused query succeeded |
+| W5 | `update_vectors` with a multivector | Rejected by REST validation ("indices: must be unique"); re-upserting the whole point with its vectors works, as the multivector upsert above showed |
 
-Tantivy provides neither vector search nor built-in grouping by a field: the vector side of
-[W5](../implementation/README.md#w5) and per-document grouping are owned code or a separate donor. Two things
-were not confirmed from documentation: registration of a custom tokenizer per field, and any cross-process
-guarantee beyond the lock comments quoted above. Step 1 of W3 establishes both on a real root before the cutover.
+The Qdrant server is Apache-2.0; release v1.20.3 (2026-12-01) ships `qdrant-x86_64-pc-windows-msvc.zip`, which
+W2 packages.
 
-[bao-tree 0.17.0](https://crates.io/crates/bao-tree) (2026-10-22, MIT OR Apache-2.0) is a candidate for verifying
-a range of a large BLAKE3-addressed object without hashing the whole object. Only its crates.io metadata was
-read; inspect its API when W3 removes the object-size ceiling.
+**redb multi-process mode.** Executed on 2026-12-03 on Windows with the vendored redb 4.5.0 in a scratch crate: a
+writer process kept the database open and committed while separate processes opened it read-only. With the
+default `ConcurrencyMode::ExclusiveWriter`, which ELIOT uses, the reader processes failed with "Database already
+open. Cannot acquire lock". With `ConcurrencyMode::SingleWriter` on both sides they opened it, read each committed
+value, and a read transaction opened before a commit kept its snapshot. W3 relies on this.
 
 <a id="semantic-donors"></a>
 ## Semantic donors
 
-Candidates for [W5](../implementation/README.md#w5), inspected 2026-12-03 from crates.io, README and docs.rs.
-None is installed.
+Selected for [W5](../implementation/README.md#w5) on 2026-12-03. Nothing is installed yet; pin exact versions with
+the code.
 
-| Candidate | Inspected | Limit |
+| Donor | Inspected | Use and limit |
 |---|---|---|
-| [fastembed 7.8.0](https://github.com/Anush008/fastembed-rs), 2026-11-22, Apache-2.0 | Local ONNX text embeddings. Listed models include intfloat/multilingual-e5-small, -base and -large and BAAI/bge-m3 (1024 dimensions). User-supplied local model files load through its `try_new_from_user_defined` constructors. CPU and DirectML execution | Pins `ort` to exactly 2.0.0-rc.15. ELIOT must not use its default model download: load explicitly installed files only. Network-free loading was read from the README, not executed |
-| [ort 2.0.0-rc.15](https://github.com/pykeio/ort), 2026-10-19, MIT OR Apache-2.0 | ONNX Runtime bindings; `download-binaries` is a default feature | Still a release candidate. Disable the build-time download and ship the runtime with the package. DirectML/CUDA feature names were not confirmed |
-| [tokenizers 1.0.0-rc.5](https://crates.io/crates/tokenizers), Apache-2.0 | Tokenizer files for the models above | Release candidate |
-| [usearch 2.26.6](https://github.com/unum-cloud/USearch), Apache-2.0; [hnsw_rs 0.3.5](https://crates.io/crates/hnsw_rs), MIT/Apache-2.0 | Approximate nearest-neighbour indexes: a C++ core behind a C ABI, and a Rust implementation | Only if the exact vector scan of W5 is measured to be too slow |
+| [intfloat/multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) | Model metadata: MIT licence, 94 languages, ONNX files in the repository; `config.json`: hidden size 384, 12 layers, 512 positions | The embedding model. Inputs need the `query: ` and `passage: ` prefixes; at most 512 tokens per passage |
+| [fastembed 7.8.0](https://github.com/Anush008/fastembed-rs), 2026-11-22, Apache-2.0 | Local ONNX text embeddings; lists the multilingual-e5 models and BAAI/bge-m3; loads user-supplied model files through `try_new_from_user_defined`; CPU and DirectML execution | The runtime. Pins `ort` to exactly 2.0.0-rc.15. Load packaged files only, never its default model download. Network-free loading was read from the README, not executed |
+| [ort 2.0.0-rc.15](https://github.com/pykeio/ort), 2026-10-19, MIT OR Apache-2.0 | ONNX Runtime bindings; `download-binaries` is a default feature | Release candidate. Disable the build-time download and ship the runtime library |
+| [tokenizers 1.0.0-rc.5](https://crates.io/crates/tokenizers), Apache-2.0 | Reads the model's tokenizer files | Release candidate |
 
-W5 chooses the embedding model by the seed tasks. No model's quality, licence text or dimensions were verified
-here beyond what the fastembed README lists.
+Vector search runs in Qdrant (see above); no separate vector index is needed.
 
 <a id="document-extraction-donors"></a>
 ## Document extraction donors
 
-Candidates for [W7](../implementation/README.md#w7), inspected 2026-12-03 from crates.io, README and docs.rs.
-None is installed; W7 chooses between the two PDF candidates by running both over a real document collection.
+Selected for [W7](../implementation/README.md#w7): pdfium-render over PDFium. Inspected 2026-12-03 from
+crates.io, README, docs.rs and GitHub; nothing is installed yet.
 
 | Candidate | Inspected | Limit |
 |---|---|---|
-| [pdfium-render 0.9.6](https://crates.io/crates/pdfium-render), 2026-11-21, MIT OR Apache-2.0 | Bindings to PDFium with page text, character and segment types. PDFium loads at runtime by default and a `static` feature exists; Windows is supported. PDFium itself is BSD-style licensed | The PDFium library must be shipped with the package. Per-character bounding boxes were not confirmed from the docs |
-| [pdf_oxide 0.3.78](https://crates.io/crates/pdf_oxide), 2026-09-08, MIT OR Apache-2.0 | Text, Markdown and HTML conversion; reading-order strategies (XY-cut, structure tree, geometric); characters and spans with bounding boxes | Pure-Rust status was not confirmed; version 0.3 |
+| [pdfium-render 0.9.6](https://crates.io/crates/pdfium-render), 2026-11-21, MIT OR Apache-2.0 | Selected. Bindings to PDFium with page text, character and segment types. PDFium loads at runtime by default and a `static` feature exists; Windows is supported. PDFium itself is BSD-style licensed | The PDFium library is shipped with the package. Per-character bounding boxes were not confirmed from the docs |
+| [pdfium-binaries chromium/8193](https://github.com/bblanchon/pdfium-binaries/releases), 2026-11-30, MIT packaging | Prebuilt PDFium, including `pdfium-win-x64.tgz` | The library W7 ships |
+| [pdf_oxide 0.3.78](https://crates.io/crates/pdf_oxide), 2026-09-08, MIT OR Apache-2.0 | Text, Markdown and HTML conversion; reading-order strategies (XY-cut, structure tree, geometric); characters and spans with bounding boxes | Not selected: pure-Rust status unconfirmed, version 0.3 |
 | [lopdf 0.47.0](https://crates.io/crates/lopdf) and [pdf-extract 0.12.1](https://crates.io/crates/pdf-extract), MIT | Page-level text without positions | Fallback only: no coordinates |
 | mupdf 0.8.0 | AGPL-3.0 | Excluded by the licence policy in [deny.toml](../../deny.toml) |
 | [html2text 0.17.4](https://crates.io/crates/html2text), [docx-rs 0.4.22](https://crates.io/crates/docx-rs), [quick-xml 0.42.0](https://crates.io/crates/quick-xml), all MIT | HTML to plain text; DOCX reading; XML pull parsing | The ELIOT producer must map coordinates and losses itself |

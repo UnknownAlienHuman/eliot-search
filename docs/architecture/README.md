@@ -76,7 +76,7 @@ fragment of a path, a topic, or only an idea in its own words or in a language o
 
 | Signal | What it finds | Requirement |
 |---|---|---|
-| Names | Files, directories, titles, headings and symbols | Names are searchable in their own right, with identifier-aware matching (path components, camelCase, snake_case), prefixes and tolerance for small spelling differences. Asking for a file name returns that file, not only texts that mention it |
+| Names | Files, directories, titles, headings and symbols | Names are searchable in their own right, with identifier-aware matching (path components, camelCase, snake_case); near spellings are reached through meaning matching. Asking for a file name returns that file, not only texts that mention it |
 | Words | Passages that use the query's terms | Lexical ranking with code-aware tokenization and stemming for the natural languages present |
 | Meaning | Passages that express the idea in other words or another language | Local multilingual semantic vectors over the same retrieval units |
 | Place | Results inside the chosen collection, path, type or time | Scope narrows candidates before ranking; an unknown or empty scope never widens |
@@ -90,9 +90,8 @@ Retrieval models run on the user's machine and are identified like any other pro
 output-affecting options. Vectors are reused by content and model identity; changing the model re-embeds
 incrementally and never blocks lexical discovery. Queries and content never leave the machine.
 
-Ranking is navigation, as the [result contract](#result-contract) states. Query intent and observations on the
-[task comparison](../implementation/TEST_CUTOVER.md#agent-navigation-comparison) justify ranking choices; source
-type and location are facts a caller can filter or prefer, not universal relevance weights.
+Ranking is navigation, as the [result contract](#result-contract) states. Source type and location are facts a
+caller can filter or prefer; default preferences are documented, not hidden.
 
 ## Context economy
 
@@ -204,8 +203,8 @@ parallel calls from one agent. A read never waits for another read or for indexi
 the published view unavailable: readers keep the coherent view they started with while one writer per root
 prepares the next. Maintenance that must exclude readers is explicit, rare and reports itself.
 
-**Always available.** Installing the product is enough to use it. It needs no separately started server, account
-or network connection; anything it depends on, it starts and stops itself. A query works from a cold start.
+**Always available.** Installing the product is enough to use it. It needs no manually started server, account or
+network connection: it starts the local search server it uses by itself. A query works from a cold start.
 
 **Fresh without ceremony.** The index follows its sources: an edited, added or removed file becomes visible to
 search without a manual command, in time proportional to the change, not to the corpus. Refresh reuses unchanged
@@ -217,20 +216,12 @@ matches the retained revision. Do not replace coherent publication with unguarde
 
 Interactive search and small reads avoid population scans unrelated to the requested operation. Reuse verified
 immutable data within its valid lifetime; small output alone does not make repeated full-body reads cheap. An
-exact check over a large inventory selects candidates through an index that cannot omit matches and verifies
-them on retained bytes; a linear scan is the fallback, not the design. Necessary scans and integrity/recovery
-work retain honest accounting. Interactive work takes priority over background work under resource pressure.
+exact check scans its declared retained inventory in pages, without an inventory cap; an index-backed prefilter
+may accelerate it only if it cannot omit matches. Necessary scans and integrity/recovery work retain honest
+accounting. Interactive work takes priority over background work under resource pressure.
 
-Evaluate ordinary user tasks on representative code and document collections. Measure answer correctness and
-coverage together with calls, returned context, bytes read, latency, changed-source update/no-op work, memory and
-total persistent/transient disk. Include cold/warm and concurrent-read/update cases. Keep a small reproducible
-workload and its actual observations; no evaluation control plane or universal unmeasured promises.
-
-Compare against competent file navigation: path/glob lookup, rg and targeted Markdown/code reads on the same
-revision. Reading an entire corpus is not the baseline. Count tool schemas, repeated citations, failed calls and
-all follow-up reads in the agent transcript. A workflow that costs more context/time without better correctness
-or useful coverage needs simplification; a small final snippet alone is not success. The
-[workflow comparison](../implementation/TEST_CUTOVER.md#agent-navigation-comparison) defines the first cases.
+Each delivered capability is checked by the [acceptance tasks](../implementation/TEST_CUTOVER.md#agent-navigation-comparison)
+through the real binaries.
 
 ## Invariants
 
@@ -286,11 +277,10 @@ generative models and answers, online research planning/crawling, hosted service
 universal migration are outside it.
 
 Semantic retrieval, document extraction, code structure, precise relations and history are product producers
-delivered in the [planned order](../implementation/README.md#next-product-work). Each uses the common source path
-and is measured on real tasks. Further formats, languages, OCR and rerankers extend that path when a workflow
-needs them. Generated summaries are derived assistance, never replacement evidence.
+delivered in the [planned order](../implementation/README.md#next-product-work). Each uses the common source path.
+Further formats, languages, OCR and rerankers extend that path when a workflow needs them. Generated summaries
+are derived assistance, never replacement evidence.
 
-The current implementation and the selected target are described in the
-[selected implementation](../implementation/README.md#selected-implementation). A later change of mechanism must
-preserve these contracts and reduce total product cost; it does not require a second permanent backend or
-abstraction layer.
+The selected implementation (Qdrant, redb and immutable objects) and its planned extensions are described in
+the [selected implementation](../implementation/README.md#selected-implementation). Extensions preserve these
+contracts; there is no second backend or abstraction layer.

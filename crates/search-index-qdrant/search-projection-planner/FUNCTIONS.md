@@ -55,10 +55,11 @@ The [lexical owner](../../search-lexical/FUNCTIONS.md) defines these separately:
 The bridge owns vendor schema conversion. Baseline pages contain no sparse BM25 inference vectors, fixed local
 avg_len or locally generated identifier aliases.
 
-## Stage 3B — only after failed Stage 3A budgets
+<a id="stage-3b--only-after-failed-stage-3a-budgets"></a>
+## Stage 3B — per-source delta
 
-Add a source-local delta only when the [delivery sequence](../../../docs/implementation/README.md#3b-measured-incremental-publication)
-selects it. Compare bounded old/new descriptors within the same source/context, sort by point ID, and merge the
+The [delivery sequence](../../../docs/implementation/README.md#3b-measured-incremental-publication) selects the
+source-local delta in W3. Compare bounded old/new descriptors within the same source/context, sort by point ID, and merge the
 old source-prefix evidence into retain/create/fixed-close operations with complete-source evidence changes.
 
 Reuse only unambiguous one-old/one-new occurrences with identical retrieval input/context. Equal text or ordinal
@@ -66,8 +67,7 @@ alone is not continuity. Ambiguous/unmatched units receive births fixed in the p
 disappear/reappear never reopens a closed interval. Preserve actual text/payload for replay.
 
 Memory/cost is O(m log m + o) for m new/o old units plus bounded output, not constant. Validate the complete delta
-before effects. An oversized delta uses a fresh generation or explicit gap. Custom per-source shards are not a
-substitute for a measured publication strategy.
+before effects. An oversized delta uses a fresh generation or explicit gap. Custom per-source shards are not used.
 
 ## Removal and verification
 
@@ -76,4 +76,4 @@ fixture-only admission/codec APIs with callers. Keep source ranges and collision
 
 After code run minimal locked check/Clippy for actual preparation/publication/bridge/evidence consumers. Then
 check complete/empty/gap inventory paging, deterministic IDs, exact payload/evidence and bounded memory. Stage 3B
-adds duplicate/shift/reorder/context/replay cases and measured write reduction only if selected.
+adds duplicate/shift/reorder/context/replay cases.

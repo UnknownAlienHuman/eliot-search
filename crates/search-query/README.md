@@ -135,9 +135,9 @@ or live filesystem state. Do not open a published view or a backend just to read
 Half-open ranges address saved UTF-8 text. Validate bounds and UTF-8 boundaries, including a valid empty range.
 Delivery progresses in input-target order so a next-target/byte position identifies one exact remaining suffix.
 Reuse verification for targets sharing a representation; process representation groups without keeping every
-whole object body in memory. The existing per-object size checks remain capacity guards. Do not turn their sum
-into a per-request quota that stops before later accepted targets. Measure total actual reads/hashes separately
-from live working memory and returned text.
+whole object body in memory. Today's per-object size checks are ceilings that
+[W3](../../docs/implementation/README.md#w3) removes; Read adds none of its own and never turns sizes into a
+per-request quota that stops before later accepted targets.
 
 | Condition | Result |
 |---|---|
@@ -174,9 +174,9 @@ SDK validation checks target correlation, refs, ranges and the remainder. Never 
 5. Return verified text/binding through the same SDK and [compact output](../../bins/eliot-search-mcp/FUNCTIONS.md#next-model-facing-projection).
    Ship the real read consumer with its ref emitter and update schemas/examples/Skill together.
 
-This reader initially hashes complete Source and Prepared objects; a tiny returned range is not cheap random I/O.
-Measure that cost. Keep cancellation, per-object guards and the stopped-root collector's exclusion. Improve the
-actual retained reader if it loses to bounded file reading; do not conceal that cost by returning less requested work.
+This reader initially hashes complete Source and Prepared objects, so a tiny returned range is not cheap random
+I/O; W3's segmented objects remove that cost. Keep cancellation and the stopped-root collector's exclusion; do
+not conceal that cost by returning less requested work.
 
 <a id="next-slice-paged-catalogue"></a>
 ## Guide, outline and link navigation
@@ -208,9 +208,6 @@ Also check the origin's exact source/prepared binding in that view. Do not add r
 leases or historical generation lookup just for this path. Already emitted exact refs remain directly readable
 under their own retained binding. Standalone outline/read by exact ref needs no published view; resolving a path
 or relative link does.
-
-After the [W3 cutover](../../docs/implementation/README.md#w3) the publication identity is the index commit; the
-same expected-identity check applies to it.
 
 Path resolution, loading the selected outline and reading requested purpose/route cues are internal steps of one
 Inspect operation under the same view. Scope orientation may include verified introduction/link excerpts from

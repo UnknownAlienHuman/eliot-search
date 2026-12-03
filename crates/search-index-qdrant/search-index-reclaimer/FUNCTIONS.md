@@ -59,8 +59,8 @@ safety.
 
 ## Stage 3B
 
-Incremental point closure does not restore per-point physical deletion. Individual points remain until the same
-whole-generation cleanup. There is still no point reclaimer, possible-writer ledger or per-point cleanup journal.
+The publisher deletes closed points with one filtered delete (`valid_to` at or below the oldest live view) after
+each publication. There is still no point reclaimer, possible-writer ledger or per-point cleanup journal.
 
 ## Local immutable-object GC is separate
 

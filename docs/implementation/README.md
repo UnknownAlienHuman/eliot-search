@@ -26,157 +26,186 @@ Preserve user data and unpublished #598 work without depending on it. A boundary
 
 ## Selected implementation
 
-**Today.** Local Qdrant with native Code/BM25 behind an operator-started loopback server; redb control metadata;
-immutable content-addressed objects for Source and Prepared evidence; CLI/MCP reach the query owners through an
-owned stdio child. Publication replaces the whole generation, one exclusive root lock serializes every operation
-and fixed corpus caps apply. These are current mechanisms and the defects that [W3](#w3) removes. They are not
-product rules, and nothing new is built on them.
+The engine is local Qdrant with native Code/BM25; redb owns control metadata and immutable objects own
+source/prepared evidence. CLI/MCP reach existing query owners through an owned stdio child. These stay. The plan
+below extends them; it replaces no engine, store or process model.
 
-**Target: one self-contained embedded index.** Selected on 2026-12-03 from the
-[inspected donor](../audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#embedded-index-donor); nothing is installed yet.
+Every Qdrant capability the plan relies on was exercised on 2026-12-03 against a throwaway Qdrant 1.20.0 server
+(the version this repository pins), and redb's multi-process mode against the vendored redb 4.5.0 on Windows.
+The [donor register](../audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#qdrant-capabilities-used-by-the-plan) has
+the requests and results.
 
-| Decision | Meaning |
-|---|---|
-| Engine | Tantivy as an in-process library with one index directory inside the data root. No server process, port, credential or operator step. |
-| Published view | One index commit plus the immutable objects it references. A reader keeps the commit it opened for as long as it needs it. |
-| Evidence in the index | Every indexed unit stores its evidence reference: source identity, Prepared reference, range, saved path, collection and class. A reader resolves and verifies results from the commit and the objects alone. |
-| CONTROL | redb remains the writer's state: current sources, preparation outcomes and pending work. Readers do not open it. |
-| Processes | Any number of reader processes and one writer per root, guarded by the engine's writer lock. The root lock becomes shared for readers and the writer and exclusive only for stopped-root maintenance (collection, import, initialization). |
-| Updates | Per changed source: delete its units by source key and add the new ones, then one commit. Unchanged sources are not read, prepared, embedded or indexed again. |
-| Vectors | One per retrieval unit, keyed by content and model identity, searched together with the lexical index ([W5](#w5)). |
-| Removal | The Qdrant bridge, generation/collection staging, `--qdrant-url`, operator documentation and their tests leave with the cutover. No engine selector, second backend or fallback. |
-
-The cutover preserves retained Source and Prepared objects and every [architecture contract](../architecture/README.md#invariants).
-The index is rebuildable derived state: a schema change rebuilds it from Prepared objects and never migrates
-evidence. Do not build a provider framework or keep the old engine "just in case".
+| Area | Today | Extension | Item |
+|---|---|---|---|
+| Server | Operator starts Qdrant by hand; Search fails when it is not running | ELIOT starts the packaged Qdrant when its endpoint does not answer | [W2](#w2) |
+| Concurrency | One exclusive root lock and redb `ExclusiveWriter`: every operation waits for every other | Readers share the root; one writer; redb `SingleWriter` lets reader processes open the database during a write | [W3](#w3) |
+| Publication | A fresh collection and a full upload for every Index run (Stage 3A) | Per-source update in the current collection with validity intervals (Stage 3B); a fresh generation only for the first build, a schema change or recovery | [W3](#w3) |
+| Size | 4096 sources, 8 MiB per file, 64 results, fixed timeouts | No ceilings: paged catalogue, segmented objects, paged results | [W3](#w3) |
+| Discovery | BM25 over unit text only | A name/path text field, scope filters, document grouping, then passage vectors fused with BM25 | [W4](#w4), [W5](#w5) |
+| Representations | UTF-8 identity text | Markdown structure, extracted documents, code outlines, relations, history | [W6](#w6)–[W11](#w11) |
 
 ## Next product work
 
 Take the items in this order; the [registry](../audit/ANALYSIS_REGISTRY.md#resume) names the current one. Each
-lands as connected changes with its real consumers (protocol, client, CLI, MCP, Skill) and its rows of the
-[task comparison](TEST_CUTOVER.md#agent-navigation-comparison). An item is a user result, not a crate, a DTO
-family or a placeholder handler. Read only the current item's section and the recipe it links.
+lands as connected changes with its real consumers (protocol, client, CLI, MCP, Skill and the package) and is done
+when its stated behavior works through the real binaries, with tests for that behavior. An item is a user result,
+not a crate, a DTO family or a placeholder handler. Read only the current item's section and the recipe it links.
 
 | # | User result | Done when |
 |---|---|---|
-| [W1](#w1) | Agents run what is on main; a measured baseline exists | The installed MCP shows main's behavior; the seed tasks are recorded for file tools and for ELIOT |
-| [W2](#w2) | Read known evidence directly | A reference emitted by Search or Exact is read after the emitting process has exited |
-| [W3](#w3) | Search that is always there, for any number of agents and any corpus size | No server to start; parallel reads during indexing; a one-file edit costs one file; no size or count ceiling |
-| [W4](#w4) | Find by name and path, search inside a scope, exact checks that scale | A file is found by its name; scope filters before ranking; Exact avoids a full scan and stays complete |
-| [W5](#w5) | Find by meaning, in any language | Tasks phrased without the source's words reach the evidence; lexical tasks do not regress |
-| [W6](#w6) | Orient through guides and structure, follow links | Guide → section/link → evidence → explanation on the comparison task |
-| [W7](#w7) | Research documents: PDF first | A research question is answered from PDFs with page-cited evidence |
-| [W8](#w8) | The index follows the files by itself | An edit becomes searchable without a command; freshness is visible |
-| [W9](#w9) | Code outline for supported languages | The right definition among same-named ones, with its owner |
-| [W10](#w10) | Definitions, references and callers | Precise relations with explicit coverage |
-| [W11](#w11) | Why: version history | From a line to the commit and message that explain it |
-| [W12](#w12) | Understanding that survives the session | Notes with staleness and a structural map for collections without guides |
+| [W1](#w1) | Read known evidence directly | A reference emitted by Search or Exact is read after the emitting process exited |
+| [W2](#w2) | Search is always there | A fresh installation searches without anyone starting Qdrant |
+| [W3](#w3) | Many agents at once, cheap updates, no size ceilings | Parallel searches during an Index run; a one-file edit replaces one source's points; no refusal by size or count |
+| [W4](#w4) | Find by name and path, search inside a scope | A file asked for by name comes back first; scope filters before ranking; document results on request |
+| [W5](#w5) | Find by meaning, in any language | A query without the source's words, or in another language, reaches the evidence |
+| [W6](#w6) | Orient through guides and structure, follow links | Guide → section/link → evidence for a real question |
+| [W7](#w7) | Research documents: PDF first | A question about a PDF collection is answered with page-cited evidence |
+| [W8](#w8) | The index follows the files by itself | An edit becomes searchable without a command |
+| [W9](#w9) | Code outline | The right definition among same-named ones, with its owner |
+| [W10](#w10) | Definitions, references and callers | Precise relations from SCIP data, with coverage stated |
+| [W11](#w11) | Why: version history | From a line to the commit message that explains it |
+| [W12](#w12) | Understanding that survives the session | Notes marked stale when their sources change; orientation without guides |
 
-Index work (W3–W5) precedes structure and formats (W6–W12) because catalogue, scope, view identity and
-concurrency are index-shaped: Inspect and Follow built on today's generation view would be rewritten at the
-cutover. W2 does not touch the engine and ships first. Update the packaged Skill only when its real tool/schema
-exists. Later depth, unordered and only for a real workflow: OCR, a reranker, further formats and languages,
-unsaved-editor overlays.
+W1 and W2 are independent of each other and small. W3 comes before the discovery and structure items because
+they add payload fields and point kinds, which W3's per-source update then maintains without full rebuilds.
+Update the packaged Skill only when its real tool/schema exists. Later depth, unordered: OCR, a reranker, more
+formats and languages, unsaved-editor overlays.
 
 <a id="w1"></a>
-### W1 — Ship main and record the baseline
-
-Build the three binaries from main, package them through the [package source](../../integrations/eliot-search/README.md)
-and reinstall for each client. Confirm on the installed MCP that Search returns short verified excerpts and Exact
-returns line locations, which main has done since 2026-11-17. Then run the [seed tasks](TEST_CUTOVER.md#seed-tasks)
-both ways — competent file tools and ELIOT — on the repository corpus and on one document collection.
-
-Done when the registry holds, per task and per path, whether the expected evidence was reached, the number of
-calls and the returned bytes, with source revision and commands. The
-[2026-12-03 observation](../audit/ANALYSIS_REGISTRY.md#navigation-baseline-2026-12-03) of the stale installed
-build is the starting point, not the baseline. No source change is needed unless packaging fails.
-
-<a id="w2"></a>
-### W2 — Direct Read
+### W1 — Direct Read
 
 Follow the [direct-read recipe](../../crates/search-query/README.md#next-slice-direct-retained-read): add Read to
 the existing one-shot request/outcome, SDK and worker, emit the reusable reference from Search and DecodedUtf8
-Exact, and ship `eliot_read` and `read --range` with the emitter. Read needs neither the index nor a published
-view. Keep current Search/Exact/window meaning.
+Exact, and ship `eliot_read` and `read --range` together with the emitter. Read needs neither Qdrant nor a
+published view. Keep current Search/Exact/window meaning.
 
 Done when a reference from an earlier process is read after that process exited; batches, per-target failures
 and transport paging behave as the recipe's table says; schemas, examples and the Skill are updated.
 
+<a id="w2"></a>
+### W2 — Search is always there
+
+- **Package.** The agent package carries `qdrant.exe` (Apache-2.0; release assets include
+  `qdrant-x86_64-pc-windows-msvc.zip`) next to the ELIOT binaries, at a version the bridge accepts (1.20 or later).
+- **Start on demand.** When a ranked operation finds that the configured endpoint does not answer `readyz`, it
+  takes an exclusive `qdrant/start.lock` in the data root, checks again, and otherwise starts the packaged binary
+  as a detached process with a configuration it writes under `qdrant/` in the data root: loopback listeners,
+  ports chosen at first start and saved in `qdrant/endpoint`, storage under `qdrant/storage`, telemetry off. It
+  waits for `readyz`, releases the lock and proceeds. Every ELIOT process for that root reads the same endpoint
+  file, so they share one server.
+- **Existing servers.** An explicit `--qdrant-url` that answers is used as it is, as today.
+- **Stop.** The server keeps running for later calls. A `stop-backend` CLI command stops it; stopped-root
+  maintenance stops it first.
+- **No old machinery.** No supervisor leases, receipts, key generation or mode selector: a lock, a config file, a
+  process start and a readiness check.
+
+Owners: [daemon bootstrap](../../bins/eliot-searchd/src/app/bootstrap.rs), the
+[bridge's local connection](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#local-connection),
+the [package source](../../integrations/eliot-search/README.md) and [Qdrant on Windows](../runtime/QDRANT_NATIVE_WINDOWS.md).
+
+Done when an installed package on a machine with no running Qdrant answers its first Search, two clients started
+together end up on one server, and `stop-backend` stops it.
+
 <a id="w3"></a>
-### W3 — Embedded index: self-contained, concurrent, incremental, unbounded
+### W3 — Many agents at once, cheap updates, no size ceilings
 
-Implements the [target](#selected-implementation). Land these steps in order:
+**1. Concurrent readers.**
 
-1. **Search on the embedded index.** Build the index for one real root from its existing Prepared objects and
-   serve the current Search contract from it: verified excerpt, citation, read reference. Develop it as the
-   replacement on the working branch and compare it with the W1 baseline. No runtime engine selector.
-2. **Cutover.** Index, publication, Search, windows and the Exact inventory use the index commit. Remove the
-   Qdrant path listed under [removal](#selected-implementation); QUICKSTART gets the executed commands.
-3. **Incremental update.** One Index run deletes and adds units only for changed sources and ends in one commit.
-   Decide "unchanged" from content identity before any body is read or prepared.
-4. **Concurrent readers.** A reader opens the latest commit without the writer lock. Parallel calls inside one
-   MCP process and several MCP processes succeed while an Index run is in progress. `MCP_ROOT_BUSY` remains only
-   for a second writer and for explicit maintenance.
-5. **Remove the ceilings** listed below.
+- Root locks. Read operations (Search, Exact, windows, Read) take the root lock shared (`File::try_lock_shared`,
+  stable since Rust 1.89). Index/publication takes it shared too and additionally takes an exclusive
+  `writer.lock`. Stopped-root maintenance (collect-objects, archive import, initialization, incomplete-init
+  discard) takes the root lock exclusive. The owner is [root](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md);
+  `acquire_lock` in `plain_root.rs` is today's single exclusive lock.
+- redb. Open every CONTROL handle with `Builder::set_concurrency_mode(ConcurrencyMode::SingleWriter)`: the
+  writer through `create`/`open`, readers through `open_read_only`. With the default `ExclusiveWriter`, which ELIOT
+  uses today, a reader process cannot open the database while the writer has it open. In `SingleWriter` mode
+  reader processes open it during writes, see each commit, and a read transaction keeps its snapshot across a
+  commit (all three observed on Windows with the vendored redb 4.5.0).
+- MCP. One MCP process accepts parallel calls: replace the single admission permit that returns `MCP_ROOT_BUSY`
+  (`one_shot` and window open in `bins/eliot-search-mcp/src/server.rs`) with concurrent query children or a
+  concurrent session worker. `MCP_ROOT_BUSY` remains only for a second writer and for maintenance.
 
-The index needs, by meaning: a unit key and a source key for deletes; the body with identifier-aware analysis;
-saved path and file name as searchable fields; collection, class and kind as filter fields; the stored evidence
-reference. Later items add fields (headings, symbols, stemmed prose) by rebuilding from Prepared objects.
+**2. Per-source publication (Stage 3B).** Follow the
+[publication recipe](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md#stage-3b-incremental-publication).
+
+- Every point carries integer payload `valid_from` (the publication sequence that added it) and, once replaced,
+  `valid_to` (the sequence that replaced it), both with integer payload indexes. The view filter for sequence `g`
+  is `valid_from <= g` and (`valid_to` is empty or `valid_to > g`).
+- One Index run decides changed, added and removed sources from content identity before reading or preparing any
+  body. For each such source it closes the open points the new revision does not keep (set `valid_to = g+1` by
+  filter on `source_id` with `valid_to` empty; the [planner](../../crates/search-index-qdrant/search-projection-planner/FUNCTIONS.md)
+  may keep unambiguous unchanged units) and inserts the new points with `valid_from = g+1`, then commits
+  publication `g+1` in CONTROL. Unchanged sources cost nothing. Point IDs are unique per source revision and unit
+  and never reused. A crash before the CONTROL commit leaves view `g` intact; recovery completes or reverses the
+  same fixed delta.
+- Live views. A reader holds a shared lock on `views/<g>.lock` (a new entry in the root layout) while it uses view
+  `g`; windows hold it for their lifetime. After each publication the writer finds the oldest live view by trying
+  an exclusive lock on older view files, then deletes points with `valid_to` at or below that sequence. Closed
+  points count in BM25 statistics only until this cleanup.
+- The fresh-generation path (Stage 3A) remains for the first build of a root, a schema/profile change and recovery.
+
+**3. Remove the ceilings.**
 
 | Ceiling today | Where | Replace with |
 |---|---|---|
 | 4096 sources; 16 MiB inventory capture | `MAX_SOURCES`, `MAX_CAPTURE_BYTES` in [publication.rs](../../crates/search-control-redb/src/publication.rs); `MAX_CURRENT_SOURCES`, `MAX_CURRENT_SOURCE_BYTES` in [current_source.rs](../../crates/search-control-redb/src/current_source.rs) | Ordered, paged catalogue iteration; no refusal by count or aggregate size |
-| 1,000,000 points; 512 MiB staged; 8 retired generations | `MAX_POINTS`, `MAX_STAGED_BYTES`, `MAX_RETIRED` in the same publication.rs | Leave with generation staging; index segments carry no application cap |
-| 8 MiB source object; 64 MiB prepared object | `MAX_SOURCE_OBJECT_BYTES` in [source-registry](../../crates/search-source/search-source-registry/src/lib.rs), `MAX_SOURCE_FILE_BYTES` in [safe-reader](../../crates/search-source/search-safe-reader/src/lib.rs), `MAX_PREPARED_OBJECT_BYTES` in [collect.rs](../../crates/search-source/search-revision-store/src/collect.rs), `MAX_SOURCE_RESULT_BYTES` in [app.rs](../../bins/eliot-search/src/app.rs) | Streamed acquisition and hashing. Large objects are stored and verified in segments, so reading a range touches only its segments; offsets in citations stay absolute |
-| 64 results per request | `MAX_ITEMS` in [provider-protocol](../../crates/search-provider-protocol/src/lib.rs), `MAX_HITS` in the bridge | The caller's limit, delivered in pages with a continuation; page size is a transport setting |
-| 120 s request and window lifetime | `MAX_REMAINING_MS`, `MAX_WINDOW_TTL_MS` in provider-protocol | A caller-chosen deadline without a fixed maximum; long work pages and continues. After W2 a window is only a paging convenience |
+| 1,000,000 points; 512 MiB staged; 8 retired generations | `MAX_POINTS`, `MAX_STAGED_BYTES`, `MAX_RETIRED` in the same publication.rs | Paged staging and upload; per-source publication makes full uploads rare |
+| 8 MiB source object; 64 MiB prepared object | `MAX_SOURCE_OBJECT_BYTES` in [source-registry](../../crates/search-source/search-source-registry/src/lib.rs), `MAX_SOURCE_FILE_BYTES` in [safe-reader](../../crates/search-source/search-safe-reader/src/lib.rs), `MAX_PREPARED_OBJECT_BYTES` in [collect.rs](../../crates/search-source/search-revision-store/src/collect.rs), `MAX_SOURCE_RESULT_BYTES` in [app.rs](../../bins/eliot-search/src/app.rs) | Object format version 2: the body in fixed-size segments, each with its BLAKE3 hash, addressed by the hash of the segment list. Acquisition, hashing and preparation stream; reading a range verifies only the segments it touches. Version 1 objects stay readable |
+| 64 results per request | `MAX_ITEMS` in [provider-protocol](../../crates/search-provider-protocol/src/lib.rs), `MAX_HITS` in the bridge | The caller's limit, delivered in pages with a continuation |
+| 120 s request and window lifetime | `MAX_REMAINING_MS`, `MAX_WINDOW_TTL_MS` in provider-protocol | A caller-chosen deadline with no fixed maximum; long work pages and continues |
 | 64 KiB expansion and unit text | `MAX_EXPANSION_BYTES`, `MAX_UNIT_TEXT_BYTES` in provider-protocol | Read of any requested range, paged by the transport frame |
-| 8 MiB frame | `MAX_FRAME_BYTES` in [bounds.rs](../../crates/search-contracts/src/bounds.rs) | Stays as the transport page size: a frame boundary pages the response and never drops requested work |
+| 4096-byte query and Exact literal | `MAX_QUERY_BYTES` in provider-protocol and the bridge | Bounded only by the request frame |
+| 8 MiB frame | `MAX_FRAME_BYTES` in [bounds.rs](../../crates/search-contracts/src/bounds.rs) | Stays as the transport page size: a full frame pages the response and never drops requested work |
 
-Guards on the product's own input stay: argument, configuration, environment and path lengths, root layout
-entries and query text length. They do not bound user data.
+Guards on the program's own input stay: CLI argument count and bytes, configuration and environment sizes, path
+lengths, root layout entries and child diagnostic capture.
 
-Done when no server or endpoint argument exists; two parallel searches during an Index run both succeed; a
-one-file edit prepares and indexes one source; a corpus of at least 100,000 files and a single file of at least
-1 GiB are indexed, searched and read with working memory independent of their size; and initial build, no-op,
-one-file edit, cold query and disk use are recorded in the registry. Those two sizes are test cases, not limits.
+Done when two searches run in parallel during an Index run, a second MCP process searches while the first indexes,
+a one-file edit prepares and replaces that one source, and a 100,000-file tree and a 1 GiB file are indexed,
+searched and read. The two sizes are test inputs, not limits.
 
 <a id="w4"></a>
-### W4 — Names, paths, scope and exact checks at scale
+### W4 — Names, paths and scope
 
-- **Scope.** The Search request gains collections, path prefix, class and kind, applied as index filters before
-  ranking, and a result-unit choice (passage or document). Unknown or empty scope never widens.
-- **Names.** Path components and file names are matched with identifier-aware analysis, prefixes and fuzzy
-  terms. A name or path query returns catalogue entries from the index without body I/O. Headings (W6) and
-  symbols (W9) join the same fields later.
-- **Prose.** Add stemmed analysis for natural-language text, English and Russian first.
-- **Class.** Classify a source by its path relative to the collection root, not by absolute-path ancestors.
-  Class becomes a filter and an explicit request preference; remove the fixed class weights.
-- **Exact.** Add an n-gram field as a prefilter that cannot omit matches for literals of at least three bytes;
-  verify candidates on retained bytes and keep the coverage statement. Shorter literals and Raw-only sources scan.
+- **Name field.** Each point gets a second text-indexed payload field (code tokenizer, BM25 scoring) holding the
+  source's relative path, its file name and identifier parts of both (`framed_search.rs` also yields `framed`,
+  `search`, `rs`). The [lexical owner](../../crates/search-lexical/FUNCTIONS.md) composes it. A query runs BM25 on
+  the body field and on the name field as two prefetches fused by RRF; the `weights` of RRF favour the name field
+  for path-like queries. W6 adds headings and W9 adds definition names to the same field.
+- **Document results.** A file-by-name request, or a caller asking for documents, uses `query_groups` with
+  `group_by = source_id`: one entry per file, its best unit as the excerpt.
+- **Scope.** The Search request gains collections, path prefixes, classes and kinds. Points carry `collection`,
+  `path_prefixes` (every ancestor directory relative to the collection root), `class` and `kind` as keyword
+  payload with indexes; the request becomes a Qdrant filter applied before ranking. Unknown or empty scope never
+  widens. Exact keeps its existing path/class scope and gains collections.
+- **Class.** Classify a source by its path relative to the collection root, not by absolute-path ancestors (today
+  a project inside a `vendor` directory is all vendored). The existing class weights stay the default and the
+  request can override them or filter by class.
 
-Done when the "file by name" seed returns the file itself first; a scoped query returns nothing outside its
-scope; and Exact with the prefilter returns exactly the matches of the linear scan on the comparison corpus.
+Done when "open `framed_search.rs`" returns that file first, a scoped query returns nothing outside its scope, and
+a document request returns one entry per file.
 
 <a id="w5"></a>
 ### W5 — Semantic discovery
 
-- **Producer.** A local ONNX embedding model, loaded from model files that an explicit install step places on
-  disk. No download at query or index time. Candidates and their inspected facts are in the
-  [semantic donors](../audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#semantic-donors); pin exact versions with the code.
-- **Model.** Multilingual and permissively licensed. Choose among at most three candidates by the seed tasks
-  without lexical overlap and across languages, and by embedding throughput and bytes per unit.
-- **Vectors.** One per retrieval unit, keyed by unit content digest and model profile, stored under the data
-  root and referenced by the index commit. Embedding is incremental and resumable; lexical search works while
-  it catches up, and the response states semantic coverage.
-- **Search.** Start with an exact scan over quantized memory-mapped vectors. Adopt an approximate index only
-  when measured latency on a real corpus requires it.
-- **Fusion.** Reciprocal rank fusion of the lexical and vector candidate lists inside the query core. Scope
-  applies to both; each hit lists the signals that matched.
+- **Model.** `intfloat/multilingual-e5-small`: MIT, 384 dimensions, 94 languages, 512-token input. Its model and
+  tokenizer files are shipped in the package and loaded from disk; nothing is downloaded at index or query time.
+  Passages are embedded with the prefix `passage: `, queries with `query: `, as the model requires.
+- **Runtime.** fastembed 7.8.0 with a user-defined model loaded from those files (it pins `ort` 2.0.0-rc.15),
+  CPU execution. Disable `ort`'s build-time binary download and ship the ONNX Runtime library with the package.
+- **Passages.** A retrieval unit is cut into passages of at most 512 model tokens at line boundaries. A point
+  stores all its passage vectors in one named multivector `passages` with the `max_sim` comparator and int8 scalar
+  quantization, so a unit matches by its best passage.
+- **Incremental.** Points are published first without vectors and are searchable lexically at once. A background
+  step embeds units and re-upserts each point with the same payload plus its vectors: Qdrant 1.20.0 accepted a
+  multivector in an upsert but rejected it in `update_vectors`. Vectors are also saved in an object keyed by
+  Prepared digest and model identity, so a fresh generation or a re-published source reuses them. The response
+  states how many selected points still lack vectors (`has_vector` filter).
+- **Query.** Three prefetches (BM25 body, BM25 name, passage vectors) fused by RRF, with the scope filter on each.
+  Each hit names the signals that matched it.
 
-Done when the "idea in other words" and "Russian query over English sources" seeds reach their evidence within
-the first five results, the lexical seeds do not regress, and throughput, bytes per unit and query latency are
-recorded.
+Done when a query without the source's words (S4) and a Russian query over English sources (S8) reach their
+evidence in the first five results, and the lexical acceptance tasks still pass.
 
 <a id="w6"></a>
 ### W6 — Structure and guided navigation
@@ -187,42 +216,39 @@ Current Prepared v1 has only text and unit ranges: structure needs a versioned c
 selection/regeneration, preserved old reads and the inspected parser dependency. Inspect composes path, outline
 and cue lookup in one operation and connects a known fragment to its named container with ready-to-use Read
 arguments. Purpose passages and descriptive link text come through ordinary verified reads, not an intent
-extractor. A missing guide falls back to available structure and discovery.
-
-The view identity for catalogue operations is the index commit from W3. Headings feed the name fields of W4.
+extractor. A missing guide falls back to available structure and discovery. Headings join the name field of W4.
 This route supports document links into code, not compiler-resolved callers.
 
-Done when, on the explanation seed, purpose and why-to-read cues lead to the right section and source and to an
-explanation supported by linked passages and direct reads, and old references still read after a new commit.
+Done when purpose and why-to-read cues lead to the right section and source for the explanation task (S6), and old
+references still read after a new publication.
 
 <a id="w7"></a>
 ### W7 — Research documents: PDF first
 
 - **Extracted representation.** Retained original bytes → extracted UTF-8 text, a coordinate map (page → text
-  range) and per-page gaps → an ordinary Prepared artifact of representation Extracted. The same reader and the
-  same index serve it; citations carry the page; Exact gains an Extracted mode. No query-time extraction.
-- **Donor.** Run both [inspected candidates](../audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#document-extraction-donors)
-  over the document collection of W1 and choose by text recall on two-column papers, reading order, tables,
-  failure rate and speed.
+  range) and per-page gaps → an ordinary Prepared artifact of representation Extracted. The same reader, units,
+  vectors and Qdrant points serve it; citations carry the page; Exact gains an Extracted mode. No query-time
+  extraction.
+- **Donor.** pdfium-render 0.9.6 (MIT OR Apache-2.0) over PDFium, with the PDFium library from
+  pdfium-binaries (MIT packaging; PDFium is BSD-style licensed) shipped in the package and loaded at runtime.
+  Text comes per page in PDFium's order with character positions where needed for coordinates.
 - **Pages without a text layer** are reported per page as unsupported. OCR is later depth.
-- **Metadata.** Title, authors, abstract and bibliography where the producer supplies them, as name fields for
-  discovery and as orientation for a collection. A bibliography entry is followed to a document in the
-  collection only when an identifier matches (DOI, arXiv id, exact title); otherwise it stays unresolved.
-- **Then** HTML, notebooks (cells as coordinates), DOCX and LaTeX/BibTeX through the same route.
+- **Metadata.** Title, authors, abstract and bibliography where the document supplies them go to the name field
+  and to collection orientation. A bibliography entry is followed to a document in the collection only when an
+  identifier matches (DOI, arXiv id, exact title); otherwise it stays unresolved.
+- **Then** HTML (html2text), DOCX (docx-rs), notebooks (cells as coordinates) and LaTeX/BibTeX through the same route.
 
-Done when the research seed is answered from a PDF collection with page-cited evidence and unreadable pages are
-listed, not skipped.
+Done when a question about a PDF collection is answered with page-cited evidence and unreadable pages are listed.
 
 <a id="w8"></a>
 ### W8 — Continuous freshness
 
-Each connected MCP server runs the existing reconcile loop of `watch` as an owned child. The engine's writer
-lock leaves all but one of them idle, and an idle one retries at its interval, so one writer follows the sources
-for as long as any client is connected. After W3 it does not block readers. On request, a result compares the
-retained revision with the live file (size and modification time, content digest on demand) and says if it differs.
+Each connected MCP server runs the existing reconcile loop of `watch` as an owned child. W3's writer lock leaves
+all but one idle; an idle one retries at its interval, so one writer follows the sources while any client is
+connected, without blocking readers. On request, a result compares the retained revision with the live file
+(size and modification time, content digest on demand) and says if it differs.
 
-Done when an edit becomes searchable without a command, the time from save to searchable is recorded, and a
-stale result is marked.
+Done when an edit becomes searchable without a command and a stale result is marked.
 
 <a id="w9"></a>
 ### W9 — Code outline
@@ -230,9 +256,9 @@ stale result is marked.
 Start with the [Rust outline recipe](../../crates/search-prep/search-code-enricher/FUNCTIONS.md) and add the
 narrow capture that gives a method its owning `impl` type. Then Python, TypeScript/JavaScript, Go, C/C++ and
 Java: each is a grammar and its tags query under its own structural profile, through the same Prepared artifact,
-Inspect and Read. Definition names join the name fields of W4. Unsupported languages keep text navigation.
+Inspect and Read. Definition names join the name field of W4. Unsupported languages keep text navigation.
 
-Done when the "right file, wrong wrapper" and duplicate-name seeds reach the right definition with its owner.
+Done when the duplicate-name task (S10) reaches the right definition with its owner.
 
 <a id="w10"></a>
 ### W10 — Precise code relations
@@ -244,18 +270,17 @@ an index to retained revisions by path and content digest, and report documents 
 returns definitions, references and implementations one hop at a time, each with its use site, producer and
 coverage. An empty result is not proof of no usage.
 
-Done when the "definition and callers with duplicate names" seed is answered with explicit coverage.
+Done when S10's callers come from SCIP data with coverage stated.
 
 <a id="w11"></a>
 ### W11 — History
 
-Read a repository's object database through a library, without the `git` executable, hooks or configured
-commands. Each commit is a source of class history: message, author date and changed paths, added incrementally.
-Follow leads from a location to the commits that last changed it and from a commit to its changed locations.
-Line-level blame in the inspected donor is early; qualify it on real repositories and fall back to "commits that
-touched this file" where it is unavailable or too slow.
+Read a repository's object database with gix, without the `git` executable, hooks or configured commands. Each
+commit is a source of class history: message, author date and changed paths, added incrementally. Follow leads
+from a location to the commits that last changed it and from a commit to its changed locations. gix's line-level
+blame is early: where it fails, return the commits that touched the file.
 
-Done when a "why was this changed or removed" seed reaches the commit message that explains it.
+Done when "why was this changed" (S11) reaches the commit message that explains it.
 
 <a id="w12"></a>
 ### W12 — Notes and the structural map
@@ -267,8 +292,8 @@ Done when a "why was this changed or removed" seed reaches the commit message th
   module responsibilities quoted from authored text, and the files, definitions and documents with the most
   incoming links and references. Update it at Index time for changed sources only; Inspect returns it scoped.
 
-Done when orientation works on a collection without guides and a returning session reuses a note and sees it
-marked stale after an edit.
+Done when orientation works on a collection without guides and a returning session sees its note marked stale
+after an edit.
 
 <a id="minimal-cross-owner-values"></a>
 ## Cross-owner values
@@ -288,9 +313,8 @@ marked stale after an edit.
 
 These are meanings, not an instruction to create a public type or crate for every row. Root/object/preparation/
 publication use execution state only. Lower I/O cannot reset budgets. Exact needs no scoring. Continue/Expand use
-the window's original view/results, not the latest index. Stage 2/3A has no intra-generation sequence/validity model.
-W3 redefines PublishedView as an index commit, PhysicalTextIndexProfile as the index schema and analysis, and
-the point binding of EvidenceRef as the indexed unit key.
+the window's original view/results, not the latest index. W3 adds the publication sequence to PublishedView as
+the validity boundary its queries filter by; the collection stays the same across per-source publications.
 
 <a id="owners"></a>
 ## Owners
@@ -311,9 +335,6 @@ the point binding of EvidenceRef as the indexed unit key.
 | Composition | [Daemon](../../bins/eliot-searchd/FUNCTIONS.md) |
 | Offline maintenance/import | [Maintenance](../../crates/search-runtime/search-retention/FUNCTIONS.md) |
 | MCP/native-Skill delivery | [MCP owner](../../bins/eliot-search-mcp/FUNCTIONS.md), [package/skill source](../../integrations/eliot-search/README.md) |
-
-The bridge and publisher recipes describe today's engine. W3 replaces them with one index owner recipe written
-with the code; do not extend them.
 
 <a id="delivery-sequence"></a>
 ## Delivery sequence
@@ -351,17 +372,16 @@ the complete generation and preserves old referenced evidence through the select
 
 Use [source acquisition](../../crates/search-source/README.md),
 [publication/recovery](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md) and
-[root ownership](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md). Keep desired/current comparisons,
-restart guards and the existing exclusion while replacing their actual costs; current implementations do not
-qualify the architecture's larger-corpus or concurrent-reader targets.
+[root ownership](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md). After W3 this path serves the
+first build of a root, schema/profile changes and recovery.
 
 <a id="3b-measured-incremental-publication"></a>
-### 3B. Qdrant source-local incrementality — retired
+### 3B. Per-source incremental publication — selected in W3
 
-Superseded by [W3](#w3): incremental publication, old-view reads and concurrent readers come from the embedded
-index's commits and segments. Do not build Qdrant occurrence/validity history, unguarded upserts or physical
-deletion under live views. The [declared corpus profile](TEST_CUTOVER.md#predeclared-stage-3a-corpus-qualification-profile)
-remains a recorded historical workload, not a size limit.
+Per-source updates inside the current collection with validity intervals, as [W3](#w3) describes and the
+[publication recipe](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md#stage-3b-incremental-publication)
+specifies. Old views keep their evidence through the validity filter; unguarded upserts and deletion under live
+views stay forbidden.
 
 ### 4. Exact and live session
 
@@ -377,8 +397,6 @@ expansion and output-committed cursor progress. A session locator is not the new
 Stopped-root collection and plain archive export/import use the existing root exclusion, verified object closure
 and preservation of unknown/user data. Import retry is bound to its actual incomplete import; ordinary open does
 not repair it. The [maintenance owner](../../crates/search-runtime/search-retention/FUNCTIONS.md) owns those rules.
-Selected V1 measurements stay in the registry; they are not pending prerequisites for a known retained read or
-evidence of all-platform/large-corpus readiness.
 
 ### 6. User-required agent delivery — DONE in recorded native scopes
 
@@ -399,12 +417,12 @@ publication commits bounded metadata and completely validates
 its matching snapshot before reporting visibility. No final transaction copies the corpus. Ordinary search
 pins that committed snapshot and verifies only returned evidence/objects; it does not run acceptance again.
 
-The current root-owned child serializes these operations. W3 replaces that: a reader holds the root lock shared
-and its index commit for the length of one request or window, the writer holds the engine's writer lock, and
-only stopped-root maintenance is exclusive. Continue/Expand retain their original view/order. No writer/view/
-window mutex or mutable shared borrow spans I/O. Cleanup of superseded index files and retired objects must
-preserve every live reader and unresolved target obligation; last guard drop performs no deletion. Window cursor
-changes follow complete terminal output.
+Today the root-owned child serializes these operations. W3 changes the locks: readers hold the root lock shared
+and their view lock for the length of one request or window, the writer additionally holds `writer.lock`, and only
+stopped-root maintenance is exclusive. Continue/Expand retain their original view/order. No writer/view/window
+mutex or mutable shared borrow spans I/O. Cleanup of closed points, retired collections and objects preserves
+every live view and unresolved target obligation; last guard drop performs no deletion. Window cursor changes
+follow complete terminal output.
 
 ## Slice completion
 
