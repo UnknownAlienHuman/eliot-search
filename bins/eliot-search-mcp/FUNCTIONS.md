@@ -89,9 +89,14 @@ structure and verification; MCP does not add its own reasoning loop or project m
 
 Present enough source-backed meaning to choose the next read: a relevant authored cue or verified excerpt can be
 more useful than a list of paths. Share source headers, expose copyable exact read refs, preserve actual result
-units and gaps, and omit irrelevant internals. Do not duplicate the full result as both text and structured content.
+units and gaps, and omit irrelevant internals. A named section/definition or use site carries the core's complete
+Read arguments; line-to-byte conversion is not agent work. Do not duplicate text and structured copies of a result.
 Current Search excerpts/counts and window anchors retain their meaning; a Read addition does not require their
 replacement with document cards. Metadata-only locations never pretend to be verified quotations.
+
+Expose the core's composed Inspect outcome rather than a tool for each path/outline/cue helper. Tool descriptions
+state when to choose Inspect, Search, Read or Follow without imposing a fixed sequence. Returning a wrapper hit
+should make inspecting its enclosing part or siblings possible without loading every sibling body.
 
 Ship the ref emitter and actual reader together. Keep real transport paging/remainders visible, with no silent
 loss of requested work. Count actual host/schema overhead and every follow-up read in the task comparison.

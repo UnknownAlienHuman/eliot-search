@@ -65,9 +65,10 @@ URLs or execute document code. A source link is evidence of a reference, not of 
 
 Place reusable structure alongside the same prepared input/profile and use CONTROL indexes only for actual
 catalogue or reverse-link lookups. Storage stays with existing owners; format changes preserve retained originals
-and old readable evidence. Ordinary UTF-8 reads/search do not depend on structural success. The first code outline
-uses a concrete syntax donor; precise references later consume a language indexer's data with revision/configuration
-and coverage. No generic parser registry, graph database or always-running language-server farm is required.
+and old readable evidence. Ordinary UTF-8 reads/search do not depend on structural success. The
+[first Rust outline](search-code-enricher/FUNCTIONS.md) selects Tree-sitter and the Rust grammar's maintained tags
+query for named definition ranges. Precise references later consume a language indexer's data with
+revision/configuration and coverage. No generic parser registry, graph database or language-server farm is required.
 
 <a id="existing-code-disposition"></a>
 <a id="boundaries"></a>
@@ -78,6 +79,7 @@ and coverage. No generic parser registry, graph database or always-running langu
 |---|---|
 | Retained read, transform, reuse, current outcome or retry | [Materializer](search-materializer/FUNCTIONS.md) |
 | Unit ranges, representation storage or conditional occurrence matching | [Unitizer](search-unitizer/FUNCTIONS.md) |
+| First Rust definition ranges and syntax coverage | [Code outline](search-code-enricher/FUNCTIONS.md) |
 | Actual retrieval-text composition | [Lexical](../search-lexical/FUNCTIONS.md#retrieval-text-no-alias-inflation) |
 | Bounded upload pages and matching evidence | [Projection](../search-index-qdrant/search-projection-planner/FUNCTIONS.md) |
 | Immutable file I/O | [Object store](../search-source/search-revision-store/FUNCTIONS.md) |

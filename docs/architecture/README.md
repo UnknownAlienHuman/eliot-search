@@ -59,9 +59,13 @@ corpus view; a standalone retained reference supplies its own exact read scope.
 ## Context economy
 
 Save context by making the next reading choice informative: purpose and responsibility cues, relevant headings
-or signatures, source-linked relations, then the selected bodies. Return enough surrounding structure to interpret
-a fragment. Keep unrelated detail outside the conversation; do not inject every guide, a complete map or previously
-read bodies on each call. A useful excerpt may save a round trip; metadata-only output is not an end in itself.
+or signatures, source-linked relations, then the selected bodies. A located fragment leads to its enclosing named
+part and ready-to-use read ranges when structure is available. Retrieval chunks need not match those boundaries.
+Broader outlines, siblings and relation directions are selected as needed; do not inject a complete map or reread
+parent bodies on every hit. A useful excerpt may save a round trip; metadata-only output is not an end in itself.
+
+Keep ordinary deterministic lookup and range conversion inside the operation. An agent chooses among meaningful
+sources and interpretations; it should not calculate byte offsets or relay metadata between internal APIs.
 
 Reuse extracted structure by input content and producer/profile. Resolve link targets against the selected view:
 an unchanged link can change meaning after its target is moved or removed. Ordinary guides remain source documents;

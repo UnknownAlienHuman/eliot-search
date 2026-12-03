@@ -107,6 +107,11 @@ existing root/daemon settings. Validate the nonempty request, ranges and complet
 The existing timeout/cancellation covers the whole request. No `max_output_bytes` parameter is selected.
 These names are implementation choices, not available commands.
 
+Emitted readable locations supply the values for `read_ref/start/end`; a shared source header can carry the ref
+once while its locations carry ranges. Lines, headings and symbol names help selection; the caller needs neither
+coordinate arithmetic nor another metadata lookup. Reuse this target shape for a fragment, section, definition
+or use site; no separate node handle or reference registry is needed.
+
 The reference spelling is `r1:<object-format>:<byte-length>:<blake3>`: Prepared kind is implied, numeric fields
 are canonical decimal without leading zeroes, and the digest is 64 lowercase hexadecimal characters. Validate
 against existing Prepared ObjectRef limits; currently object-format is 1. Reject unknown versions/malformed refs
@@ -204,11 +209,43 @@ leases or historical generation lookup just for this path. Already emitted exact
 under their own retained binding. Standalone outline/read by exact ref needs no published view; resolving a path
 or relative link does.
 
+Path resolution, loading the selected outline and reading requested purpose/route cues are internal steps of one
+Inspect operation under the same view. Scope orientation may include verified introduction/link excerpts from
+candidate guides where they help the choice. Ambiguous guides remain candidates; do not choose authority from a
+filename or read every candidate body. Do not expose ResolvePath/LoadOutline/ReadCue as a mandatory RPC chain.
+The query core composes existing owners; MCP/CLI only project that result.
+
 The first small scoped task may use the existing bounded inventory traversal, with its real cost recorded.
 Current [source_inventory](../search-control-redb/src/publication.rs) returns a whole Vec and is not a scalable
 paged lookup. Extend the same CONTROL publication with an ordered saved-path index when path workloads require
 it; wrapping the Vec in response pages is not that implementation. Preserve ambiguity and native path semantics.
 Do not require that index, a new project registry or a Qdrant schema change before proving the connected route.
+
+### From a fragment to its reading context
+
+Inspect accepts an exact Prepared ref with an optional known, nonempty UTF-8 range. Load its saved structure once
+through the existing artifact reader. With no range, expose the source outline. With a range, validate its bounds
+and find the smallest recorded section/definition extent containing the whole range, preserving equally applicable
+candidates. A heading's own span and its section span are different read choices. If a fragment crosses sibling
+elements, expose that fact and their intersecting locations; never label it as belonging only to the first one.
+
+Keep the original fragment's location without repeating its text; return the relevant name/kind, available parent
+location and complete Read arguments for each choice, sharing the source header. Include a signature or authored
+cue only when the producer/reader supplies it. Exact ranges disambiguate repeated names. Siblings and broader
+outlines are explicit Inspect requests, not automatically read bodies. An incomplete delivery page retains exact
+continuation and its incomplete status; narrowing hints or a summary/count do not replace requested entries.
+
+Use the same private container lookup for Search and DecodedUtf8 Exact hits with available structure. Raw Exact
+needs a checked identity or explicit mapping to that Prepared representation; raw offsets alone are insufficient.
+For a displayed Search excerpt, use SearchExcerpt.start/end, not the larger EvidenceMetadata unit range; keep
+that unit independently inspectable. For DecodedUtf8 Exact, use representation_start/end of the actual match,
+not its line excerpt. A caller inspecting a whole unit still gets that whole range's boundary/ambiguity handling.
+The container describes the located text; it is not a separately ranked symbol or proof of relevance.
+Keep rank, requested result unit, citation and verified excerpt unchanged; attach the local navigation cue, not
+a full outline per hit. No query-time parsing, document regrouping or ranking change is required. For a supported
+Prepared ref, missing structure/coverage or no recorded container leaves the original range directly readable
+with the gap explicit. Raw-only results do not acquire an invented Prepared ref.
+This lookup is planned with the structural producer; it does not block shipping the direct reader first.
 
 ## Lifetime and windows
 
