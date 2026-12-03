@@ -8,21 +8,58 @@ This page owns delivery order and cross-owner values. Use [code map](CODE_MAP.md
 
 The current binaries expose four root operations, explicit file/tree index, retain-file, retained-only
 prepare-source, publish-prepared, foreground watch and framed read-only Search/Raw/DecodedUtf8 Exact. The connected path reaches source/current row, complete preparation/current outcome,
-Qdrant generation/current evidence/view and verified retained units/citations. Publication returns generation
+Qdrant generation/current evidence/view and verified excerpts/citations. Publication returns generation
 state/counts; Search and Raw/DecodedUtf8 Exact are read-only query operations. Their exact native scopes belong in the registry;
 Same-session Continue/Expand/expiry, stopped-root collect-objects and plain archive-export/import are connected too. The
 [registry](../audit/ANALYSIS_REGISTRY.md#work-register) owns their exact qualification scopes and remaining work;
-connected commands do not imply an installed baseline or completion of the product. A new user-required
-MCP/native-Skill delivery is IN_PROGRESS in Stage 6; prior V1 completion retains its earlier selected scope.
+connected commands do not imply an installed baseline or completion of the product. MCP/native-Skill delivery
+is DONE in Stage 6's recorded client scopes; prior V1 completion retains its earlier selected scope.
 
 ```text
 selected source → stable acquired bytes → immutable ObjectRef/current SourceRecord
 → prepared representation or explicit gap → Qdrant generation + matching published evidence
-→ scoped Search / retained-source Exact → verified excerpt → CLI
+→ Search / scoped retained-source Exact → verified excerpt → CLI or MCP
 ```
 
 One OS account, one machine, plain storage. No encrypted profile, key handoff, pairing/grants or multi-user system.
 Preserve user data and unpublished #598 work without depending on it. A boundary is a responsibility, not a required crate.
+
+## Selected implementation
+
+The current engine is local Qdrant with native Code/BM25; redb owns control metadata and immutable objects own
+source/prepared evidence. CLI/MCP reach existing query owners through an owned stdio child. Stage 3A publishes
+fresh complete collections and the root lock serializes operations. These are current mechanisms, not product
+invariants or evidence that the large-corpus requirements are complete.
+
+An embedded engine such as Tantivy is an unselected replacement candidate, not an installed dependency, parallel
+backend or fallback. Evaluate a replacement only as a small real ingest/search/read/edit/old-view/restart path
+against the working baseline. Inspect the donor's actual scope, update/snapshot and exact-match semantics; compare
+workflow quality, update cost, I/O, memory/disk, deployment and owned code. A winning cutover must preserve retained
+data and remove the displaced route/dependencies. Do not build a provider framework or multiple prototypes first.
+
+## Next product work
+
+The December 2026 product priorities extend the recorded V1/AD1 scope; the following outcomes are not delivered.
+
+1. Connect a common non-widening scope to ranked Search, then direct bounded retained reads and inventory/structure
+   inspection through existing reader/query owners and CLI/MCP. Current scope inputs are Exact-only; windows do
+   not substitute for direct reading. Start with known source revisions/ranges and available metadata, then add
+   produced structure and links. No parser/compiler platform is a prerequisite.
+2. Make large-corpus work bounded by pages/buffers, reuse unchanged bodies/preparation and avoid a full acceptance
+   pass on an ordinary no-op where the integrity contract allows it. Measure initial/no-op/small-edit and concurrent
+   reading on representative mixed collections. Current 4096-source/8 MiB-object caps, full generation replacement
+   and exclusive root ownership remain limits to address, not target corpus requirements.
+3. Choose the smallest mechanism that meets those measured workloads. Prefer maintained engine commit/snapshot/
+   segment facilities to new custom publication history. The current Qdrant-specific Stage 3B remains conditional;
+   it is not a mandatory design for every engine. Do not add unguarded upserts or drop locks to improve timings.
+4. Extend the common prepared representation with useful sections, code outlines, document coordinates and actual
+   references through concrete donor-backed producers. Additional formats, precise symbol facts and semantic
+   assistance must justify their cost in a real workflow, with unsupported behavior explicit.
+
+The first connected change is ranked scope through request → pinned selection → backend → verified CLI/MCP result.
+Stop when excluded sources cannot nominate hits, empty/unknown scope cannot widen, existing default search still
+works and scoring-population limitations are explicit. This docs update selects the work; it implements no handler
+or backend change. Progress remains in the existing registry rather than a second task database.
 
 <a id="minimal-cross-owner-values"></a>
 ## Cross-owner values
@@ -142,12 +179,15 @@ Candidate narrowing and IDF population remain distinct. Declare numeric corpus/r
 measurement under #215; include retained collections, read-snapshot pages and backlog. Ship only measured classes.
 
 <a id="3b-measured-incremental-publication"></a>
-### 3B. Source-local incrementality — only when 3A budgets fail
+### 3B. Qdrant source-local incrementality — only when 3A budgets fail
 
 Owners #259/#329/#261/#263. Then add bounded complete-source deltas, conservative occurrence reuse, fixed births,
 InsertOnly additions and non-creating closures. Preserve old views and verify scoring convergence. No physical
 point deletion: compact by replacing the generation. Oversize work gets a fresh generation or explicit gap.
-If every declared class passes 3A, leave 3B absent; do not weaken corpus requirements merely to avoid optimization.
+If every declared class passes 3A, leave this Qdrant-specific machinery absent; do not weaken corpus requirements
+merely to avoid optimization. The product's [cost requirements](../architecture/README.md#workload-and-cost) also
+permit a measured donor-backed replacement under [next product work](#next-product-work). Ordinary reuse/no-op
+improvements do not require introducing Stage 3B occurrence/validity history.
 
 ### 4. Exact and live session
 
@@ -257,8 +297,9 @@ checks retain their separate evidence. Old v3/AppData packages are preserved. Th
 is INSTALLED_ENABLED; native seven-tool discovery and Search/retained context/Close were verified on 2026-11-09.
 Only the duplicate manual Search entry was removed. JSON config remains a supported alternative, not the current
 Desktop route. No Cowork/all-UI-variant claim follows.
-Sol DESKTOP_NATIVE_ACCEPTED closes the last AD1 gate. No READY mandatory row remains in the selected register;
-O1 remains DEFERRED. Application and operator-owned backend were left functional.
+Sol DESKTOP_NATIVE_ACCEPTED closes the last AD1 gate in that recorded scope. It does not close the
+[next product work](#next-product-work). O1's unrelated optional depth remains DEFERRED.
+Application and operator-owned backend were left functional in that recorded run.
 
 <a id="lifetime-and-lock-order"></a>
 <a id="publication-and-retrieval"></a>

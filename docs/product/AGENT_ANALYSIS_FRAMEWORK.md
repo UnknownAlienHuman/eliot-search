@@ -1,89 +1,147 @@
 # Agent-oriented analysis behavior
 
-ELIOT Search should help an agent or person understand a large repository or document collection with fewer source reads while keeping every claim tied to exact retained evidence.
+[Architecture](../architecture/README.md) defines the goal: useful understanding of large code, text and research
+collections at low total cost. This page describes required workflows, not implementation status. Current handlers
+and missing operations are named by the [query owner](../../crates/search-query/README.md); executed behavior belongs
+in the [registry](../audit/ANALYSIS_REGISTRY.md#resume).
 
-This is a product-behavior document. It does not prescribe a recipe host, graph database, plan fingerprint, capability registry, model loop or package topology.
-
-The CLI and local client consume the same [query operations and evidence](../../crates/search-query/README.md).
-MCP is an optional adapter to that application, not a prerequisite or a second query implementation.
+When connected, operations must share the same application implementation and evidence across CLI and MCP.
+Transport does not create a second query, selection or result implementation. No model loop, recipe host,
+graph database or package topology is prescribed.
 
 ## Core result
 
-A user selects explicit sources and asks a question. Search returns a bounded ordered set of cards containing:
+A bounded result provides the exact source, revision, representation and location; a useful verified excerpt;
+the observed nomination/grouping basis; and material gaps or freshness observations. Keep paths/titles readable
+and avoid repeating complete source metadata on every hit. Batch related reads within one response budget when
+that removes round trips. Exact checks can be suggested, but are never reported as completed without execution.
 
-- exact source, revision, representation and location;
-- a short verified excerpt;
-- why the result was nominated or grouped;
-- freshness, unsupported state and material gaps;
-- an optional same-session item locator for more context;
-- suggested exact checks only as suggestions, not completed proof.
+The common scope selects a collection or source set and may narrow by available path, type, revision or metadata.
+Apply it before top-k and preserve it across operations within that view. A standalone citation read explicitly
+selects its retained revision as described in the [architecture](../architecture/README.md#invariants).
+Unknown and empty selections never widen. Type and location are source facts, not universal relevance weights:
+documentation can be primary evidence
+for a research task. Query intent and actual corpus observations must justify ranking and diversity choices.
 
-Ranked retrieval is navigation. It does not prove identity, correctness, consensus, completeness or absence. Exact retained-source operations own those claims over the inventory and representation they actually evaluate.
+Ranked retrieval is navigation. It does not prove identity, correctness, consensus, completeness or absence. Exact
+operations own those claims over the inventory, predicate and representation they actually evaluate.
 
 ## Required user workflows
 
 ### Orient an unfamiliar repository
 
-Return useful entry files, definitions, configuration, tests and documentation from actual prepared facts and source locations. Show missing fact producers and published-versus-current gaps. Do not generate an architectural verdict from filenames or lexical rank.
+Start from a bounded inventory and available hierarchy: projects/documents, paths/titles, sections or code outlines,
+with exact locations for the next read. Show useful entry files, definitions, configuration, tests and documents
+when actual prepared facts support them. Do not infer an architectural verdict from filenames or lexical rank.
+The first useful response does not require a generated map or summary of the entire corpus.
 
-Include a bounded summary of the selected scope: what is published, known newer source heads, unfinished or
-unsupported work and available handlers. Derive it from existing source/publication state. A corpus delta
-names the two actual observations/views compared; it is not an invented change history or proof of currentness.
+Report what is published, known newer source observations, unsupported/unfinished work and available handlers from
+existing state. Do not add a full source scan merely for a status summary. A corpus delta names the two actual
+observations/views compared; neither saved inventory nor absence of known lag proves live filesystem freshness.
+
+### Read known evidence
+
+Accept a known source revision and range or supported structural element directly, including a bounded batch.
+Reading must not require finding an Exact needle, reopening a search or obtaining an emitted window locator first.
+Return verified content and coordinates, with useful parent/adjacent context under the caller's output budget.
+Merge overlapping requested ranges where this preserves meaning and avoids repeating text.
+
+Read the requested retained representation. For extracted text, preserve the mapping to available page/section/
+region coordinates and disclose losses; never fabricate raw-byte identity. Missing or collected revisions are
+unavailable, with no latest/live fallback. A direct read proves only its cited spans, not a fresh corpus-wide view.
 
 ### Inspect an entity
 
-Start with an explicit location or actual observed definitions/occurrences. Preserve ambiguity between same-named definitions. A mention, comment or string is not automatically a definition; syntax is not compiler-resolved call truth.
+Start with an explicit location or actual observed definitions/occurrences. Preserve ambiguity between same-named
+definitions. Show the containing structural element and related evidence when available. A mention, comment or
+string is not automatically a definition; syntax is not compiler-resolved call truth.
+
+### Follow evidence links
+
+Follow actual document references, imports, definitions, uses or other produced relations from a selected source
+revision. Return both the relation's origin and target location, or an unresolved/unsupported result. Resolve
+against the chosen view; do not silently follow a newer revision or infer relationships from similar names.
+Simple relation records suffice; no universal knowledge graph or semantic ontology is required.
 
 ### Compare selected implementations
 
-Compare explicit source-backed subjects over requested axes such as interface, validation, side effects, callers, tests and documentation. Show exact evidence and unknown axes. Equal names or scores do not prove equivalence, and repeated forks/copies are not independent confirmation without real lineage evidence.
+Compare explicit source-backed subjects over requested axes such as interface, validation, side effects, callers,
+tests and documentation. Show exact evidence and unknown axes. Equal names or scores do not prove equivalence,
+and repeated forks/copies are not independent confirmation without real lineage evidence.
 
-Keep each observation tied to its revision and applicable configuration/condition. Mutually exclusive variants,
-conflicting evidence and unknowns remain separate; do not combine them into one unconditional behavior claim.
+Keep observations tied to revision and applicable configuration/condition. Conflicting evidence and mutually
+exclusive variants remain separate. The agent can build an explanation from returned facts; Search does not
+invent an unconditional behavior claim or manage the comparison task.
 
 ### Navigate documents
 
-Use the same retained-source/preparation/publication/evidence path for supported sections, pages, tables and references. Derived text carries its profile, coordinates and loss/gaps. Citation does not automatically establish support or contradiction. No hidden network or model fallback.
+Use the same retained/prepared/evidence path for supported sections, pages, tables and references. Preserve their
+hierarchy so a passage can lead to its parent and neighbouring material without another broad search. Retain the
+transform identity, coordinates and extraction gaps. Citation does not establish support or contradiction.
+Unsupported formats are explicit; no hidden network, query-time extraction or model fallback.
 
 ### Verify an exact predicate
 
-Evaluate a stated raw-byte, decoded-text, extracted-representation, symbol or structural predicate over one pinned inventory. Report complete-with-match, complete-no-match, incomplete or invalid with item/byte accounting. A lexical top-k response never substitutes for this operation.
+Evaluate a stated raw-byte, decoded-text, extracted, symbol or structural predicate over one pinned inventory.
+Report complete-with-match, complete-no-match, incomplete or invalid with item/byte accounting. Only connected
+producers support their respective predicates. A lexical top-k response never substitutes for this operation.
+An indexed prefilter must preserve all possible matches in the declared representation before it can support
+exhaustive verification. Tokenized term/phrase matching is not arbitrary literal-byte or source-text regex matching.
 
 ## Progressive use
 
-The first useful response should not require loading the entire corpus or generating a complete map. Search may return a few evidence-backed starting points and let the client continue, expand or request exact checks. Small output does not imply cheap upstream work; population scans, parsing, source integrity and retained reads remain measured costs.
+An agent can enter through an inventory, a query, a known source or a citation. Return a small useful first step,
+then allow direct reads, following links, pagination and exact checks. Excerpts should select useful matching
+passages and respect available line/section/function boundaries; an arbitrary prefix is not a relevance guarantee.
+Small output does not imply cheap upstream work: count actual source reads, integrity work and backend operations.
 
-One `QueryWindow` may retain the final ordered result set and pinned view for paging or bounded context in the same live session. Restart/disconnect may expire it. A one-shot child must not return an unusable continuation token.
+One QueryWindow may retain final ordering and a pinned view for same-session paging/context. Restart/disconnect
+may expire that window. A one-shot response must not advertise an unusable continuation token. A citation has
+separate meaning: direct reading remains possible while its retained evidence is available, without preserving
+the old search session or promising indefinite history.
 
 ## Retrieval and evidence boundary
 
-Qdrant is the only indexed backend. Native BM25 and optional selected branches nominate candidates under the explicit published scope. Exact punctuation/name identity remains independent of word-token BM25. The selected base population controls IDF; excluded data must not influence rank, but the cost of scoped statistics must be measured.
+The [selected implementation](../implementation/README.md#selected-implementation) currently uses Qdrant BM25.
+The product contracts do not require a particular engine. Selection, stable evidence and bounded operations stay
+common; do not add parallel permanent backends or a provider framework merely to evaluate a replacement.
+Base ranking-statistics population and request-only candidate narrowing remain distinct. Unsupported scoring
+scope must be explicit; do not claim a filter also isolates IDF or scan the corpus per query to manufacture it.
 
-Before emission, a nomination resolves through the pinned published evidence row to the exact retained object/range. The source reader, not echoed payload digests or caller booleans, verifies the bytes. A correct excerpt proves its origin, not ranking quality or corpus completeness.
+Before emission, resolve a nomination through the chosen view to its retained source/representation/range. The
+reader verifies actual bytes and binding, rather than trusting echoed payload digests or caller booleans. Reuse
+verified immutable data only within its valid identity/lifetime. Correct provenance does not establish relevance.
 
 ## Optional depth
 
-Syntax outlines, SCIP/LSP facts, document extractors, editor overlays, models and MCP are optional concrete producers or adapters. Add one only with:
+Bounded orientation, scoped search and direct reading are core outcomes. Individual language parsers, SCIP/LSP
+indexers, format extractors, editor overlays and models are concrete optional producers: lack of one must remain
+visible without blocking supported navigation. Reuse maintained donors instead of implementing a compiler,
+document parser or model orchestration system. Add a producer only with:
 
-- a real user workflow and caller;
-- exact snapshot/profile/input identity;
+- a real workflow and caller;
+- exact source/profile identity and mapped coordinates;
 - bounded work and explicit unsupported cases;
-- the same evidence-card/query-window path;
-- deletion of the displaced scaffold or duplicate owner.
+- the common preparation/evidence/operation path;
+- removal of displaced scaffolding or duplicate ownership.
 
-A model-generated label or summary is derived assistance and never replaces the source excerpt. Search does not own free-form research planning, web crawling, hidden reasoning, task authority or mutable notebook facts.
+Semantic search or reranking must improve a measured workflow at acceptable preparation/query cost. Generated
+labels and summaries remain derived assistance. Search owns neither free-form research planning nor task authority.
 
 ## Evidence for delivery
 
-A connected implementation should demonstrate, on ordinary source examples:
+Use a small reproducible set of ordinary tasks across code and document collections:
 
-- an unfamiliar repository with useful entry points;
-- duplicate symbol names and mention-versus-definition ambiguity;
-- an implementation with relevant tests/documentation;
-- two selected implementations with one unsupported comparison axis;
-- known copies that are not counted as independent evidence;
-- a source head newer than the published view;
-- exact raw/decoded behavior and truthful incomplete cases;
-- bounded page/expansion behavior without rereading the whole result set.
+- orient in an unfamiliar collection and read a known source without an anchor search;
+- inspect an entity with duplicate names and distinguish definitions from mentions;
+- find an implementation with relevant tests/documentation and compare supported axes;
+- locate a document claim, read its enclosing section/table and follow a real reference;
+- keep copies, conflicting evidence and unsupported relations distinct;
+- distinguish a newer source observation from the pinned revision;
+- report exact raw/decoded results and truthful incomplete cases;
+- page, batch-read and expand without re-reading unrelated results;
+- refresh unchanged data, edit one source, and read coherently during update/restart.
 
-Measure time to first useful evidence, source bytes/ranges read, candidate quality, false analogues, backend work, points rewritten per edit and context returned. Do not introduce an evaluation operating system merely to record those observations.
+Measure correctness/coverage together with tool calls, returned context, time to useful evidence, bytes read,
+update/no-op work and total memory/disk. Compare complete workflows with the existing path; do not claim an engine
+or tiny snippet is cheaper from an isolated timing. These observations require no evaluation operating system.

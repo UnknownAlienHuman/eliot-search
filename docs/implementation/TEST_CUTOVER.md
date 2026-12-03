@@ -57,14 +57,17 @@ Stable known cleanup backlog is 0 beyond the current generation after 10 min; no
 Retained caps remain the existing source caps; no application/model quota changes.
 
 Resource counters use actual available peaks where possible and are reported as sampled maxima; an unknown peak
-is UNKNOWN, never verified. Only failed declared Stage 3A budgets justify implementing/testing
-[source-local deltas](#stage-3b--only-when-needed).
+is UNKNOWN, never verified. This historical corpus class does not qualify all large/mixed collections or close
+the [next product work](README.md#next-product-work). Failed declared workloads justify changing the selected
+mechanism; [Qdrant source-local deltas](#stage-3b--only-when-needed) are one conditional option.
 
 ## Stage 3B — only when needed
 
-Only failed declared Stage 3A budgets justify implementing/testing source-local deltas. Then check fixed births/
+Only failed declared Stage 3A budgets justify adding Qdrant-specific occurrence/validity history. Then check fixed births/
 closures, old-view evidence, readback, scoring convergence and compaction costs with the publisher's actual rules.
-Do not add validity/sequence/occurrence machinery before measuring the simpler path.
+Do not add validity/sequence/occurrence machinery before measuring the simpler path. An engine replacement has
+its own connected commit/read-snapshot tests against the same evidence and workload requirements; it need not
+reproduce this Qdrant mechanism. Ordinary no-op/preparation reuse is independent of that history design.
 
 ## Later stages
 

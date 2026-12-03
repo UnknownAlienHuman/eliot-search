@@ -7,8 +7,11 @@ the [code map](docs/implementation/CODE_MAP.md) identifies real entrypoints.
 
 ## Product boundary
 
-Follow [local product scope](docs/architecture/LOCAL_SCOPE.md): one OS account, same-host Qdrant, plain storage,
-owned-child stdio. No application encryption, key platform, pairing/grants, remote users or multi-tenant policy.
+Follow [architecture](docs/architecture/README.md): low-cost understanding of large code/text/research corpora
+through shared scoped navigation, direct reading and exact evidence. Reuse maintained donors; keep owned code
+focused on those consumers. [Local scope](docs/architecture/LOCAL_SCOPE.md) keeps one OS account and plain storage;
+same-host Qdrant and owned-child stdio are the current implementation. No application encryption, key platform,
+pairing/grants, remote users or multi-tenant policy.
 Keep data integrity, no-execute input handling, bounded work and preservation of user files.
 
 ## Implement

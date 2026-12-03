@@ -24,8 +24,8 @@ execution passed at 06bb6877487d7e3caac9d955be855c86dec1a1b5. These remain separ
 P1 adds retained-only preparation: core native cases ran with 88e00ef binaries; the d2ccb596 CLI passed the
 focused request-binding regressions and a nonzero unit selection using the unchanged daemon/libraries.
 Q1 at 3c33d831 passed actual Windows debug CLI publication/current/evidence/view qualification with Qdrant 1.20.0.
-U1 now connects read-only search returning verified full retained units and citations. Targeted final-pin cases
-passed at c843171; initial Unicode publications at 20c31 and earlier 2ae transport/budget cases retain their
+U1 connects read-only search with retained evidence and citations; current ranked output uses short excerpts.
+Targeted final-pin cases passed at c843171; initial Unicode publications at 20c31 and earlier 2ae transport/budget cases retain their
 separate scopes. This is Windows debug qualification, not an installed baseline or the complete product.
 See the [exact source, artifacts and verification scope](docs/audit/ANALYSIS_REGISTRY.md#evidence-status).
 A10's bounded query header landed on main2a0462a6 with Rust equal to source9cfa; measured binaries retain their
