@@ -19,6 +19,10 @@ unchanged/small-edit work. Current Stage 3A rebuilds complete generations while 
 it does not meet every large-corpus goal. Stage 3B is a conditional Qdrant-specific mechanism, not the only way
 to satisfy those requirements. See [next product work](../implementation/README.md#next-product-work).
 
+The [operation choices](AGENT_ANALYSIS_FRAMEWORK.md#choose-the-next-operation) keep known-source reading direct
+and reserve discovery for unknown locations. [Context economy](../architecture/README.md#context-economy) applies
+to the complete agent-facing output and tool descriptions, with a [targeted-file baseline](../implementation/TEST_CUTOVER.md#agent-navigation-comparison).
+
 Ranked retrieval is navigation, not proof of identity, equivalence, independence, completeness or absence. Exact
 retained-source operations own complete claims over what they actually evaluate. Deleting an obsolete package
 does not delete its useful product requirement.

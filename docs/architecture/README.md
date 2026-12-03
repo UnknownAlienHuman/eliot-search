@@ -32,6 +32,29 @@ The product works without a model, agent controller or ELIOT integration.
 These are responsibilities, not prescribed tool names, DTOs or packages. Comparison and explanation consume
 these operations and their evidence; Search does not own the agent's reasoning or task plan.
 
+Known evidence takes the direct-read path. A known path is resolved in the selected catalogue, not searched as
+body text. Only ranked discovery needs the retrieval engine; retained reads and available structural navigation
+must work without model inference or a running search server. The published catalogue still supplies the chosen
+corpus view; a standalone retained reference supplies its own exact read scope.
+
+## Context economy
+
+Keep navigation metadata outside model context until it is useful. Start with paths/titles and available headings
+or signatures, then expose selected bodies and nearby dependencies. A broad map is optional, bounded and scoped;
+never parse or rank the whole collection again just to answer a small navigation request. Prepare reusable
+structure by changed source; preserve ordinary text access when a structural producer is absent.
+
+Every response has an aggregate budget including excerpts, metadata, citations, gaps and batch overhead. Per-file
+or per-item limits alone are insufficient. Apply selection and output planning before unnecessary body reads;
+return usable references and explicit limits instead of silently cutting a result. Byte limits are enforceable
+without choosing a model; a token estimate names its tokenizer/estimation method and is not an exact token cap.
+
+The model-facing result is a compact projection of verified evidence, not a dump of internal storage/protocol
+records. Keep a readable location, a reusable exact read reference, useful text and material scope/coverage facts.
+Share source metadata across hits, merge overlapping reads and expose only new context on expansion. Preserve
+validation internally; omitting diagnostic repetition does not permit losing citation identity or failure facts.
+No persistent conversation memory or new result registry is needed for this projection.
+
 ## Source and representation model
 
 A source's identity, revision, current locator and content identity are separate facts. A path is a locator;
@@ -51,7 +74,8 @@ explicit; it never blocks ordinary supported text search. Individual parsers/ext
 ## Result contract
 
 A citation identifies the retained source revision, representation and location that supplied its bytes. It can
-be read while that evidence is retained, without rerunning its original search. Missing or collected evidence is
+be read while its bytes and required source/representation binding are retained, without rerunning its original
+search. A content digest alone does not prove which source supplied those bytes. Missing or collected evidence is
 unavailable; never substitute the latest revision or live path. A citation is not a promise of indefinite retention.
 Paging across one result set can still require a short-lived same-session window, which may expire independently.
 
@@ -85,6 +109,12 @@ Evaluate ordinary user tasks on representative code and document collections. Me
 coverage together with calls, returned context, bytes read, latency, changed-source update/no-op work, memory and
 total persistent/transient disk. Include cold/warm and concurrent-read/update cases where claimed. Keep a small
 reproducible workload and its actual observations; no evaluation control plane or universal unmeasured promises.
+
+Compare against competent file navigation: path/glob lookup, rg and targeted Markdown/code reads on the same
+revision. Reading an entire corpus is not the baseline. Count tool schemas, repeated citations, failed calls and
+all follow-up reads in the agent transcript. A workflow that costs more context/time without better correctness
+or useful coverage needs simplification; a small final snippet alone is not success. The
+[workflow comparison](../implementation/TEST_CUTOVER.md#agent-navigation-comparison) defines the first cases.
 
 ## Invariants
 

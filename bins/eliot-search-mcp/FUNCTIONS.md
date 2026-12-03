@@ -80,6 +80,24 @@ live_status=not_checked is not a claim that the file still exists or is unchange
 Annotation unavailability does not replace valid evidence. There is no second
 source-info RPC or CONTROL helper in this adapter.
 
+## Next model-facing projection
+
+The full Terminal JSON above is current behavior. The next direct-read slice replaces its default agent
+presentation with one compact projection after the SDK has validated the complete reply. Retain readable
+path/title where available, exact excerpt/range, a reusable read reference, material gaps and scope/completeness
+facts. Group repeated source metadata; do not repeat object descriptors, routing IDs, scores or control counters
+when they do not help the next read. Detailed machine diagnostics may remain explicitly available.
+
+The ref comes from validated source/prepared binding, not a window handle or a new lookup database. The real
+read handler must consume it before Search starts emitting it. Keep the existing text-compatible single result
+and do not add a second full structured copy. Apply one aggregate model-facing budget, including batch metadata;
+do not cut JSON/text after serialization or hide incomplete results to fit.
+
+This is a presentation change with existing SDK integrity/cancellation checks intact, not another evidence
+implementation. The core plans bounded results before reading; the adapter only renders validated outcomes and
+enforces its own complete outgoing RPC cap. Update exposed schemas/examples and the packaged Skill with the
+actual handler in the same code change. No new tool is delivered by this documentation.
+
 ## Ownership, cancellation and shutdown
 
 One ordinary joinable thread runs synchronous QueryClient calls outside Tokio's

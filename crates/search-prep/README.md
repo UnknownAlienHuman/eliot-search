@@ -17,6 +17,35 @@ sufficient; an AST, structural manifest, tokenizer/model or old/new occurrence m
 Other formats join when their actual retained-input → preparation → evidence path is connected. Do not claim
 support from the presence of a parser alone.
 
+## First structural producer
+
+After direct reads and catalogue lookup, add Markdown headings/sections and explicit links in the existing
+preparation owner. The [inspected pulldown-cmark donor](../../docs/audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#markdown-offset-iterator-released-fix-not-yet-adopted)
+provides pull events with source byte ranges; it is not currently installed.
+
+Parse the exact retained UTF-8 once per input/profile. Keep heading level/title/range/parent records and link
+use-site ranges with parsed destinations; reference-style links also retain the definition span from the donor's
+reference_definitions map. A parsed destination may be unescaped/normalized and is not its raw spelling; its
+definition can be outside the use-site range. A heading event spans the heading, not its whole section:
+derive the section end from the next same-or-shallower heading or EOF. Keep code fences, Unicode, duplicate
+headings and reference-style links correct through the donor, not regex-based Markdown parsing. These records
+refer to the source text; do not store a body copy per node or serialize a complete AST.
+
+Charge derived record count and allocated/encoded bytes against finite preparation allowances before growth.
+On overflow report structure unavailable/input-limit (or explicitly incomplete coverage); preserve the usable
+plain-text representation. An empty or truncated relation list must not masquerade as complete structure.
+
+Inspect exposes the outline without bodies; Read uses its ranges; Follow resolves a local path/fragment in the
+selected view, preserving unresolved/external targets. Generated heading slugs and HTML anchors need a declared
+supported dialect/producer; a parser-provided heading ID is not automatically a GitHub anchor. Do not fetch linked
+URLs or execute document code. A source link is evidence of a reference, not of agreement or factual support.
+
+Place reusable structure alongside the same prepared input/profile and use CONTROL indexes only for actual
+catalogue or reverse-link lookups. Storage stays with existing owners; format changes preserve retained originals
+and old readable evidence. Ordinary UTF-8 reads/search do not depend on structural success. The first code outline
+uses a concrete syntax donor; precise references later consume a language indexer's data with revision/configuration
+and coverage. No generic parser registry, graph database or always-running language-server farm is required.
+
 <a id="existing-code-disposition"></a>
 <a id="boundaries"></a>
 <a id="structure-and-reuse"></a>

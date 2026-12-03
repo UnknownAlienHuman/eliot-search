@@ -6,7 +6,7 @@
 > the API is not.**
 
 This file owns excerpt truth and evidence failure scope. [Windowing](../search-continuation/FUNCTIONS.md) owns
-future page progress and item lifetime. The current implementation is
+same-session page progress and item lifetime. The current implementation is
 [verified_query.rs](../../../bins/eliot-searchd/src/verified_query.rs) with
 [PublishedView::resolve_point](../../search-control-redb/src/publication.rs) and the
 [shared object reader](../../search-source/search-revision-store/FUNCTIONS.md).
@@ -18,34 +18,19 @@ Search uses bounded pin_published rather than the publication/recovery full-grap
 retain their order; each point ID resolves evidence and CapturedSource in the same read-only snapshot. Group only
 returned hits by captured input/prepared binding, read both immutable objects with length/BLAKE3 verification,
 decode the saved representation with captured source/registration/settings and compare source/prepared bytes.
-Every returned ordinal, byte/line range and boundary flag must equal its saved descriptor before full unit text
-and citation are emitted. Latest preparation and the live source path are never consulted.
+Every returned unit ordinal, byte/line range and boundary flag must equal its saved descriptor. The emitted
+short excerpt has its own exact subrange inside that unit. Latest preparation and the live source path are never
+consulted.
 
 Missing returned objects become explicit gaps; corrupt objects or contradictory bindings fail. Unreturned
 source bodies are not read. The protocol preserves whole cards under its 8 MiB frame cap; this is bounded top-k,
-not an exhaustive negative. Complete transformed-coordinate/window rules below remain later obligations.
+not an exhaustive negative. Nonidentity transformed-coordinate rules below remain later obligations.
 
 ## Retired behavior (historical)
 
-At `44d7416c`, `search-candidate-validator` accepts public nominations and expected digest/profile/residency/
-assurance fields, copies those expectations into a readback request and compares them with metadata returned
-beside `SourceReadback.bytes`. It does not establish the relation between those bytes and the digest claims by
-using the real immutable-object format. Every reader error becomes `SourceUnreadable`, and `validate` turns it
-into a candidate gap.
-
-The daemon's separate result-handle path compounds this:
-
-- handle creation and expansion list/hash the entire current source catalogue;
-- expansion rejects an old result when the latest source is inactive or has another revision;
-- the record contains raw revision identity/length but not the emitted representation, logical occurrence or
-  original evidence range;
-- callers may request arbitrary absolute offsets anywhere in the revision.
-
-The raw-slice validator also requires `bytes.len() == source_end - source_start` and an `exact` map Boolean.
-That can validate raw bytes, but not transformed text. UTF-16LE `41 00` becoming UTF-8 `41` has a two-byte raw
-span and a one-byte represented span. This is a contract counterexample, not a reproduced application failure.
-
-Keep useful range, literal and completeness checks where they apply. Remove caller-created proof authority.
+The [prior owner record](https://github.com/UnknownAlienHuman/eliot-search/blob/497b8fd67f79c2b732810f346e25019714778e50/crates/search-query/search-candidate-validator/FUNCTIONS.md#retired-behavior-historical)
+preserves the removed digest-echo, current-head-dependent handle and incorrect transformed-offset findings.
+They are not current source. Keep real range/integrity checks; request metadata never establishes evidence by itself.
 
 ## Direct operation
 
@@ -76,6 +61,11 @@ A current source-head change does not invalidate an old pinned view. The result 
 retained object/representation and view binding exist. Freshness is reported separately; current-state scans or
 catalogue digests do not authorize evidence.
 
+That algorithm resolves backend nominations. The planned [standalone read](../README.md#next-slice-direct-retained-read)
+instead verifies the exact stored PreparedBinding and retained Source/Prepared objects selected by its reference.
+It needs no ranked point row or live QueryWindow. This distinction avoids forcing a direct read through a new
+search while preserving source identity, representation coordinates and the same integrity/failure rules.
+
 ## Coordinate domains
 
 Use the existing preparation maps and transform records; do not create another universal mapping platform.
@@ -90,7 +80,9 @@ Use the existing preparation maps and transform records; do not create another u
 
 A `VerifiedEvidenceItem` carries its domain, representation, exact retained references, truthful location,
 actual excerpt and rank metadata. Expansion reuses this binding through `(window_id, item_index)`; it never
-opens arbitrary revision offsets or re-resolves against latest source state.
+opens arbitrary revision offsets or re-resolves against latest source state. The separate direct-read operation
+explicitly selects bounded ranges in a verified retained representation; window-relative restrictions do not
+apply to it.
 
 ## Preserve failure scope
 
@@ -106,9 +98,9 @@ Charge work already performed. A bounded partial response may contain earlier ha
 stop reason; the untouched tail remains unprocessed. Candidate loss, bounded top-k and window exhaustion never
 become exhaustive-negative evidence.
 
-Projection receives final-order `VerifiedEvidenceItem`s and bounded gap summaries. It does not re-sort raw
-scores, mint handles, accept caller coverage Booleans or create fallback candidate IDs. If formatting is small,
-inline it into query/protocol composition.
+Projection receives verified final-order items and bounded gap summaries. It does not re-sort raw scores,
+accept caller coverage Booleans, invent identities or create session/durable handle state. Encoding an exact
+verified citation as a reusable read reference is allowed. Keep that formatting in the actual output consumer.
 
 ## Remove and verify
 

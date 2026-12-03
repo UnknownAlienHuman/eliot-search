@@ -21,3 +21,14 @@ semantics. Header/closure validation belongs to the archive/CONTROL consumer; th
 ## Bounds and errors
 
 Source objects remain capped at 8 MiB even if a caller supplies a larger allowance. Prepared objects require an explicit encoded-byte allowance; the current daemon supplies 64 MiB. Missing objects, wrong length, corruption, conflicting publication, deadline, cancellation and I/O failure are distinct content-free outcomes. A zero-byte source has its actual BLAKE3 hash and zero length; an empty Prepared artifact still contains its real binding/header.
+
+## Bounded reads versus bounded output
+
+read_object currently allocates and hashes the complete addressed body. A small returned range therefore still
+incurs a full read; do not describe it as random access. The [next direct-read caller](../../search-query/README.md#next-slice-direct-retained-read)
+must account for unique object bytes before acquisition and reuse verified buffers for overlapping/same-object
+batch reads under the same guard. Do not write per-read receipts or add an unbounded cache.
+
+Later storage changes may use maintained range/chunk and integrity mechanisms when measured work requires them.
+Keep actual content/binding verification and original-data preservation; file size or mtime alone cannot replace
+it. A metadata-only outline must not quietly read/hash every source body.

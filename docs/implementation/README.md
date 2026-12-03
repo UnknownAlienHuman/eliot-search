@@ -41,25 +41,37 @@ data and remove the displaced route/dependencies. Do not build a provider framew
 
 The December 2026 product priorities extend the recorded V1/AD1 scope; the following outcomes are not delivered.
 
-1. Connect a common non-widening scope to ranked Search, then direct bounded retained reads and inventory/structure
-   inspection through existing reader/query owners and CLI/MCP. Current scope inputs are Exact-only; windows do
-   not substitute for direct reading. Start with known source revisions/ranges and available metadata, then add
-   produced structure and links. No parser/compiler platform is a prerequisite.
-2. Make large-corpus work bounded by pages/buffers, reuse unchanged bodies/preparation and avoid a full acceptance
-   pass on an ordinary no-op where the integrity contract allows it. Measure initial/no-op/small-edit and concurrent
-   reading on representative mixed collections. Current 4096-source/8 MiB-object caps, full generation replacement
-   and exclusive root ownership remain limits to address, not target corpus requirements.
-3. Choose the smallest mechanism that meets those measured workloads. Prefer maintained engine commit/snapshot/
-   segment facilities to new custom publication history. The current Qdrant-specific Stage 3B remains conditional;
-   it is not a mandatory design for every engine. Do not add unguarded upserts or drop locks to improve timings.
-4. Extend the common prepared representation with useful sections, code outlines, document coordinates and actual
-   references through concrete donor-backed producers. Additional formats, precise symbol facts and semantic
-   assistance must justify their cost in a real workflow, with unsupported behavior explicit.
+The first useful slice is direct reading, ahead of ranked scope: a scoped search still cannot read a known
+citation. The existing saved UTF-8 artifact already carries its source binding; no new reference database,
+parser platform or backend replacement is needed to expose it.
 
-The first connected change is ranked scope through request → pinned selection → backend → verified CLI/MCP result.
-Stop when excluded sources cannot nominate hits, empty/unknown scope cannot widen, existing default search still
-works and scoring-population limitations are explicit. This docs update selects the work; it implements no handler
-or backend change. Progress remains in the existing registry rather than a second task database.
+| Order / user result | Change the existing path | Stop condition |
+|---|---|---|
+| 1. Read a known retained range, including a small batch | [Query read recipe](../../crates/search-query/README.md#next-slice-direct-retained-read), protocol/client, daemon and CLI/MCP; compact presentation after SDK validation | A returned ref reads exact old bytes after restart without Search/Exact/window/Qdrant; missing/corrupt bindings stay explicit; batch work/output are bounded |
+| 2. Find paths and narrow discovery | Paged CONTROL catalogue and existing selection owner, then Search/bridge and all actual consumers | A known path leads to a read; catalogue pages do not materialize the population; indexed filters apply before top-k; unknown/empty scope never widens |
+| 3. Read sections and follow document links | [Preparation](../../crates/search-prep/README.md#first-structural-producer) plus Inspect/Read/Follow consumers | Markdown headings, enclosing sections and link occurrences have exact retained offsets; local resolution and unsupported fragments are distinct |
+| 4. Add code/document depth for a demonstrated task | Concrete syntax, language-index or format producer using the same representation/reader | Outlines and relations save work on the comparison tasks; producer coverage and ambiguity remain visible |
+
+Each slice includes a short [agent/file-navigation comparison](TEST_CUTOVER.md#agent-navigation-comparison).
+Update the packaged Skill only when its real tool/schema exists. This table selects connected outcomes, not new
+crates, services, DTO hierarchies or placeholder handlers.
+
+Ranked scope is not a DTO-only extension: the current bridge queries source-class lanes with whole-collection IDF.
+First expose its already indexed source_class as candidate narrowing through the shared request and every
+class/diversity lane. General source-ID/path sets remain explicitly unsupported until their real indexed
+projection is connected. Do not post-filter top-k or serialize an entire path scope as an unbounded ID list. Candidate
+narrowing does not isolate scoring statistics; report the actual population. Existing default search must work.
+
+Address measured scale costs alongside these slices: page catalogues, reuse unchanged bodies/preparation, avoid
+unnecessary no-op acceptance and share valid verified reads. Measure initial/no-op/small-edit and concurrent
+reading on representative mixed collections. The current 4096-source/8 MiB-object caps, full generation replacement,
+full-object verification and exclusive root ownership are limits, not qualified large-corpus behavior.
+
+Choose the smallest mechanism that meets those workloads. Prefer maintained engine commit/snapshot/segment
+facilities over new custom publication history. Qdrant-specific Stage 3B remains conditional; engine replacement
+is an unselected measured option, not a prerequisite to navigation. Do not add unguarded upserts or drop locks.
+The [donor evidence](../audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#agent-navigation-donors) explains what to reuse.
+This update changes documentation only; progress remains in the existing registry.
 
 <a id="minimal-cross-owner-values"></a>
 ## Cross-owner values

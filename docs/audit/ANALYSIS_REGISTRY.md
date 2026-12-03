@@ -31,10 +31,16 @@ Product direction clarified on 2026-12-03: low-cost understanding of large code/
 scoped discovery, direct retained reading, structure and exact evidence. See [architecture](../architecture/README.md)
 and [next product work](../implementation/README.md#next-product-work). These are requirements, not delivered handlers.
 
-**READY: ranked scope.** Extend the existing Exact selection meaning into Search through the protocol, pinned
-query owner, Qdrant bridge and CLI/MCP consumers. Narrow before top-k, preserve the selected view and existing
-default search, and report unsupported scoring-statistics scope honestly. Empty/unknown scope must not widen.
-Direct source-range reads and bounded inventory/structure follow through the same reader/evidence path.
+**READY: direct retained read and compact agent output.** The
+[query recipe](../../crates/search-query/README.md#next-slice-direct-retained-read) connects existing saved UTF-8
+bindings/readers through protocol/client and CLI/MCP. A copyable ref must read exact ranges after restart without
+Search, Exact, a window or Qdrant; retain object/binding validation and bounded batch work. Compact presentation
+follows SDK validation and preserves refs, content and material gaps. No new citation registry is needed.
+
+Then add paged saved-path catalogue lookup and common ranked scope with real pre-top-k backend filters; do not
+materialize a corpus-sized ID list. Markdown structure/links follow in the existing preparation path. This order
+supersedes ranked-scope-first because scope alone still leaves known evidence behind a search/window. Compare
+each connected result with [rg and targeted file reads](../implementation/TEST_CUTOVER.md#agent-navigation-comparison).
 
 Current limits include whole-generation publication, exclusive root ownership and bounded UTF-8-only preparation.
 The cost target requires measured unchanged/small-edit reuse and larger mixed corpora. Qdrant remains selected;
@@ -58,7 +64,7 @@ DONE below is the named delivered scope, not completion of the product.
 
 | ID / status | Depends on | Owner / current starting point | Required result |
 |---|---|---|---|
-| Agent navigation / READY | Existing Search/Exact/readers | [Next product work](../implementation/README.md#next-product-work), query/protocol/bridge and CLI/MCP | First connect ranked scope; direct bounded reads and inventory/structure follow. Requirements are documented; handlers remain unimplemented. |
+| Agent navigation / READY | Existing saved UTF-8 binding/readers | [Next product work](../implementation/README.md#next-product-work), query/protocol/client and CLI/MCP | Direct retained reads and compact reusable refs first; paged catalogue/ranked scope, then Markdown structure/links. Requirements are documented; handlers remain unimplemented. |
 | C0 / DONE | None | Removed controller tooling and unused packages | Keep displaced producers/fixtures physically removed. |
 | F1 / DONE, Windows debug root scope | None | CLI/daemon entry/app; [settings](../../crates/search-config/FUNCTIONS.md) | Consumed native file/environment/CLI root settings and effect-free help/version. |
 | F2 / DONE, Windows debug root scope | F1 | daemon native_root_command; [root](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md), [control](../../crates/search-control-redb/FUNCTIONS.md) | Four plain root operations, stable exclusion, actual control format and bounded factual output. |

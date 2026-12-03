@@ -77,6 +77,44 @@ Maintenance: stopped-root marking, archive/import isolation, interrupted copy an
 Git/documents/models/adapters: only selected consumers; no-execute input and actual bounded behavior.
 Application encryption and remote/restricted-client systems are outside [local scope](../architecture/LOCAL_SCOPE.md).
 
+## Agent navigation comparison
+
+Run a small fixed set of real code and document tasks after each connected navigation slice. Use the same
+corpus revision, question, starting knowledge, model/client and quality checks for both paths:
+
+- competent file tools: path/glob lookup, rg and bounded line/section reads, using existing README/Markdown links;
+- ELIOT's actually delivered tools, including any initial scope discovery and all follow-up reads.
+
+Do not compare ELIOT with dumping the whole corpus or give it known answer locations withheld from the baseline.
+An indexed retained revision and a newer working tree are not comparable inputs. For extracted documents, include
+the same retained extracted text in the baseline and account separately for extraction/index preparation.
+
+| Task | Check the useful outcome |
+|---|---|
+| Known file/ref and range or heading | Directly read the requested material; no prerequisite ranked search, model call or live window |
+| Unfamiliar Markdown collection | Find the relevant section through paths/headings/links and quote its supporting passage |
+| Definition and callers with duplicate names | Read the right definition and supported relations; distinguish name matches and missing semantic coverage |
+| Claim phrased without the source's exact terms | Reach the relevant passage or honestly fail; literal-marker recall alone does not qualify discovery |
+| Several nearby hits/references | Batch selected reads, merge same-revision overlap and preserve distinct sources; count every follow-up call |
+| Edit, restart and unavailable producer | Old exact refs keep their retained bytes/binding or report unavailable; missing backend/indexer is not a false empty success |
+
+Record task correctness and evidence coverage first, then total calls, failed/repeated calls, model-visible
+tokens/bytes, time to sufficient evidence and bytes read/hashed. Include loaded tool schemas/descriptions,
+source/citation overhead, all returned context and repeated input across model turns; report host cache usage
+separately where observable. Name the tokenizer/model when counting tokens; bytes or sampled estimates are not
+measured model tokens. Keep core I/O, adapter output and actual host transcript as distinct measurements.
+
+Measure known-ref reads with Qdrant stopped and after the emitting session/process exits. Test binding mismatch,
+missing Source/Prepared, UTF-8/range boundaries, overlapping batch ranges, aggregate budget exhaustion and
+cancellation through real CLI/MCP consumers. Inspect has a separate metadata-only I/O check. First-slice read
+measurements must include the current full-object verification, not only the emitted range.
+
+Report cold/warm costs and unchanged/small-edit indexing alongside interactive work for claimed corpus sizes.
+Declare sizes before a run and do not shrink them to fit existing caps. An advantage must preserve correctness
+and save total context/time or provide useful additional coverage. If it loses to targeted file reading without
+that benefit, simplify that route before adding another retrieval/model/graph layer. Existing limits may remain
+explicitly unqualified; a docs change or donor benchmark supplies no ELIOT performance result.
+
 ## Legacy-test disposition
 
 Delete tests whose only purpose is freezing retired packages, waves, receipts, key rotation, grants or generated

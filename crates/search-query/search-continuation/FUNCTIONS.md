@@ -64,6 +64,10 @@ Search/DecodedUtf8 context uses the actual saved UTF-8 representation and verifi
 identity map; Raw uses verified Source bytes and returns hex. Original refs/ranges/text must still match.
 Gaps are not expandable matches. No arbitrary revision offsets, latest-source lookup or live fallback is added.
 
+These restrictions belong to session Expand. The planned [direct-read operation](../README.md#next-slice-direct-retained-read)
+uses an exact retained reference and explicit bounded ranges without an emitted item or live window; it does
+not extend TTL, keep an idle root guard or turn window handles into persistent citations.
+
 ## Operation ownership
 
 The I/O owner services data/control while the joinable worker owns the root/view/window. Prepare a page's
