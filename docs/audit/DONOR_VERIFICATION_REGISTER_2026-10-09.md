@@ -25,6 +25,10 @@ These are installed versions, not a claim that every dependency is the latest up
 Do not interpret transitive crate presence as a connected feature. At adoption inspect exact API, features,
 MSRV, license, advisories and artifact requirements; regenerate the lock with the consuming code, not in this docs cut.
 
+On 2026-12-03 crates.io listed newer releases than the lock for redb (5.0.1, a major release dated 2026-12-02;
+the vendored copy is 4.5.0), rmcp (3.12.1), tokio (1.54.1), blake3 (1.8.9), ignore (0.4.35) and globset (0.4.22).
+The lock stays as it is until a consumer needs an update.
+
 <a id="plain-object-publication-donor"></a>
 ## Local lock and no-clobber publication — R062
 
@@ -77,7 +81,7 @@ snapshots, not release versions. These are design/code observations, not ELIOT b
 | [Serena memories/onboarding](https://oraios.github.io/serena/02-usage/045_memories.html), [maintenance rules at 46f5dca](https://github.com/oraios/serena/blob/46f5dca7a0847be965bee988b4efa3ca14cedb3b/src/serena/resources/memory_maintenance.md) | Human-readable Markdown notes preserve project purpose/rationale across sessions. A core entry links to topics with text saying when/why to read them; content is read deliberately | Onboarding is agent work and notes can become stale. Memory-link checks do not verify claims against code. ELIOT can use existing source guides and ordinary links without copying the memory schema or adding an onboarding agent. |
 | [Serena symbol tools at 46f5dca](https://github.com/oraios/serena/blob/46f5dca7a0847be965bee988b4efa3ca14cedb3b/src/serena/tools/symbol_tools.py), [LSP API/rendering](https://github.com/oraios/serena/blob/46f5dca7a0847be965bee988b4efa3ca14cedb3b/src/serena/repl/api/lsp_api.py), [symbol cache](https://github.com/oraios/serena/blob/46f5dca7a0847be965bee988b4efa3ca14cedb3b/src/solidlsp/ls.py), 2026-11-27 | Overview → name-path/member resolution → selected body. Reference results identify the referencing symbol and nearby use-site text. Cached symbol trees use content hashes/cache versions | LSP/configuration/coverage affect results; live positions need retained bindings. Its shortening to names/counts is not complete ELIOT delivery. A name match or missing result is not semantic proof. |
 | [RepoNav, EMNLP 2026](https://aclanthology.org/2026.emnlp-main.1474.pdf), [interface code at 2701691](https://github.com/CCChz233/reponav/blob/27016910705203e2b573f41079ba53ec87bf14a9/src/reponav/tools/reponav_search/tool.py), [syntax cues](https://github.com/CCChz233/reponav/blob/27016910705203e2b573f41079ba53ec87bf14a9/src/reponav/tools/reponav_search/navigation.py) | Located files can still lead to wrong functions. Anchors, sibling cues and an actionable outline/read step improve function localization in its tool-matched comparisons | Python localization/QA evidence, not Rust or universal task savings. File-score aggregation changes ranking; do not copy it or fixed result counts into ELIOT. Its name-based call cues are approximate. |
-| [CodeAnchor study, ISSTA 2026 / arXiv v2](https://arxiv.org/pdf/2606.26979v2), Tables 2–3 and limitations | Source-local caller/parent cues can reduce repeated navigation; denser annotations can instead increase tokens without better localization | Python and one agent harness. Fewer rounds do not imply fewer tokens. ELIOT can expose selected source-backed cues without injecting comments into originals or returning whole dependency neighborhoods. |
+| [How Much Static Structure Do Code Agents Need? A Study of Deterministic Anchoring, ISSTA 2026 / arXiv v2](https://arxiv.org/pdf/2606.26979v2), cited here earlier as "CodeAnchor"; abstract rechecked 2026-12-03 | Call and inheritance topology placed next to the source reduced interaction rounds, so source-local caller/parent cues can cut repeated navigation | Python and one agent harness. Added tags cost about ten percent more input tokens with diminishing returns: fewer rounds do not imply fewer tokens. ELIOT can expose selected source-backed cues without injecting comments into originals or returning whole dependency neighborhoods. |
 | [DeepWiki MCP](https://docs.devin.ai/work-with-devin/deepwiki-mcp), checked 2026-12-03 | Separate read_wiki_structure, read_wiki_contents and ask_wiki_question (old ask_question remains an alias): orient by topics, then consult explanation | This documents a hosted generated-wiki interface, not its indexing implementation or pinned evidence guarantee. Borrow staged discovery; do not require whole-repository model synthesis. |
 | [QMD MCP at 8be0c42](https://github.com/tobi/qmd/blob/8be0c42395c02ff73bce6d6c2e67d7905b0a771c/src/mcp/server.ts), [README](https://github.com/tobi/qmd/blob/8be0c42395c02ff73bce6d6c2e67d7905b0a771c/README.md), main rechecked 2026-12-03 | Query chooses results, then maps each to a snippet/location; get reads selected line ranges and multi_get batches reads | Snippet formatting does not select a smaller result prefix. Its multi_get file-size skips and duplicated text/structured output are not ELIOT requirements. Paths/short docids lack immutable source binding; do not copy the full model pipeline. |
 | [Zoekt API at d3b208e](https://github.com/sourcegraph/zoekt/blob/d3b208e5cdb0eb319522b29b777a8bd14905731d/api.go), [wire](https://github.com/sourcegraph/zoekt/blob/d3b208e5cdb0eb319522b29b777a8bd14905731d/grpc/protos/zoekt/webserver/v1/webserver.proto), main rechecked 2026-12-03 | FileMatch groups line/chunk matches under a file; separate search-stopping limits, post-sort document/match display caps and context lines; Search and StreamSearch | Match verification reads indexed shard content, not a fresh hash of original files. Execution/display caps can omit work/results and must remain visible; they are not a mechanism for understanding project purpose. |
@@ -104,13 +108,13 @@ meaningful results, consolidating routine API steps into useful tools and task-l
 (2025-09-29) describes loading content on demand from lightweight references and warns about exploration cost.
 Neither proves a speed/token improvement for this product.
 [NoLiMa, ICML 2025](https://proceedings.mlr.press/v267/modarressi25a.html) evaluates retrieval without direct
-lexical overlap; it motivates including such tasks, not extrapolating its model results to all 2026 agents or
-requiring embeddings. The [local comparison](../implementation/TEST_CUTOVER.md#agent-navigation-comparison) must
+lexical overlap; it motivates including such tasks, not extrapolating its model results to all 2026 agents. Semantic retrieval is
+required by the [architecture](../architecture/README.md#discovery); its benefit is still measured locally. The [local comparison](../implementation/TEST_CUTOVER.md#agent-navigation-comparison) must
 measure the actual implementation against competent targeted file reading.
 
 The new interface inference is narrow: preserve a hit's exact location, offer its named container/read range, and
 let the agent inspect siblings or selected relations when needed. RepoNav motivates testing correct-function
-selection, while CodeAnchor is counterevidence to loading more structure unconditionally. Neither selects a new
+selection, while the anchoring study is counterevidence to loading more structure unconditionally. Neither selects a new
 retriever, compulsory tool sequence or generated project overview. The query owner owns the actual contract.
 
 ### Rust outline donor
@@ -128,6 +132,80 @@ Open upstream reports [#6066](https://github.com/tree-sitter/tree-sitter/issues/
 [#6067](https://github.com/tree-sitter/tree-sitter/issues/6067) describe delayed callbacks on pathological
 JavaScript/TypeScript trees. They are not ELIOT/Rust measurements; they prevent inferring hard interruption bounds
 from the callback API alone. These dependencies and grammar compatibility remain unqualified in this repository.
+
+<a id="embedded-index-donor"></a>
+## Embedded index donor
+
+Inspected on 2026-12-03: crates.io metadata, docs.rs and source at tag 0.27.0. Nothing is installed; these are
+API and source observations, not ELIOT runs. The [implementation](../implementation/README.md#selected-implementation)
+selects this donor as the target engine.
+
+[Tantivy 0.27.0](https://github.com/quickwit-oss/tantivy/tree/0.27.0), released 2026-10-17, MIT, `rust-version` 1.88:
+
+| Inspected fact | Source | Use in [W3](../implementation/README.md#w3) and [W4](../implementation/README.md#w4) |
+|---|---|---|
+| `INDEX_WRITER_LOCK` prevents another process from opening an `IndexWriter`. `META_LOCK` protects files being opened by `IndexReader::reload()` from garbage collection and "makes it possible for another process to safely consume our index in-writing" | [directory_lock.rs](https://github.com/quickwit-oss/tantivy/blob/0.27.0/src/directory/directory_lock.rs) | One writer process and any number of reader processes |
+| A held `Searcher` is an immutable point-in-time snapshot. On Windows, garbage collection cannot delete a memory-mapped file; the failed delete is kept for a later pass | [ARCHITECTURE.md](https://github.com/quickwit-oss/tantivy/blob/0.27.0/ARCHITECTURE.md), [managed_directory.rs](https://github.com/quickwit-oss/tantivy/blob/0.27.0/src/directory/managed_directory.rs) | Readers keep their view through updates and merges |
+| `commit()` saves `meta.json` atomically; `rollback()` discards uncommitted changes; `prepare_commit()` with `set_payload()` attaches application metadata that readers get from `Index::load_metas()` | [segment_updater.rs](https://github.com/quickwit-oss/tantivy/blob/0.27.0/src/indexer/segment_updater.rs), [index_writer.rs](https://github.com/quickwit-oss/tantivy/blob/0.27.0/src/indexer/index_writer.rs) | Publication is one commit; its payload can carry the publication identity |
+| `delete_term` affects documents of previous commits and earlier documents of the same commit, visible after `commit()` | index_writer.rs | Per-source update: delete by source key, add, commit |
+| `ReloadPolicy::Manual` and `OnCommitWithDelay`, which watches `meta.json` | [ReloadPolicy](https://docs.rs/tantivy/0.27.0/tantivy/enum.ReloadPolicy.html) | Short-lived readers open the latest commit; long-lived ones reload explicitly |
+| Tokenizers Simple, Whitespace, Raw, Regex, Ngram and Facet; filters LowerCaser, AsciiFolding, RemoveLong, SplitCompoundWords, StopWord and a Stemmer with 18 languages including Russian | [tokenizer module](https://docs.rs/tantivy/0.27.0/tantivy/tokenizer/index.html) | Identifier-aware and stemmed analysis; n-gram prefilter for Exact |
+| Field types text, integer, float, bool, date, bytes, JSON and hierarchical facet, with STORED and FAST options | [schema module](https://docs.rs/tantivy/0.27.0/tantivy/schema/index.html) | Stored evidence reference and scope filters |
+| Boolean, phrase (with slop), regex, fuzzy-term, term-set and range queries; per-field boosts in the query parser; `TopDocs::with_limit` with `and_offset`; custom collectors | [query](https://docs.rs/tantivy/0.27.0/tantivy/query/index.html) and [collector](https://docs.rs/tantivy/0.27.0/tantivy/collector/index.html) modules | Name and fuzzy discovery, paging |
+| The writer's memory budget has a minimum of 15 MB per indexing thread | index_writer.rs | Indexing memory independent of corpus size |
+
+Tantivy provides neither vector search nor built-in grouping by a field: the vector side of
+[W5](../implementation/README.md#w5) and per-document grouping are owned code or a separate donor. Two things
+were not confirmed from documentation: registration of a custom tokenizer per field, and any cross-process
+guarantee beyond the lock comments quoted above. Step 1 of W3 establishes both on a real root before the cutover.
+
+[bao-tree 0.17.0](https://crates.io/crates/bao-tree) (2026-10-22, MIT OR Apache-2.0) is a candidate for verifying
+a range of a large BLAKE3-addressed object without hashing the whole object. Only its crates.io metadata was
+read; inspect its API when W3 removes the object-size ceiling.
+
+<a id="semantic-donors"></a>
+## Semantic donors
+
+Candidates for [W5](../implementation/README.md#w5), inspected 2026-12-03 from crates.io, README and docs.rs.
+None is installed.
+
+| Candidate | Inspected | Limit |
+|---|---|---|
+| [fastembed 7.8.0](https://github.com/Anush008/fastembed-rs), 2026-11-22, Apache-2.0 | Local ONNX text embeddings. Listed models include intfloat/multilingual-e5-small, -base and -large and BAAI/bge-m3 (1024 dimensions). User-supplied local model files load through its `try_new_from_user_defined` constructors. CPU and DirectML execution | Pins `ort` to exactly 2.0.0-rc.15. ELIOT must not use its default model download: load explicitly installed files only. Network-free loading was read from the README, not executed |
+| [ort 2.0.0-rc.15](https://github.com/pykeio/ort), 2026-10-19, MIT OR Apache-2.0 | ONNX Runtime bindings; `download-binaries` is a default feature | Still a release candidate. Disable the build-time download and ship the runtime with the package. DirectML/CUDA feature names were not confirmed |
+| [tokenizers 1.0.0-rc.5](https://crates.io/crates/tokenizers), Apache-2.0 | Tokenizer files for the models above | Release candidate |
+| [usearch 2.26.6](https://github.com/unum-cloud/USearch), Apache-2.0; [hnsw_rs 0.3.5](https://crates.io/crates/hnsw_rs), MIT/Apache-2.0 | Approximate nearest-neighbour indexes: a C++ core behind a C ABI, and a Rust implementation | Only if the exact vector scan of W5 is measured to be too slow |
+
+W5 chooses the embedding model by the seed tasks. No model's quality, licence text or dimensions were verified
+here beyond what the fastembed README lists.
+
+<a id="document-extraction-donors"></a>
+## Document extraction donors
+
+Candidates for [W7](../implementation/README.md#w7), inspected 2026-12-03 from crates.io, README and docs.rs.
+None is installed; W7 chooses between the two PDF candidates by running both over a real document collection.
+
+| Candidate | Inspected | Limit |
+|---|---|---|
+| [pdfium-render 0.9.6](https://crates.io/crates/pdfium-render), 2026-11-21, MIT OR Apache-2.0 | Bindings to PDFium with page text, character and segment types. PDFium loads at runtime by default and a `static` feature exists; Windows is supported. PDFium itself is BSD-style licensed | The PDFium library must be shipped with the package. Per-character bounding boxes were not confirmed from the docs |
+| [pdf_oxide 0.3.78](https://crates.io/crates/pdf_oxide), 2026-09-08, MIT OR Apache-2.0 | Text, Markdown and HTML conversion; reading-order strategies (XY-cut, structure tree, geometric); characters and spans with bounding boxes | Pure-Rust status was not confirmed; version 0.3 |
+| [lopdf 0.47.0](https://crates.io/crates/lopdf) and [pdf-extract 0.12.1](https://crates.io/crates/pdf-extract), MIT | Page-level text without positions | Fallback only: no coordinates |
+| mupdf 0.8.0 | AGPL-3.0 | Excluded by the licence policy in [deny.toml](../../deny.toml) |
+| [html2text 0.17.4](https://crates.io/crates/html2text), [docx-rs 0.4.22](https://crates.io/crates/docx-rs), [quick-xml 0.42.0](https://crates.io/crates/quick-xml), all MIT | HTML to plain text; DOCX reading; XML pull parsing | The ELIOT producer must map coordinates and losses itself |
+
+<a id="code-and-history-donors"></a>
+## Code relation and history donors
+
+Candidates for [W9](../implementation/README.md#w9) to [W11](../implementation/README.md#w11) and
+[W8](../implementation/README.md#w8), inspected 2026-12-03. None is installed.
+
+| Candidate | Inspected | Limit |
+|---|---|---|
+| [scip 0.10.0](https://github.com/sourcegraph/scip), 2026-09-03, Apache-2.0 | Protocol types for SCIP index files. Its README lists these producers: rust-analyzer, scip-typescript, scip-python, scip-java, scip-clang, scip-ruby, scip-dotnet, scip-dart, scip-php | scip-go is not in that list. A producer runs the project's toolchain, so the user runs it, never ELIOT |
+| rust-analyzer SCIP export | The CLI dispatches a `Scip` command implemented in [cli/scip.rs](https://github.com/rust-lang/rust-analyzer/blob/master/crates/rust-analyzer/src/cli/scip.rs); it writes `index.scip` by default | The exact command-line spelling was not confirmed from the manual |
+| Tree-sitter grammars, all MIT: [tree-sitter-python 0.25.0](https://crates.io/crates/tree-sitter-python) and [tree-sitter-go 0.25.0](https://crates.io/crates/tree-sitter-go) ship `queries/tags.scm`; tree-sitter-typescript 0.23.2, tree-sitter-javascript 0.25.0, tree-sitter-c 0.24.2, tree-sitter-cpp 0.23.4 and tree-sitter-java 0.23.5 exist | The same parser/query route as the [Rust outline donor](#rust-outline-donor) | `tags.scm` was checked for Python and Go only. Several grammars were last released in 2024–2025: check compatibility with tree-sitter 0.27 at adoption |
+| [gix 0.91.0](https://github.com/GitoxideLabs/gitoxide), 2026-11-22, MIT OR Apache-2.0 | A pure-Rust Git implementation with object, commit and revision-walk access without the `git` executable; `Repository::blame_file` behind the `blame` feature | gix-blame 0.21.0 describes itself as very early |
+| [notify 9.0.0](https://crates.io/crates/notify), 2026-11-21, CC0-1.0 | File-change notifications through ReadDirectoryChangesW on Windows | CC0-1.0 is not in the `deny.toml` allow list. W8 uses the existing polling reconcile; adopt this only with a licence decision |
 
 <a id="analog-systems"></a>
 <a id="qdrant-update-mode-and-generation-cleanup"></a>

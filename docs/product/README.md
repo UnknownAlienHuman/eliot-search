@@ -12,12 +12,12 @@ requirements; [the registry](../audit/ANALYSIS_REGISTRY.md#evidence-status) reco
 | Continue/Expand | Same-session paging and bounded context around an emitted item without rerunning the corpus or widening scope | [Window](../../crates/search-query/search-continuation/FUNCTIONS.md) |
 | Orientation/comparison | Useful next reads and supported comparisons from real evidence, with ambiguity/unknown axes | [Agent workflows](AGENT_ANALYSIS_FRAMEWORK.md) |
 | Documents | Supported representations with honest page/section/region coordinates, transformations and gaps | [Agent workflows](AGENT_ANALYSIS_FRAMEWORK.md) |
-| Restart/update | Committed state survives; edits/removals converge within declared corpus budgets | [Delivery sequence](../implementation/README.md#delivery-sequence) |
+| Restart/update | Committed state survives; edits/removals converge in time proportional to the change, without size ceilings | [Delivery sequence](../implementation/README.md#delivery-sequence) |
 
-The [workload/cost requirements](../architecture/README.md#workload-and-cost) cover the complete agent task and
-unchanged/small-edit work. Current Stage 3A rebuilds complete generations while preparation can reuse artifacts;
-it does not meet every large-corpus goal. Stage 3B is a conditional Qdrant-specific mechanism, not the only way
-to satisfy those requirements. See [next product work](../implementation/README.md#next-product-work).
+The [scale requirements](../architecture/README.md#workload-and-cost) cover the complete agent task, unchanged
+and small-edit work, concurrent readers and the absence of size ceilings. Current Stage 3A rebuilds complete
+generations behind an exclusive lock and does not meet them; the embedded index of
+[next product work](../implementation/README.md#next-product-work) replaces it.
 
 The [operation choices](AGENT_ANALYSIS_FRAMEWORK.md#choose-the-next-operation) keep known-source reading direct
 and reserve discovery for unknown locations. [Context economy](../architecture/README.md#context-economy) applies
@@ -27,5 +27,5 @@ Ranked retrieval is navigation, not proof of identity, equivalence, independence
 retained-source operations own complete claims over what they actually evaluate. Deleting an obsolete package
 does not delete its useful product requirement.
 
-[Architecture](../architecture/README.md) defines invariants. Optional producers join the same evidence path when
+[Architecture](../architecture/README.md) defines invariants. Producers join the same evidence path when
 selected. Historical package-status/wave/control graphs stay in Git history and are not regenerated.

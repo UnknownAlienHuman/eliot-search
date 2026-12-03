@@ -1,6 +1,9 @@
 <a id="qdrant-on-windows"></a>
 # Local Qdrant on Windows — status and update route
 
+> Interim. Qdrant is today's engine only until the [W3 cutover](../implementation/README.md#w3) to an embedded
+> index. Do not build a launcher, supervisor or any further Qdrant-specific mechanism.
+
 ## Selected implementation baseline
 
 The bridge uses the Rust SDK API from 1.20 and requires a stable Qdrant server 1.20.0 or later.

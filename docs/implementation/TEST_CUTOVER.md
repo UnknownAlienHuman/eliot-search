@@ -58,16 +58,15 @@ Retained caps remain the existing source caps; no application/model quota change
 
 Resource counters use actual available peaks where possible and are reported as sampled maxima; an unknown peak
 is UNKNOWN, never verified. This historical corpus class does not qualify all large/mixed collections or close
-the [next product work](README.md#next-product-work). Failed declared workloads justify changing the selected
-mechanism; [Qdrant source-local deltas](#stage-3b--only-when-needed) are one conditional option.
+the [next product work](README.md#next-product-work). The selected mechanism for those requirements is the
+embedded index of [W3](README.md#w3).
 
 ## Stage 3B — only when needed
 
-Only failed declared Stage 3A budgets justify adding Qdrant-specific occurrence/validity history. Then check fixed births/
-closures, old-view evidence, readback, scoring convergence and compaction costs with the publisher's actual rules.
-Do not add validity/sequence/occurrence machinery before measuring the simpler path. An engine replacement has
-its own connected commit/read-snapshot tests against the same evidence and workload requirements; it need not
-reproduce this Qdrant mechanism. Ordinary no-op/preparation reuse is independent of that history design.
+Retired. [W3](README.md#w3) provides incremental publication and old-view reads through index commits; do not add
+Qdrant-specific occurrence/validity history. The embedded index has its own connected commit/read-snapshot checks
+against the same evidence and workload requirements, listed with the [seed tasks](#seed-tasks). Ordinary
+no-op/preparation reuse is independent of that history design.
 
 ## Later stages
 
@@ -138,8 +137,36 @@ Do not require a particular tool sequence if a different route reaches sufficien
 Task correctness comes before savings: a shorter answer with an incorrect causal explanation is a failure. Compare
 all work needed to finish, including repeated reads when returning to a known area. Corpus size is a declared
 property of a scale experiment, not a task invented from a numerical example. The existing source caps, whole-body
-verification and publication costs remain explicit implementation limits; removing one does not establish useful
-understanding. No fixed corpus-count requirement qualifies this navigation outcome.
+verification and publication costs are defects that [W3](README.md#w3) removes; removing one does not establish
+useful understanding. No fixed corpus-count requirement qualifies this navigation outcome.
+
+<a id="seed-tasks"></a>
+### Seed tasks
+
+The first fixed set, with this repository as the code corpus. [W1](README.md#w1) records both paths for each
+task and adds matching tasks for one document collection. The first eight were observed on 2026-12-03 against the
+stale installed build ([record](../audit/ANALYSIS_REGISTRY.md#navigation-baseline-2026-12-03)); keep them, so that
+every later item is measured on the same questions. Expected evidence names a place at the indexed revision. A
+task passes when that place, or one that supports the answer equally, is reached and the explanation is correct.
+
+| # | Task as the agent states it | Expected evidence | Exercises |
+|---|---|---|---|
+| S1 | Where is `MCP_ROOT_BUSY` produced? | `bins/eliot-search-mcp/src/server.rs` and `window.rs` | Identifier |
+| S2 | What happens when a second process takes the root lock? | `acquire_lock` in `crates/search-runtime/search-runtime-owner/src/plain_root.rs` | Words |
+| S3 | Why was encryption removed from the product? | `docs/architecture/LOCAL_SCOPE.md` | Rationale |
+| S4 | Where is text split into chunks? | `choose_end` in `crates/search-prep/search-unitizer/src/layout.rs` | Idea in other words: the source says "unit" |
+| S5 | How do I add support for PDF files? | The preparation recipe and the document item of the plan | Topic absent from code |
+| S6 | What is this project for? | `README.md` and `docs/architecture/README.md` | Orientation |
+| S7 | Open `framed_search.rs` | `bins/eliot-searchd/src/framed_search.rs` itself | File by name |
+| S8 | Как устроена публикация индекса? | The publication source and its recipe | Russian query over English sources |
+| S9 | What happens when two agents query at the same time? | Root lock and MCP busy handling | No lexical overlap |
+| S10 | Which function decides where a retrieval unit ends, and what calls it? | `choose_end` and its caller | Definition and caller |
+| S11 | Why did a named behavior change? Use one commit of the last month | That commit's message | History |
+| S12 | Read lines of a known file from a reference emitted in an earlier session | The same bytes as that revision | Direct Read after exit |
+
+Scale and concurrency cases for [W3](README.md#w3): at least 100,000 files; one file of at least 1 GiB; a
+one-file edit; a no-op run; two parallel searches during an Index run. Record time, working memory and disk.
+These sizes are test cases, not limits.
 
 Measure known-ref reads with Qdrant stopped and after the emitting session/process exits. Test missing
 Source/Prepared, binding mismatch, UTF-8/range boundaries and cancellation through actual CLI/MCP. Emitted references
