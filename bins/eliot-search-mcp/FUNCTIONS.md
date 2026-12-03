@@ -82,16 +82,26 @@ source-info RPC or CONTROL helper in this adapter.
 
 ## Next model-facing projection
 
-The full Terminal JSON above is current behavior. The next direct-read slice replaces its default agent
-presentation with one compact projection after the SDK has validated the complete reply. Retain readable
+The full Terminal JSON above is current behavior. The next direct-read slice connects `eliot_read` and compact
+one-shot Search/Read output after the SDK has validated the complete reply. Their selected request/ref format,
+16 KiB default aggregate result budget and failure rules live in the
+[query recipe](../../crates/search-query/README.md#first-public-contract). These planned tools/schemas are not yet
+delivered. Retain readable
 path/title where available, exact excerpt/range, a reusable read reference, material gaps and scope/completeness
 facts. Group repeated source metadata; do not repeat object descriptors, routing IDs, scores or control counters
 when they do not help the next read. Detailed machine diagnostics may remain explicitly available.
 
-The ref comes from validated source/prepared binding, not a window handle or a new lookup database. The real
-read handler must consume it before Search starts emitting it. Keep the existing text-compatible single result
-and do not add a second full structured copy. Apply one aggregate model-facing budget, including batch metadata;
-do not cut JSON/text after serialization or hide incomplete results to fit.
+The r1 ref addresses the checked Prepared artifact and its embedded binding, not a window handle or lookup
+database. The real read handler must consume it before Search starts emitting it. Keep the existing text-compatible
+single result and do not add a second full structured copy. Search exposes the same max_output_bytes option;
+core planning uses the shared compact serializer to fit a whole ranked prefix before completing its terminal.
+Do not cut JSON/text, drop validated cards in the adapter or hide incomplete work to fit. Wire/RPC caps remain
+separate from this compact-document cap; host/schema overhead is measured separately in the agent comparison.
+
+Current Exact and window results keep their existing full-output, coverage and cursor contracts in this first
+slice. Their compact budget follows with scoped navigation and must reach the core before a page/cursor is
+committed. Merely rendering fewer fields cannot qualify them as context-bounded. Cancel/Close remain their
+existing small control results. No all-tools context-economy claim follows from Search/Read alone.
 
 This is a presentation change with existing SDK integrity/cancellation checks intact, not another evidence
 implementation. The core plans bounded results before reading; the adapter only renders validated outcomes and

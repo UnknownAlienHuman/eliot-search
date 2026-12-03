@@ -2,7 +2,8 @@
 
 | Need | Read |
 |---|---|
-| Next task, dependencies, completion and blockers | [Work register](ANALYSIS_REGISTRY.md#work-register) |
+| Next task and its starting point | [Current task](ANALYSIS_REGISTRY.md#resume) |
+| Remaining work and limits | [Work register](ANALYSIS_REGISTRY.md#work-register) |
 | Every current workspace package and its disposition | [Workspace map](WORKSPACE_MEMBER_DISPOSITION_2026-10-21.md#package-register) |
 | Actual checks and unrun behavior | [Execution evidence](ANALYSIS_REGISTRY.md#evidence-status) |
 | Installed versus selected dependencies | [Donor register](DONOR_VERIFICATION_REGISTER_2026-10-09.md) |

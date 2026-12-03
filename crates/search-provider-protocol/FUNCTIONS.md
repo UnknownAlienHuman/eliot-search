@@ -48,9 +48,10 @@ validated; false requests omit the field rather than serializing null. Session O
 Annotation bytes are charged within the unchanged 8 MiB TOTAL owned-child frame cap. Exact fitting may replace
 optional path hints with typed Unavailable/output_limit while preserving match items/ranges and scan accounting;
 ranked/window output retains whole-card/page bounds. These are private SDK frame rules, not a blanket size or
-allocation guarantee for the new [MCP transport](../../bins/eliot-search-mcp/FUNCTIONS.md). Candidate3 has MCP
-SOURCE PASS; its selected native results and pending client qualification are scoped separately in
-[AD1](../../docs/audit/ANALYSIS_REGISTRY.md#agent-delivery).
+allocation guarantee for the [MCP transport](../../bins/eliot-search-mcp/FUNCTIONS.md), nor a useful model-context
+budget. [AD1](../../docs/audit/ANALYSIS_REGISTRY.md#agent-delivery) records accepted native-client scopes separately
+from earlier Candidate3 checks. The planned [Read contract](../search-query/README.md#next-slice-direct-retained-read)
+defines the new request/ref and compact-output bounds; those branches are not implemented yet.
 
 ## Query scope summary
 
