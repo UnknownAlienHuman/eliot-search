@@ -1,75 +1,136 @@
 # ELIOT Search — architecture
 
-ELIOT Search helps agents and people understand codebases and document collections without reading the whole
-corpus. It finds useful evidence, shows its origin and makes the next source read or exact check obvious.
-[Implementation](../implementation/README.md) owns delivery order and mechanisms; this page owns product invariants.
-Historical Architecture 8.4 and task packets do not override it.
+ELIOT Search gives agents and people a low-cost way to understand and work with large collections of code,
+texts, research and documents. It supplies useful structure, targeted discovery, direct reading and exact
+evidence without loading the whole corpus into model context. Success is the total cost of a correctly completed
+user task: retrieval and reading, agent calls and context, preparation and updates, storage and maintenance.
+
+This page owns product requirements. [Agent workflows](../product/AGENT_ANALYSIS_FRAMEWORK.md) define observable
+behavior; [implementation](../implementation/README.md) owns selected mechanisms and delivery order; the
+[registry](../audit/ANALYSIS_REGISTRY.md#resume) records what is actually delivered. A requirement below is not a
+claim that its handler exists. Historical Architecture 8.4 and task packets do not override these owners.
 
 ## Product
 
-Users select local repositories/corpora and receive ranked source locations with short verified excerpts,
-revision identity and explicit gaps. They can read exact evidence, orient in an unfamiliar project and compare
-implementations. Search operates through its own CLI/local interface without a model, agent controller or ELIOT
-integration. Large repositories and portfolios remain core workloads, not optional demos.
+The product is a local, general-purpose source navigation system, comparable in purpose to Sourcegraph across
+code and document collections. Large repositories, portfolios and mixed research collections are core workloads.
+Useful navigation must work before every format, symbol relation or semantic feature is available.
+
+The basic interaction is **inspect a scope → search within it → read selected evidence → follow known links →
+verify a precise claim**. An agent can enter at any step with a known source or location. CLI and agent interfaces
+such as MCP must use one application core and share selection, retrieval, reading and evidence semantics.
+The product works without a model, agent controller or ELIOT integration.
+
+| Operation | Required behavior |
+|---|---|
+| Inspect | Bounded source inventory and available document/code structure, locations, freshness observations and gaps; no complete corpus read or generated architectural verdict. |
+| Search | Ranked starting points within an explicit/default scope, with short useful excerpts, locations and reasons for grouping. Narrow before top-k. |
+| Read | Direct bounded reading of a known source revision and range or structural element, including a small batch of references; no prior search match or window is required. |
+| Follow | Traverse source-backed document links, imports, definitions or references when a concrete producer supplies them. Preserve ambiguity and unavailable relations. |
+| Exact | Evaluate a stated predicate over a named inventory and representation, reporting actual coverage, matches, incomplete work and gaps. |
+
+These are responsibilities, not prescribed tool names, DTOs or packages. Comparison and explanation consume
+these operations and their evidence; Search does not own the agent's reasoning or task plan.
+
+## Source and representation model
+
+A source's identity, revision, current locator and content identity are separate facts. A path is a locator;
+identical bytes at two locations can share storage/preparation without becoming one source or independent support
+for a claim. Reuse transformation work by exact input content and output-affecting settings, independently of
+its bindings to sources and locations.
+
+Retain originals and the prepared representations needed for evidence. For an identity transformation, reference
+the original body with descriptors instead of requiring another full text copy. Extracted or normalized text has
+its own representation, transform identity, coordinates and known losses; its offsets are not raw-source offsets.
+
+Preserve useful hierarchy: collection → source → section/function/table → range. Prepared structure and observed
+links carry source coordinates and producer identity. Retrieval units and reading context need not be identical:
+find a small useful passage, then read its parent or adjacent ranges within budget. Unsupported structure remains
+explicit; it never blocks ordinary supported text search. Individual parsers/extractors extend this same path.
 
 ## Result contract
 
-A citation binds the retained revision that supplied its bytes. Ranking proposes useful reading, not exhaustive
-coverage, uniqueness, semantic equivalence or absence. Exact checks report their actual scanned inventory and
-representation. Unsupported formats, missing revisions, stale observations and unfinished work stay visible.
+A citation identifies the retained source revision, representation and location that supplied its bytes. It can
+be read while that evidence is retained, without rerunning its original search. Missing or collected evidence is
+unavailable; never substitute the latest revision or live path. A citation is not a promise of indefinite retention.
+Paging across one result set can still require a short-lived same-session window, which may expire independently.
 
-Committed state survives restart; lost derived indexes rebuild. Updates converge to current selected content.
-Preparation reuses unchanged work. Publication starts with complete fresh generations and gains source-local
-mutation only where declared corpus budgets require it; do not promise that the reference profile avoids every
-unrelated index rewrite. Interactive work remains bounded/cancellable and takes priority under resource pressure.
+Ranking proposes useful reading, not exhaustive coverage, uniqueness, equivalence, consensus or absence. Exact
+checks name their actual inventory, predicate and representation. An indexed prefilter may support an exhaustive
+claim only if it cannot omit matches in that declared scope; lexical top-k cannot provide such a guarantee.
+Unsupported inputs, extraction losses, missing revisions, observed staleness and unfinished work stay visible.
+Observed published state is not proof that live filesystem content is current.
+
+## Workload and cost
+
+Bound working memory, queued work, response bytes and deadlines independently of total corpus size. Page or stream
+catalogues and large inputs instead of requiring a complete corpus in memory. Per-source limits or unsupported
+data produce explicit coverage/refusal outcomes; never silently truncate a corpus or lower its promised scale.
+
+Refresh reuses unchanged retained/prepared/indexed work. Expensive transformation and index writes should follow
+changed content, with bounded amortized merge/compaction work. Discovery may still require an inventory scan;
+watcher/Git hints need reconciliation after missed changes. A full rebuild is an explicit initial/recovery/schema
+operation or a measured choice for a declared workload, not an assumed cost of every small edit or no-op.
+Do not replace coherent publication with unguarded in-place updates to satisfy this goal.
+
+Interactive search and small reads avoid population scans unrelated to the requested operation. Reuse verified
+immutable data within its valid lifetime; small output alone does not make repeated full-body reads cheap.
+Exact scans and necessary integrity/recovery work retain honest accounting. Ordinary updates/background work
+must leave bounded, cancellable interactive access to a coherent view, with interactive work taking priority
+under resource pressure. Explicit stopped-root maintenance reports its unavailability; concurrent GC is not
+required. Concurrent readers should share immutable state instead of imposing a corpus-wide exclusive lock
+for an agent's idle session.
+
+Evaluate ordinary user tasks on representative code and document collections. Measure answer correctness and
+coverage together with calls, returned context, bytes read, latency, changed-source update/no-op work, memory and
+total persistent/transient disk. Include cold/warm and concurrent-read/update cases where claimed. Keep a small
+reproducible workload and its actual observations; no evaluation control plane or universal unmeasured promises.
 
 ## Invariants
 
-**One source of evidence.** Immutable source/prepared objects and their coordinates establish citations. Qdrant is
-the only indexed retrieval engine; control storage holds compact application metadata, not another search corpus.
+**One source of evidence.** Immutable source/prepared data and its coordinates establish citations. Retrieval
+indexes are rebuildable derived state; control storage holds compact application metadata. Backend hints or
+echoed digests do not substitute for the retained reader's real integrity and binding checks.
 
-**One coherent view.** A request selects a non-widening scope from one published view. Evidence and retrieval must
-refer to that same view. Incomplete writes never become a mixed visible index. Recovery resolves real unfinished
-effects; ordinary reads and pure transforms need no durable receipts.
+**One coherent view and scope.** Discovery and corpus operations use one published view and a non-widening source
+selection. Reads/follows within that view stay in its scope. A standalone citation read binds its exact retained
+revision as the explicit read scope, even after the original search window expires; it never resolves a source ID
+to a newer revision. A batch of explicit citations retains each one's revision and does not imply one corpus view.
+Retrieval and evidence refer to the same revision; incomplete writes never become a mixed visible index. Empty,
+unknown and unsupported selections do not broaden. Candidate narrowing and ranking-statistics populations are distinct.
 
-**Lifetime follows ownership.** Current/pending references and live query windows preserve required data. Cleanup
-also accounts for unresolved external writers; the last reader disappearing is not enough. Publication owns
-whole-generation index cleanup. Local-object collection is explicit stopped-root maintenance, not a hot-path GC
-or universal lease/legal-hold/purge platform.
+**Lifetime follows ownership.** Current/pending references, live readers and unresolved external writers preserve
+required data. Cleanup belongs to the owner of that real storage effect, not the last result card disappearing.
+Local-object collection remains explicit stopped-root maintenance under the current implementation. Windows
+retain only the view/results they need; no universal lease, legal-hold, history or bearer-security platform.
 
-**Results are not capabilities.** Cards carry exact source/revision/location/excerpt. Paging and bounded expansion
-use one short-lived same-session window derived from the pinned view. It is not a durable history or second bearer-
-security system and may expire on disconnect/restart.
+**Committed state survives.** Restart preserves accepted sources and coherent publication; lost derived indexes
+can rebuild. Recovery resolves real unfinished effects. Pure transforms and ordinary reads need no durable receipts.
+Internal pre-release APIs/formats may change, but originals and sole retained copies must survive replacement.
+Unsupported roots fail before writes; do not silently migrate or destroy them.
 
-**Availability is factual.** A handler works only when its real dependencies are constructed. A name, registry,
-digest, qualification receipt or advertisement does not create behavior or grant request authority.
+**Local single-user product.** [Local scope](LOCAL_SCOPE.md) keeps one OS account, one machine and plain storage.
+Source input is no-execute. Remote users, authentication/grants and application encryption are outside the product.
+The selected local engine and transport are implementation choices within that boundary.
 
-**Local single-user product.** [Local scope](LOCAL_SCOPE.md) selects one OS account, plain storage, same-host
-Qdrant and owned-child stdio. Application encryption, key lifecycles, restricted clients and remote/multi-user
-services are not planned features. Source input remains no-execute; selection never silently widens.
+**Complexity must serve a consumer.** Prefer direct calls and concrete state. Reuse maintained indexing, storage,
+parsing, matching and transport after inspecting the relevant donor API/code. Build the source/evidence/navigation
+integration; do not reimplement an indexing engine, compiler or lifecycle operating system. A package, trait, worker
+or copy must own a real responsibility. Replace its displaced route and callers rather than accumulating layers.
+No file/line quotas, provider catalogue or speculative multi-backend framework.
 
-**Complexity must serve a consumer.** Prefer direct calls and concrete values. A trait/package/worker earns its
-place through a real dependency, effect or substantial algorithm, not a hypothetical future backend. Reuse maintained
-parsing, matching, serialization, storage and transport; do not build a compiler or lifecycle operating system.
-
-**Hashes have a purpose.** Content identity and integrity use real hashes. Requests, plans, reviews, configuration
-and local state transitions do not need digests merely to appear trustworthy. Trusted local exchange needs no
-additional cryptographic authority platform.
-
-**Replacement preserves user data.** Internal pre-release APIs/formats have no compatibility promise. Remove old
-implementations and their exclusive fixtures, but preserve original files and sole retained copies. Unsupported
-roots fail before writes; do not silently migrate or destroy them.
-
-**Bound work, not prose.** Stages/temporary pages/unreferenced objects are bounded discoverable debris, not permanent
-operation history. Keep finite pending state only where a real effect can outlive the process. Source identity,
-revision, current location and reusable transform input remain separate facts.
-
-**Completion is observable.** Deliver connected behavior and remove its displaced route. File size, crate count,
-closed issues, source presence and structural checks cannot prove correct results, recovery, relevance or scale.
+**Hashes and status have a purpose.** Hash content for identity/integrity, not requests, plans or reviews for ceremony.
+A handler is available only when its actual producer and dependencies exist. Code presence, status tables,
+qualification receipts and passing structural checks do not establish behavior, relevance, recovery or scale.
 
 ## Product boundary
 
-Search owns source acquisition, retained revisions, preparation, indexed retrieval, exact verification and compact
-evidence. Agent scheduling, task governance, general memory, online research, hosted services, legal-record
-management and universal migration are outside it. Optional code intelligence, formats, semantic ranking and
-adapters extend the same source/query path only with real consumers.
+Search owns source acquisition, retained revisions, preparation, indexed discovery, structural navigation,
+bounded reading, exact verification and compact evidence. Agent scheduling, task governance, general memory,
+online research planning/crawling, hosted services, legal-record management and universal migration are outside it.
+Optional semantic/model assistance, code intelligence, formats and adapters extend the same source path only for
+a concrete need with measured cost. Generated summaries are derived assistance, never replacement evidence.
+
+The current Qdrant/owned-child implementation is described in the
+[selected implementation](../implementation/README.md#selected-implementation). Changing that choice must preserve
+these contracts and reduce total product cost; it does not require a second permanent backend or abstraction layer.

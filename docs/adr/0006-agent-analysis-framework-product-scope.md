@@ -1,15 +1,16 @@
 # ADR 0006 — Agent-oriented analysis and retrieval
 
-- **Decision date:** 2026-10-03; reconciled 2026-10-23.
+- **Decision date:** 2026-10-03; reconciled 2026-12-03.
 - **Status:** product mission retained; 8.4 implementation prescriptions superseded by the
   [current architecture](../architecture/README.md).
 - **Boundary:** [ADR 0005](0005-standalone-search-product-and-controller-boundary.md).
 
 ## Decision retained
 
-Search helps agents and people orient themselves, locate evidence, inspect ambiguity, compare selected
-implementations and verify exact predicates across large explicit code/document scopes. Qdrant remains
-the only indexed retrieval engine. Search owns retained-source meaning and useful results around it.
+Search helps agents and people inspect, search, directly read and follow evidence, compare selected subjects and
+verify exact predicates across large code/text/research scopes at low total cost. Search owns retained-source
+meaning and navigation around the [selected retrieval engine](../implementation/README.md#selected-implementation).
+Engine choice and complete-generation publication are implementation decisions, not the product's purpose.
 
 A ranked hit is a candidate, not proof of identity, absence, equivalence or consensus. Results identify
 their exact evidence and limits. Progressive reading should make a useful first step possible without
@@ -33,7 +34,7 @@ obsolete mechanisms and historical delivery queues do not override them.
 
 ## Consequences
 
-Keep navigation, comparison, document coordinates and large-corpus behavior visible beyond the first lexical
-milestone. Add optional syntax, model, document and MCP integrations only with a concrete consumer in the same
+Keep scoped navigation, direct reading, comparison, document coordinates and large-corpus cost visible beyond
+the first lexical milestone. Add individual syntax, model, format and transport producers with a concrete consumer in the same
 evidence path. Protect retained user data when replacing internal formats. Scheduling, task history and finish
 authority remain outside Search.

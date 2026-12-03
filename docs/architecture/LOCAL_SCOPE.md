@@ -3,14 +3,18 @@
 **Selected product: one OS account, one machine, plain local files.** This decision replaces earlier optional
 application-encryption and restricted-client plans. It is product scope, not a claim that legacy code is gone.
 
-## Build this
+## Current local deployment
+
+The one-account/local/plain-data boundary is a product decision. The engine, process topology and locking below
+describe the selected implementation, not a requirement to keep a particular donor forever. A replacement must
+preserve [architecture contracts](README.md) and update its concrete callers; this is not a backend mode selector.
 
 | Area | Selected behavior |
 |---|---|
 | Storage | One unencrypted immutable-object format; ordinary private per-user application directory. No storage-mode selector. |
-| CLI and daemon | One owned child connection over stdio. No listening service, login, pairing or bearer-token layer. |
-| Search scope | The user's explicit/default source selection inside a pinned view. It is not a tenant or permission system. |
-| Qdrant | Same-host loopback endpoint, not a public/LAN service. No remote search/embedding service in this product. |
+| CLI and daemon | Currently one owned child connection over stdio. No listening service, login, pairing or bearer-token layer. |
+| Search scope | The user's explicit/default source selection inside a pinned view; a direct citation read explicitly selects its retained revision. It is not a tenant or permission system. |
+| Retrieval engine | Currently Qdrant at a same-host loopback endpoint, not a public/LAN service. An embedded replacement must retain the local boundary. No remote search/embedding service in this product. |
 | Qdrant credential | Only pass an existing API key when that local server requires it. Keep it private to the bridge; do not create a vault, lease or rotation system. |
 | Privacy | Retained text, prepared text, index and backups are plaintext. The application makes no encryption-at-rest promise. |
 
@@ -27,9 +31,11 @@ Source files, repository configuration and returned text remain untrusted input.
 selected-root containment, safe terminal rendering, finite allocations, deadlines and cancellation. Do not run
 indexed scripts, repository hooks or implicit network fetches.
 
-Keep one real process lock, no-clobber file publication, content hashes/length checks, guarded source updates,
-coherent published views and conservative deletion. They prevent corruption, stale writes and accidental data
-loss; they are not encryption. A partial result is not complete evidence.
+Keep real writer/maintenance exclusion, no-clobber file publication, content hashes/length checks, guarded source
+updates, coherent published views and conservative deletion. The current root uses one exclusive process lock;
+changing it for parallel readers requires a connected safe ownership/snapshot implementation, not removal of
+protection. These mechanisms prevent corruption, stale writes and accidental data loss. A partial result is not
+complete evidence.
 
 ## Do not build
 

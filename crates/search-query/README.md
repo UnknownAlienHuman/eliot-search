@@ -1,7 +1,7 @@
 # Query and source-backed results
 
 Current one-shot search pins the committed published snapshot, queries its exact Qdrant collection and verifies
-only returned retained evidence/objects before emitting complete units/citations. It does not scan the corpus,
+only returned retained evidence/objects before emitting short excerpts and citations. It does not scan the corpus,
 prepare, publish or reopen live paths. The actual consumers are
 [framed_search](../../bins/eliot-searchd/src/framed_search.rs) and
 [verified_query](../../bins/eliot-searchd/src/verified_query.rs); there is no validator/projector Rust crate.
@@ -28,8 +28,10 @@ request → pinned view + selected sources + finite execution budget
 → local window update only after complete transport output
 ```
 
-One-shot returns no reusable locator. A live session may retain bounded windows for Continue/Expand; a later
-process cannot reuse them. A citation establishes provenance, not relevance, uniqueness or exhaustive coverage.
+Current one-shot search returns a standalone citation, but no reusable window locator or direct-read handler.
+A live session may retain bounded windows for Continue/Expand; a later process cannot reuse them. The target
+[direct-read contract](../../docs/product/AGENT_ANALYSIS_FRAMEWORK.md#read-known-evidence) is separate from these
+session locators. A citation establishes provenance, not relevance, uniqueness or exhaustive coverage.
 
 <a id="search--physical-versus-query-profile"></a>
 <a id="text-and-filter-semantics"></a>
@@ -47,6 +49,10 @@ the cited unit. Open a live [window](search-continuation/FUNCTIONS.md) to expand
 
 ## Scope and IDF
 
+Current SearchRequest has query/limit only; source IDs and saved path/class scope are implemented for Exact.
+General ranked scoping is [next product work](../../docs/implementation/README.md#next-product-work), not an
+existing Search handler. The following rules govern its implementation as well as the scoped Exact path.
+
 [Selection](search-access/FUNCTIONS.md) owns base population versus request-only candidate narrowing.
 Default is not explicit empty. Unknown/incomplete selection never widens. The complete collection may need no
 base/IDF override, but request-only filters remain. Incompatible score populations are not sorted together.
@@ -63,10 +69,13 @@ Preserve final ranking. Ordinary bounded top-k is not an exhaustive denominator 
 exact-count/refill/proof machinery to make it look complete. [Exact](search-exact/FUNCTIONS.md) scans its declared
 retained inventory independently and names representation, coverage and gaps.
 
-## Exact and later product operations
+## Required navigation and later producers
 
-Orient/Compare require actual source-backed producers. Syntax/name/literal observations are not compiler-resolved
-semantic facts. Optional features extend this path, not a second index, authority or public planning framework.
+Scoped search, bounded inventory/structure and direct source-range reads are required outcomes. Direct read,
+inventory/outline and follow handlers are not implemented by the current Search/Exact/window routes. Connect
+them through the same selection and retained-reader owners; do not create a second evidence path or result store.
+Comparison consumes actual facts; syntax/name/literal observations are not compiler-resolved semantics.
+Individual parsers and relationship producers are optional extensions, not a public planning framework.
 
 ## Lifetime and windows
 

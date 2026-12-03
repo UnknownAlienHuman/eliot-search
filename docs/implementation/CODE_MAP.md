@@ -13,7 +13,7 @@ not qualified by the earlier core V1 or private-framing acceptance.
 |---|---|
 | eliot-search / eliot-search | [entry.rs](../../bins/eliot-search/src/entry.rs) → [app.rs](../../bins/eliot-search/src/app.rs); [manifest](../../bins/eliot-search/Cargo.toml) |
 | eliot-searchd / eliot-searchd | [entry.rs](../../bins/eliot-searchd/src/entry.rs) → [app.rs](../../bins/eliot-searchd/src/app.rs); [manifest](../../bins/eliot-searchd/Cargo.toml) |
-| eliot-search-mcp / eliot-search-mcp (IN_PROGRESS) | [entry.rs](../../bins/eliot-search-mcp/src/entry.rs) → [server.rs](../../bins/eliot-search-mcp/src/server.rs) / [window.rs](../../bins/eliot-search-mcp/src/window.rs); [manifest](../../bins/eliot-search-mcp/Cargo.toml), [owner](../../bins/eliot-search-mcp/FUNCTIONS.md) |
+| eliot-search-mcp / eliot-search-mcp | [entry.rs](../../bins/eliot-search-mcp/src/entry.rs) → [server.rs](../../bins/eliot-search-mcp/src/server.rs) / [window.rs](../../bins/eliot-search-mcp/src/window.rs); [manifest](../../bins/eliot-search-mcp/Cargo.toml), [owner](../../bins/eliot-search-mcp/FUNCTIONS.md) |
 
 Each listed package defines only its binary target. The former library, main/sealed harness and wave/loopback feature
 routes are removed. Check the real binary; package names and retained workspace crates do not imply handlers.
@@ -167,8 +167,9 @@ QuerySummary is on main2a0462a6 with unchanged Rust source9cfa. Separate Sol CPU
 V1 is DONE for selected Windows/Release ordinary-repo-1 resources (including observed replacement disk),
 real-repository workflows and isolated installed pair. Observed replacement high-water was 1,780,153,608 B
 <=4 GiB; unsampled actual peak remains UNKNOWN. Ranked coverage remains diagnostic. Retained source9cfa binary
-provenance is not a fresh main build or universal platform/peak claim. AD1 has separate accepted five-client native evidence;
-no READY mandatory row remains, and no client runtime proof is inferred from prior V1.
+provenance is not a fresh main build or universal platform/peak claim. AD1 has separate accepted five-client native
+evidence; [next product work](README.md#next-product-work) extends that scope. No client runtime proof is inferred
+from prior V1.
 Entry points and root exclusion are unchanged; no concurrent view framework is added by this documentation.
 Confirmed absence and inaccessible inventory stay distinct.
 Build the actual owners and delete displaced code with its callers. Root-only command checks, helper-native

@@ -1,16 +1,19 @@
 # ELIOT Search
 
-Local search for codebases and documents: ranked locations, retained-source excerpts and explicit gaps.
-One OS account, plain local storage, same-host Qdrant and an owned CLI/daemon connection.
+Local navigation, search and reading for large code, text and research collections, designed to help agents
+understand useful evidence with fewer calls, source reads and context bytes. One OS account and plain local storage;
+the current implementation uses same-host Qdrant and an owned CLI/daemon connection.
 No application encryption, key management, pairing or multi-user access platform.
 
 **Status: explicit file/tree index → Qdrant publication → verified retained search is connected.**
-Search returns full retained units and citations after verifying the published snapshot's source and prepared
+Search returns short retained excerpts and citations after verifying the published snapshot's source and prepared
 objects. Publication returns generation state; user queries use `search`. U1 source review and targeted Windows
 debug native qualification passed at c843171; earlier transport/budget evidence has its own scope in the work
 register. A10 QuerySummary landed on main2a0462a6 with Rust source equal to 9cfa; existing binaries retain their
 9cfa build provenance. V1 is DONE for the concrete Windows/Release ordinary-repo-1 resource scope,
 real-repository workflows and isolated installed pair, including observed replacement disk qualification.
+General ranked scoping, direct reads and structural inspection are required product outcomes, not delivered
+commands; see the [next connected work](docs/implementation/README.md#next-product-work).
 Actual unsampled peaks and cold-cache/other-platform behavior are not claimed. That earlier core scope is
 complete; [AD1 agent delivery](docs/audit/ANALYSIS_REGISTRY.md#agent-delivery) is DONE for the five recorded native-client scopes.
 

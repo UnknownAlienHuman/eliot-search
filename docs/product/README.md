@@ -6,15 +6,18 @@ requirements; [the registry](../audit/ANALYSIS_REGISTRY.md#evidence-status) reco
 | Capability | Observable result | Owner |
 |---|---|---|
 | Search | Bounded ranked cards with exact source/revision/location, verified excerpt, nomination basis and gaps | [Query](../../crates/search-query/README.md) |
+| Direct read | Bounded source-revision/range or structural reads, including batches, without a prior search match/window | [Agent workflows](AGENT_ANALYSIS_FRAMEWORK.md#read-known-evidence) |
+| Inspect/follow | Bounded inventory/hierarchy and source-backed links, with unsupported relations explicit | [Agent workflows](AGENT_ANALYSIS_FRAMEWORK.md#required-user-workflows) |
 | Exact | Stated raw/decoded/derived predicate over one pinned inventory, with actual coverage and incomplete/invalid outcomes | [Exact](../../crates/search-query/search-exact/FUNCTIONS.md) |
 | Continue/Expand | Same-session paging and bounded context around an emitted item without rerunning the corpus or widening scope | [Window](../../crates/search-query/search-continuation/FUNCTIONS.md) |
 | Orientation/comparison | Useful next reads and supported comparisons from real evidence, with ambiguity/unknown axes | [Agent workflows](AGENT_ANALYSIS_FRAMEWORK.md) |
 | Documents | Supported representations with honest page/section/region coordinates, transformations and gaps | [Agent workflows](AGENT_ANALYSIS_FRAMEWORK.md) |
 | Restart/update | Committed state survives; edits/removals converge within declared corpus budgets | [Delivery sequence](../implementation/README.md#delivery-sequence) |
 
-Stage 3A publication rebuilds complete generations while preparation can reuse unchanged artifacts. Point-level
-incrementality is required only where those generations fail predeclared release budgets. Do not promise unrelated
-index writes are absent in Stage 3A or silently weaken the large-corpus requirement.
+The [workload/cost requirements](../architecture/README.md#workload-and-cost) cover the complete agent task and
+unchanged/small-edit work. Current Stage 3A rebuilds complete generations while preparation can reuse artifacts;
+it does not meet every large-corpus goal. Stage 3B is a conditional Qdrant-specific mechanism, not the only way
+to satisfy those requirements. See [next product work](../implementation/README.md#next-product-work).
 
 Ranked retrieval is navigation, not proof of identity, equivalence, independence, completeness or absence. Exact
 retained-source operations own complete claims over what they actually evaluate. Deleting an obsolete package

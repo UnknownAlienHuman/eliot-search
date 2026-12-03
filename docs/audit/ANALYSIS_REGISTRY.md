@@ -1,6 +1,6 @@
 # Work register
 
-Current checkpoint, 2026-11-08: R1 is accepted at its separately recorded Windows functional and
+Recorded V1/AD1 checkpoint, November 2026: R1 is accepted at its separately recorded Windows functional and
 ordinary-repo-1 optimized RELEASE fixed-input scopes. Source 9e57418039d8e0effdb2edfd6b9e33d633e9e1c3
 is source-reviewed with changed-owner check/strict Clippy/build gates passed. The fixed-input run is
 FULL_RELEASE_PASS on its stated sampling/evidence basis; this is not DEBUG query, universal peak,
@@ -27,73 +27,27 @@ Historical V1/core evidence, current package/configuration and actual client wor
 <a id="resume-after-interruption"></a>
 ## Next task
 
-The [root and child recovery check](#root-child-recovery-2026-11-17) completes the selected
-native A-3 checks. Stronger process-loss and power-loss cases remain open. The audit's remaining
-optional work is selected when a measured workflow or operational need justifies it.
-Use the [Research agent workflow](#research-agent-workflow-2026-11-17) and
-[storage sample](#storage-capacity-2026-11-17) as the current observations for that scope.
-The [MCP window owner check](#mcp-window-owner-2026-11-17) closes D-1 in the recorded scope.
-The [native deadline check](#native-pipe-deadline-2026-11-17) closes C-8.
-The [Exact scope check](#exact-scoped-inventory-2026-11-17) closes B-11 in its measured scope.
-The [Exact line check](#exact-line-context-2026-11-17) closes B-3 in its measured scope.
-The [source diversity check](#ranked-source-diversity-2026-11-17) closes B-2 within its measured scope.
-The [Expand check](#expand-adjacent-ranges-2026-11-17) closes B-10. The
-[interrupted publication check](#publication-interruption-2026-11-17) and native source CAS test cover
-the selected durable slice of A-3. Broader failure coverage remains open.
-The [excerpt check](#ranked-excerpts-2026-11-17) closes B-1 within its measured scope.
-The [November 17 ranking check](#source-class-ranking-2026-11-17) closes B-9 within its measured scope.
-The [November 17 Qdrant check](#qdrant-update-2026-11-17) qualifies the stable server version floor against
-three native releases. The installed backend has an operator stop request and remains stopped.
-AD1 is DONE at the recorded native-client/version/model scopes after Sol DESKTOP_NATIVE_ACCEPTED.
-Current shared package-v4 contains the v4 MCP and unchanged CLI/daemon/Skill; four coding targets use it directly,
-while Desktop now uses the matching copy installed by its v4 MCPB.
-The four coding-client native flows retain v3 execution provenance. Main ed8ce5b4 changes only Open's public
-schema/description with equivalent resolved validation; those four model workflows were not replayed.
+Product direction clarified on 2026-12-03: low-cost understanding of large code/text/research collections through
+scoped discovery, direct retained reading, structure and exact evidence. See [architecture](../architecture/README.md)
+and [next product work](../implementation/README.md#next-product-work). These are requirements, not delivered handlers.
 
-Desktop's fifth proof is actual normal Chat in 4.23118.0 / Opus 5.5 Extra, native account Skill and the official
-local mcpServers configuration route. Retained Rust/context/citations and valid-handle Close passed; native
-answer clarifications label the abridged block and restrict the observed match to the exact literal in the
-registered g1 inventory. After a new explicit human approval on 2026-11-09, v4 MCPB installation/enablement and
-one native Search/Open/Expand/Close passed; only the duplicate manual Search entry was removed. The earlier
-withdrawn Install request remains historical.
-No Cowork, all-UI-variant, arbitrary-model or whole-repository/live-filesystem claim follows.
+**READY: ranked scope.** Extend the existing Exact selection meaning into Search through the protocol, pinned
+query owner, Qdrant bridge and CLI/MCP consumers. Narrow before top-k, preserve the selected view and existing
+default search, and report unsupported scoring-statistics scope honestly. Empty/unknown scope must not widen.
+Direct source-range reads and bounded inventory/structure follow through the same reader/evidence path.
 
-The shared g1 snapshot has 361 registered sources/gap0. The app/backend were left functional, with a separate
-read-only readyz/all-shards/TCP7637 observation at 20:20 ET. No service/autostart, reboot availability or lifetime
-across whole Codex/runtime exit was created or verified. Existing client/profile entries and old evidence are
-preserved. Historical V1 retains its selected Windows/Release scope; O1 remains DEFERRED. Parent publication
-of this documentation checkpoint is the remaining handoff, not another implementation/native gate.
+Current limits include whole-generation publication, exclusive root ownership and bounded UTF-8-only preparation.
+The cost target requires measured unchanged/small-edit reuse and larger mixed corpora. Qdrant remains selected;
+an embedded replacement is an unselected experiment, not a new dependency or reason to build parallel backends.
+The architecture update is prose-only; source behavior, installed clients and previous runtime qualification
+retain their recorded scopes. Documentation checks and review belong to this change's PR.
 
-The first long-backend-root baseline failed Gridstore OS3 before replacement, leaving preserved unserved/unknown
-state. The fresh short direct v1r8 operator-storage run exercised replacement successfully. Exact long-path
-dependency cause remains UNKNOWN; this is not a universal MAX_PATH limit, product fix or application profile change.
-
-Sol has accepted the separate complete query-family CPU bound and full meaningful
-[workflow examples](../product/AGENT_ANALYSIS_FRAMEWORK.md#evidence-for-delivery). The older 3/5 definitions,
-4/5 callers remain diagnostic, not a numeric 5/5 gate or source defect. Descendant CPU decomposition remains
-UNKNOWN but is not a missing total-family gate after the conservative aggregate bound passed.
-
-A10's bounded [scope summary](../product/AGENT_ANALYSIS_FRAMEWORK.md#orient-an-unfamiliar-repository) is on
-main2a0462a6; measured binaries retain their source9cfa provenance. Original scale timings/citations and isolated
-sibling installed commands keep their recorded scopes below. CPU-only supplement timings do not replace the
-canonical performance baseline or establish cold-cache behavior. Preserve true-peak/observer UNKNOWN
-limits. Filename lookup, ranked subsets, extended diagnostics and explicit Ready repair are not automatically
-selected gates.
-M1 GC/export/import is DONE only in its recorded Windows/Release scopes. Existing Busy/marker refusals remain
-separate evidence; normal opening still refuses incomplete imports.
-The scratch bookkeeping bound is source-reviewed, not a universal native RAM benchmark. Cooperating root
-exclusion does not make unlink atomic against external same-account renames.
-X1's selected Windows/Release scope remains DONE. Stronger UNKNOWN/NOT_PROVEN limits remain unchanged.
-V1 closed its prior selected register with source9cfa binary/installed provenance; AD1's later native scopes are accepted separately.
-Neither milestone implies arbitrary platform, universal peak or unobserved client acceptance.
-
-R1's persisted unknown Insert/ABA, postcommit/pre-view interruption and fef held-view exclusion/cleanup are
-separately pinned native evidence. The 9e RELEASE resource run does not relabel those cases. Complete unsampled
-product/replacement peaks remain UNKNOWN beyond the reported samples; the observed replacement disk gate is
-qualified separately below. Exact pre-spawn timing, wire-level
-lost-ACK/original delayed RPC and real power loss remain NOT_RUN, not newly invented prerequisites.
-After the recorded V1 completion the user selected AD1 as new mandatory delivery; unrelated optional depth still requires an actual need.
-Do not restore a deleted task queue or add a concurrent view framework by default: root exclusion remains.
+Use the [Research workflow](#research-agent-workflow-2026-11-17), [storage sample](#storage-capacity-2026-11-17),
+[query/window/recovery observations](#root-child-recovery-2026-11-17) and [client delivery](#agent-delivery) as scoped
+implementation evidence. Earlier V1/AD1 completions do not close these product gaps. Stronger process-loss,
+power-loss, cold-cache and unobserved-platform claims remain unverified; unrelated optional depth stays deferred.
+The [previous checkpoint](https://github.com/UnknownAlienHuman/eliot-search/blob/e3f4883dc8f31fe699e4b1c74b2b0e3a85463314/docs/audit/ANALYSIS_REGISTRY.md#resume)
+preserves detailed historical handoffs and deployment state; it is not the current task queue.
 
 <a id="work-register"></a>
 <a id="delivery-remaining"></a>
@@ -104,6 +58,7 @@ DONE below is the named delivered scope, not completion of the product.
 
 | ID / status | Depends on | Owner / current starting point | Required result |
 |---|---|---|---|
+| Agent navigation / READY | Existing Search/Exact/readers | [Next product work](../implementation/README.md#next-product-work), query/protocol/bridge and CLI/MCP | First connect ranked scope; direct bounded reads and inventory/structure follow. Requirements are documented; handlers remain unimplemented. |
 | C0 / DONE | None | Removed controller tooling and unused packages | Keep displaced producers/fixtures physically removed. |
 | F1 / DONE, Windows debug root scope | None | CLI/daemon entry/app; [settings](../../crates/search-config/FUNCTIONS.md) | Consumed native file/environment/CLI root settings and effect-free help/version. |
 | F2 / DONE, Windows debug root scope | F1 | daemon native_root_command; [root](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md), [control](../../crates/search-control-redb/FUNCTIONS.md) | Four plain root operations, stable exclusion, actual control format and bounded factual output. |
@@ -128,8 +83,9 @@ DONE below is the named delivered scope, not completion of the product.
 | D-1 / DONE, recorded Windows Release scope | AD1/X1 | [MCP window](../../bins/eliot-search-mcp/FUNCTIONS.md) | Separate request submission, reply handling and cleanup. Native stdio verified paging, Close, TTL and EOF. |
 | B-7 / DONE, storage guidance | Q1/R1 | [Quickstart](../../QUICKSTART.md#storage-capacity) | Describe data-root and Qdrant storage separately and record real Research path sizes. |
 
-[Implementation](../implementation/README.md#delivery-sequence) owns delivery order. Stage 3B is conditional
-on measured Stage 3A budgets failing; there is no separate global rewrite programme.
+[Implementation](../implementation/README.md#next-product-work) owns the next connected change. Existing stage
+records retain their scopes; Stage 3B is conditional Qdrant-specific machinery, not a separate rewrite programme
+or a restriction on donor-backed replacements that satisfy the architecture.
 
 <a id="established-decisions--do-not-rediscover"></a>
 <a id="decisions-and-owners"></a>

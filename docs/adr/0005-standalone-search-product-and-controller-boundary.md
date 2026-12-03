@@ -1,7 +1,7 @@
 # ADR 0005 — Standalone Search product and controller boundary
 
 - **Status:** accepted
-- **Date:** 2026-10-03; revised 2026-10-22
+- **Date:** 2026-10-03; revised 2026-12-03
 - **Scope:** product ownership and optional ELIOT integration
 
 ## Context
@@ -15,7 +15,7 @@ selected source → retained bytes → preparation → Qdrant → retained evide
 ## Decision
 
 1. `eliot-searchd` and `eliot-search` must be useful without Memory OS, a Governor or an agent controller.
-2. Qdrant is the only indexed backend. redb stores small current or unfinished technical state; retained source and derived evidence remain outside Qdrant.
+2. Retained source/representation data owns evidence; the retrieval index is rebuildable. Qdrant and redb are the [current implementation](../implementation/README.md#selected-implementation), not product invariants. A replacement must preserve scoped coherent evidence and reduce total cost without adding a permanent parallel backend framework.
 3. ELIOT integration is an optional leaf adapter over the same Search handlers. It cannot create a second source, access, publication or query authority.
 4. Search does not own generic tasks, attempts, agents, schedulers, mailboxes, writer leases, review acceptance or finish authority.
 5. Repository work is coordinated by a maintainer request or issue, one non-overlapping branch or worktree, commits and review. Git history is the archive; no ticket or receipt control plane is required.
