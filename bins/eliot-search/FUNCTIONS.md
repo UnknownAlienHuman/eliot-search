@@ -15,11 +15,15 @@ bare index reloads all stored admissions in the new process and refreshes the un
 over Tree ignores; overlap is processed once. Admission/kind persist through deletion/re-add. Bare index with
 no admissions returns INDEX_SELECTION_REQUIRED; old retain-file rows are not inferred admissions.
 The owned child uses one guard/deadline and typed retain/prepare/publication helpers. Only confirmed absence
-removes current membership; an ignored still-present source remains. Link/incomplete observations fail.
+removes the source from the current selected inventory; an ignored still-present source remains. Link/incomplete
+observations currently fail the refresh. Named collection membership and per-source failure publication are
+planned in W3/W4; current admissions are one root-wide union.
 Unrelated unprepared current rows still cause PUBLICATION_SOURCE_NOT_PREPARED. Success is the closed
 index/refreshed result; use search for cards. Unchanged key/ObjectRef preserves logical revisions/collection.
 
 ## Foreground watch
+
+### Current behavior (until W8 cutover)
 
     eliot-search watch [--interval-ms N] --qdrant-url URL [--data-root ROOT] [--config-file PATH] [--daemon PATH]
 
@@ -33,7 +37,48 @@ fatal signal/cleanup/output failures stop it.
 Ctrl-C is serviced during active work, output and sleep; native active/sleep stops exited 130. Closing the held
 owner stdin asks Index to unwind cooperatively. Failed cleanup cannot be described as observed child exit.
 The internal --index-owner-stdio flag is used only by this owner, not a second public query protocol.
-Qdrant remains operator-owned; watch is a foreground process, not an installed service.
+Today Qdrant remains operator-owned; watch is a foreground process, not an installed service or root-wide
+poller election. This one-bare-Index-child-per-iteration loop remains the current behavior until W8 lands. The
+`writer.lock` planned by W3 serializes publication effects; it does not elect a long-lived watch loop.
+
+<a id="root-owned-freshness-worker"></a>
+## Root-owned freshness worker (planned W8)
+
+W8 adds one on-demand owner per data root for automatic CLI/MCP freshness. The worker is an internal background
+mode of the existing `eliot-searchd` executable, not a new public CLI command, socket, RPC service or supervisor
+platform. W8 adds `worker/` to the allowed root layout. CLI and MCP launch it on demand while holding their
+shared root admission. `worker/start.lock`
+serializes launch; the worker owns exclusive `worker/owner.lock` for its entire lifetime, including idle periods.
+A concurrent launcher checks that owner lock under the shared root and exits if another incarnation owns it; it
+never attaches to or inherits the winner's pipes. These locks are distinct from W3's `writer.lock` and Qdrant's
+`qdrant/start.lock`.
+
+The worker keeps durable pending preparation/desired state in existing CONTROL and uses a bounded in-memory
+queue plus periodic reconcile; queue pressure defers work in CONTROL rather than refusing corpus members. It
+takes the shared root lock only for a real reconcile/write batch and releases it while idle; W3's writer lock
+serializes those publication effects. There is no active-client registry. The worker remains available after the
+initiating command exits until explicitly stopped or stopped by maintenance.
+One-shot CLI work stays cold-started; MCP reuses its existing persistent query worker for warm query-model use.
+W5 owns model/profile identity and reuse; do not add a separate common model service.
+
+### W8 watch client cutover
+
+After W8, `watch` ensures that the root-owned worker exists, then waits for or observes progress from that same
+worker through existing root-owner/CONTROL state. It must not spawn a bare-Index child per interval or run an
+independent reconcile loop, even when another CLI/MCP client already started the worker. Ctrl-C stops the
+foreground watch client's wait and returns its signal status; it does not terminate the shared worker. The worker
+continues under its root-owner lifetime until a supported explicit stop or stopped-root maintenance. If the
+planned `stop-backend` operation exposes that stop, it uses the same stopped-root sequence below: acquire the
+exclusive root, write the current incarnation-bound stop marker, wait for verified worker exit and
+`worker/owner.lock` release, then stop only the verified owned Qdrant process. Do not add a worker-specific
+socket, control transport, or direct process-kill path.
+
+Stopped-root maintenance first acquires the exclusive root lock, then writes a stop request bound to the current
+worker incarnation. An idle worker can observe it without acquiring the root lock. Maintenance waits for verified
+worker exit and `worker/owner.lock` release before stopping only a verified ELIOT-owned Qdrant process.
+There is no inverse lock order. A dead/stale owner marker is not proof of process exit; process identity and
+lock release are checked before reusing root/backend state. Until W8 lands, there is no client-triggered
+persistent worker; the only periodic refresh loop is the manually started foreground `watch` command.
 
 ## Syntax
 
@@ -43,6 +88,10 @@ Qdrant remains operator-owned; watch is a foreground process, not an installed s
 - eliot-search search --query TEXT [--limit N] [--source-info] --qdrant-url URL [ROOT] [--data-root ROOT] [--config-file PATH] [--daemon PATH]
 - eliot-search exact --raw|--decoded-utf8 --literal TEXT --data-root ROOT [--source-id UUID] [--limit N] [--source-info] [--config-file PATH] [--daemon PATH]
 - Existing root operations remain available.
+
+These lines document current argv, where ranked operations require `--qdrant-url`. W2 allows it to be omitted
+for the root-managed packaged endpoint; an explicit URL remains operator-owned connect-or-error with no
+managed-server fallback. `stop-backend` is a planned W2 operation, not a current CLI command.
 
 The CLI forwards --file as the daemon's native --source-file argument. Root settings keep their existing precedence and native path handling. It does not open the root or source file itself.
 

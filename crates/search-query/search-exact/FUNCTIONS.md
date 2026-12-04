@@ -5,6 +5,27 @@ The current Search command is ranked text retrieval; it does not claim exhaustiv
 RAW and retained DecodedUtf8 are connected through the actual CLI/daemon and the
 [same-session window](../search-continuation/FUNCTIONS.md). The registry owns current delivery/qualification status.
 
+## W3/W4 complete-inventory contract
+
+The current 4096-byte literal, 64-item presentation prefix and frame caps below are legacy implementation
+bounds. W3 streams large request patterns, scans the entire declared finite inventory, and pages result delivery;
+no item-count or source-size ceiling turns accepted input into an incomplete search. A caller can stop after any
+delivered page, but only a finished scan over every selected retained source with no missing/unsupported inputs
+can claim a complete negative.
+
+W4 gives a stable `(SourceNamespaceId, SourceId)` to every catalogued source at admission, before it has a
+retained body. Include those metadata-only identities in the selected inventory. If a selected source has no
+Source head/object, return an explicit unavailable-source gap and keep the scan incomplete; do not silently drop
+it from the denominator or report a whole-selection negative. A caller may explicitly request a retained-only
+inventory, but the response must state that scope and list the excluded recorded identities/count so its negative
+cannot be mistaken for the full named collection.
+
+Keep these states distinct: a valid retained zero-byte Source can complete Raw Exact with no match; a retained
+Source with `PreparationGap` can still be scanned and support a valid Raw negative; a retained Ready Source with
+a missing Prepared artifact is a representation gap for DecodedUtf8; an admitted source with no retained Source
+head/object is unavailable for both body modes. Corruption is still fatal. Source cards make the last state
+searchable by name/path without inventing body evidence.
+
 ## Implemented raw slice
 
     eliot-search exact --raw --literal TEXT --data-root ROOT [--source-id UUID] [--limit N]
@@ -27,9 +48,10 @@ source IDs and uses the ranked source classifier. Prefix comparison uses native 
 An unresolved locator fails the scoped query. An empty intersection gives `EXACT_EMPTY_SELECTION`.
 The selected denominator counts the actual intersection.
 
-The complete result accounts selected/scanned/missing sources, scanned bytes and total matches. --limit N
-bounds whole emitted match/gap items to 1..64; it does not end input scanning. OutputLimit and scan_complete
-are separate facts. Missing Source objects are explicit SOURCE_OBJECT_MISSING gaps; corruption is fatal.
+The complete result accounts selected/scanned/unavailable sources, scanned bytes and total matches. The legacy
+`--limit N` bounds whole emitted match/gap items to 1..64; W3 replaces it with page delivery and continuation,
+not an end-of-results cap. OutputLimit and scan_complete are separate facts. Missing Source objects are explicit
+gaps; corruption is fatal.
 complete_negative is true only when every selected source was verified/scanned with zero matches and no missing
 input. The shared total frame cap is 8 MiB; no range or matched bytes are clipped.
 
@@ -51,9 +73,10 @@ or PREPARED_OBJECT_MISSING with Some(selected PreparedRef). Corruption is fatal,
 Raw remains independent of Prepared availability.
 
 DecodedUtf8Result separates selected/scanned/gap sources, scanned bytes, total matches and the emitted prefix.
-Existing 4096-byte UTF-8 literal, 64-item and 8 MiB total-frame bounds remain. OutputLimit does not stop scanning;
-complete_negative requires every selected representation verified/scanned, zero matches and no representation gap.
-Empty Ready can complete negatively; an unavailable representation cannot.
+The existing 4096-byte UTF-8 literal, 64-item and 8 MiB total-frame bounds are W3 replacement targets. OutputLimit
+does not stop scanning; complete_negative requires every selected source/representation verified and scanned,
+zero matches and no missing/unavailable/unsupported/representation gap. Empty Ready can complete negatively; an
+unavailable source cannot.
 
 Same-session Continue/Expand/expiry use the connected window owner and original representation. Its
 [verification scope](../search-continuation/FUNCTIONS.md#verification-scope) preserves the selected Windows/Release limits.

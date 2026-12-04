@@ -5,7 +5,116 @@ consumer is qualified for the selected Windows/Release X1 scope on main 59061070
 473447af binaries. The [registry](../../../docs/audit/ANALYSIS_REGISTRY.md#work-register) owns current stage
 status; this window qualification does not establish completion of M1 or V1.
 
-## Current consumer and usage
+## Selected W3/W4 continuation contract
+
+The current consumer below still has a fixed in-memory top-64 window and TTL. W3 replaces that behavior in the
+existing window owner; it does not create a second search service or registry. Search output has transport pages
+and a caller-chosen stopping point, not a product result ceiling. Backend candidate batches are a fixed private
+work unit, not a top-N cap on the result stream.
+
+At Open, pin the published view and resolved source/membership scope, capture one compatible model profile, and
+stage the query text through the window's segmented request reader. Do not impose a query-byte ceiling or forward
+an arbitrarily large query in one Qdrant RPC. Lazily split its UTF-8 bytes into bounded exact query windows,
+using a fixed internal byte work size, preferring line/word boundaries and splitting at scalar/token boundaries
+when needed. Use the selected tokenizer for every E5 window so `query: `, special tokens and text together fit
+at most 512 model tokens; shorten a window at a token-safe boundary if needed and never truncate its tail. The
+same bounded text windows feed lexical lanes. Each window records its exact query-byte range.
+`query_coverage` stays partial until the input reader reaches EOF and every resulting window has received its
+initial root nomination; reading/staging the bytes alone is not coverage.
+
+Run one bounded QueryBatchPoints request for one query window at a time, with the active name/body/semantic lanes
+(each lane has limit `B` and its truthful point-kind filter). The [Qdrant query-batch API](https://api.qdrant.tech/api-reference/search/query-batch-points)
+returns independent ranked lists in one request. For document mode, map each lane to canonical `source_key` and
+keep its first/best unit per source at that unit's original returned rank; do not compact ranks after dropping
+duplicate sources. Fuse name/body/semantic lanes by `source_key`. For passage mode, fuse body/semantic lists by
+unit point ID; a name-lane hit remains a separate source-card navigation result and does not enter passage RRF.
+Fuse each result key with Qdrant's default RRF exactly: `score(key) = Σ 1 / (2 + rank0)` over lanes containing
+it, using original zero-based lane ranks. In each bounded batch, apply the existing source-class preference once
+to the fused score, using the pinned catalogue memberships that match the exact request scope; for a source with
+several matching classes, use the highest-preference class deterministically. Sort by the adjusted score, then stable source/point
+ID, and retain each lane's membership/rank; do not infer signal tags from a fused score. This helper only fuses
+server-ranked lists and applies the existing class preference; it does not reimplement BM25 or semantic scoring.
+Different query windows append results in their own bounded order; scores from separate windows are not
+comparable or globally sorted.
+
+The disk FIFO carries `(query_window, bucket_interval)` work plus one lazy `open_next_query_window` task. Open
+issues the first query window against the root range. If any lane returns `B`, enqueue its two bucket halves;
+enqueue the next query-window task behind current work so further query text is explored fairly without reading
+or querying the entire string on Open. Each later query-window task reads only its next bounded UTF-8 window,
+records its exact range and runs that window's bounded root nomination. A window becomes covered only after that
+nomination ran. If every active lane for a window returns fewer than `B`, only that window's approximate
+nominations are exhausted; the query reader may still have more windows. A short ANN response is not an
+empty-corpus or exhaustive-search claim.
+
+Each continuation step removes one pending query-window opener or inclusive bucket task `[lo, hi]`, applies the
+same pinned view, selection and correlated membership filters to every active lane, adds
+`candidate_bucket ∈ [lo, hi]`, and requests at most `B` nominations per lane. RRF-fuse the bounded lane lists,
+recording their true per-lane ranks and query byte window, then append unseen result identities in that batch's
+final order. If any lane is full, split a non-singleton interval at
+`mid = lo + (hi - lo) / 2`, enqueue `[lo, mid]` then `[mid + 1, hi]`, even when every returned identity was
+already in the disk-backed seen set. If every active lane is short, end only approximate nominations for that
+interval. At a saturated singleton bucket, page Qdrant Scroll by point ID under the same view/membership and
+active kind filters; append unseen points as explicitly labelled frontier-exploration results in deterministic
+ID order with a display ordinal but no fabricated retrieval score until `next_page_offset` is null. Scroll handles hash collisions in that
+bucket; it is not a full-collection walk.
+
+`candidate_bucket` is the unsigned big-endian integer from the first four bytes of BLAKE3 over the stable 16-byte
+point ID, stored as an indexed Qdrant integer payload value. It is independent of ID ordering and spreads IDs across the finite interval space.
+The ID is immutable in the published generation. Qdrant's integer range filter accepts the inclusive bounds
+above, and its ID-ordered Scroll API returns a `next_page_offset` for keyset continuation; see the
+[range-filter API](https://qdrant.tech/documentation/search/filtering/#range) and
+[Scroll paging contract](https://qdrant.tech/documentation/manage-data/points/). Keep the bucket restriction in
+the candidate filter only. `idf.corpus` remains the same selected source-union, validity and point-kind
+population for every interval; never recalculate BM25 statistics over a bucket.
+
+Persist the FIFO frontier, query-reader byte/window cursor, seen point IDs, seen document/unit result keys,
+append-only result/evidence spool and any Scroll offset in one private per-session temporary redb store outside
+the data root and source/object namespaces. The owning session creates and removes it; it is derived query state,
+not CONTROL history, a root-layout entry or cross-process continuation state. One work step holds at most its
+bounded lane lists in memory (active-lanes × `B`) plus one query window. Commit the new spool
+rows, seen keys, consumed interval/window and child intervals/Scroll offset atomically before advancing the
+visible page cursor, so a state-write failure cannot consume work without preserving its nominations. A
+caller deadline, cancellation or explicit work budget pauses with the pending frontier/cursor intact; subsequent
+Continue resumes it. Return `query_coverage=partial` with the next query byte/window while any input window still
+lacks its initial root nomination; set it complete only after every byte belongs to a window whose root request
+actually ran. Keep this separate from `candidate_coverage=approximate_frontier_exhausted`: all query text may be
+covered while bucket nominations remain, and a completed approximate frontier does not imply corpus absence.
+`has_more` means stored undelivered results, deferred diversity entries, or pending candidate/query-window work;
+pending work alone does not prove additional matches. Once all windows have an
+initial nomination and all their bucket intervals are resolved, report approximate nomination exhaustion, never
+collection absence; complete inventory traversal and Exact retain their independent exhaustive paths. Disk state
+provides bounded-memory paging during the live window, not continuation after a process/session exit.
+
+Keep backend-nominated units that are temporarily deferred by passage diversity in a separate disk queue; they
+are not consumed or dropped. A per-source diversity target (default two) is applied to each output page as a
+preference: show other eligible sources first when available, then release deferred units when the page would
+otherwise underfill. Document mode instead emits one independent source card per source identity. Neither mode
+has a total result cap, and a source with more than two useful passages remains reachable on later pages.
+
+The emitted sequence is append-only. Later intervals can expose a candidate with a score that would have ranked
+above earlier output; do not sort or retract the prefix and do not promise frozen global rank. RRF scores are
+meaningful only inside the one bounded lane batch whose ranks produced them; keep the batch and lane ranks with
+the result and never compare them with later batches. Preserve the selected model profile for a window, while
+reporting when background vector coverage changed for newly queried intervals.
+
+The PublishedView captures the selected embedding-profile ID from its publication metadata. A model cutover uses
+the existing guarded publication path to commit the next reserved unused sequence `h > g` with a different profile ID; it does not need
+to rewrite source rows or every Qdrant payload. Keep the old named vector slot/model cache while any current,
+pending or pinned view/window can still query it. Reclaim it only after the existing publication cleanup can
+prove no such reference remains. Thus an old open window never queries B vectors using model-A's query embedding,
+and a profile switch cannot invalidate its continuation. The pinned PublishedView remains alive while the
+frontier can discover new candidates. After exhaustion, it may be released only once all returned evidence has
+exact durable binding rows. Keep the root shared guard through Close so captured page anchors remain safe for
+session Expand and stopped-root collection cannot reclaim their objects early; a standalone Read ref obtains its
+own request guard and remains usable after process exit while its retained binding is available. The temporary
+spool is not a reusable locator and does not promise cross-exit continuation. Spooling current hits alone never
+stands in for the rest of a live view.
+
+Do not turn scoped discovery into a growing ID exclusion list, deep offset, enlarged global top-N, or hidden
+whole-corpus scan at Open. Qdrant range filters, bounded QueryPoints/RRF, and ID-keyset Scroll provide every
+backend primitive used here; `QueryGroups` has no offset and its short page is not proof of absence.
+
+## Current consumer and usage (legacy fixed-window wire)
 
     eliot-search session --data-root ROOT [--qdrant-url URL] [--config-file PATH] [--daemon PATH]
 
@@ -29,14 +138,14 @@ WindowQuery.mode is search, raw or decoded_utf8, with its existing request paylo
 Qdrant endpoint. Open is accepted once per child; a new original query requires a new session. Data request
 IDs are nonzero and increase; Cancel names correlated active work rather than creating another data request.
 
-## Fixed window and paging
+## Existing fixed window and paging (replacement target)
 
-Open executes the original query once and retains its final-order prefix of at most 64 entries, its pinned
-PublishedView, cursor and source bindings. Exact total found_matches/scanning facts remain separate from
-retained_items; Continue never promises all Exact matches beyond this original prefix or rescans/repins.
-Open/Continue page_size is 1..64, default 16. Pages expose window_id, start_index, next_index, original summary,
-whole WindowEntry values with zero-based item_index, has_more and page_stop. Frame-size cuts retain whole items
-under the existing 8 MiB total cap. has_more concerns stored entries, not unbounded matches.
+The legacy implementation runs the original query once and retains a final-order prefix of at most 64 entries.
+Its `page_size` and frame cap are transport details for that implementation, while its retained prefix and fixed
+expiry are the behavior W3 replaces. The selected design above retains every caller-requested page on disk and
+continues bounded candidate discovery until the caller stops or approximate frontier work is exhausted. Exact
+`found_matches`/scan facts remain separate from Search nominations. The frame/page boundary commits a cursor;
+it never truncates the total result stream.
 
 Open's optional include_summary defaults false for legacy SDK/wire callers; the current CLI enables it.
 When requested, WindowSummary.corpus contains the original QuerySummary from the pinned RO snapshot. It is
@@ -49,10 +158,10 @@ original captured Source locator, with live_status: not_checked or typed Unavail
 live filesystem or latest source head. Annotation bytes count toward existing private frame/page budgets and
 may be unavailable for output size. SourceId/ObjectRefs/ranges and scan facts remain authoritative.
 
-The fixed TTL starts at accepted Open BEFORE query work/root acquisition/pinning; default and maximum are
-120000 ms. Access, Continue and Expand never renew it. Each operation's remaining_ms is also bounded by the
-original window expiry. Later source/preparation changes cannot replace the pinned inventory or representation.
-Only completely flushed pages commit cursor/emitted indexes. One-shot results have no reusable locator.
+The legacy fixed TTL starts before Open and is capped at 120000 ms. W3 removes that forced maximum and ties each
+operation to its caller-chosen deadline/cancellation. Keep the pinned view for as long as new frontier work can
+resolve candidates; caller pause/Continue does not repin or change scope. Only a fully committed output page
+advances its visible cursor. A standalone exact Read ref remains usable without retaining a Search window.
 
 ## Expansion
 
@@ -84,9 +193,11 @@ command and leaves the session usable. The CLI identifies such a record with ori
 daemon SessionReply. Any such failure makes aggregate CLI exit 2 even when later operations/Close succeed
 and the daemon exits 0.
 
-Expiry, EOF/disconnect and Close cancel/join active work, release the root/view and finish/reap the child;
-the implemented expiry/shutdown path also services output backpressure. No detached timeout worker, durable
-resume, renewal, grants or second state platform is added. Runtime qualification is limited as recorded below.
+Legacy expiry, EOF/disconnect and Close cancel/join active work, release the root/view and finish/reap the child;
+the implemented expiry/shutdown path also services output backpressure. In the selected design, EOF/Close stops
+frontier discovery and releases the pinned view after pending work is explicitly abandoned; it does not erase
+already spooled exact bindings. No detached timeout worker, grant system or second index/registry platform is
+added. Runtime qualification is limited as recorded below.
 
 ## MCP consumer status
 

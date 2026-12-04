@@ -13,7 +13,9 @@ raw ranges/hex and separate scan/presentation accounting. Retained DecodedUtf8 a
 [decoded_exact.rs](../../bins/eliot-searchd/src/decoded_exact.rs): saved Prepared UTF-8 plus verified Source,
 identity byte map, both refs/ranges and exact text. It neither decodes/materializes input on demand nor
 normalizes/reprepares it. The connected [session/window consumer](search-continuation/FUNCTIONS.md) retains
-that original view/order for Continue/Expand and fixed expiry; qualification scope is recorded in the registry.
+that original view for Continue/Expand; its fixed top-64/TTL behavior is the legacy implementation replaced by
+the selected [W3/W4 disk frontier](search-continuation/FUNCTIONS.md#selected-w3w4-continuation-contract).
+Qualification scope is recorded in the registry.
 Extracted has no real producer/implemented route, and arbitrary non-UTF-8 needles remain unsupported.
 There is no authentication/grant/revocation system in
 [the local product](../../docs/architecture/LOCAL_SCOPE.md).
@@ -42,16 +44,61 @@ session locators. A citation establishes provenance, not relevance, uniqueness o
 Do not copy schema/default tables here. Changing request scoring alone does not rebuild the physical index.
 Free-text ranking is not a hidden Boolean/phrase/exact-identifier grammar; byte spelling uses retained-source Exact.
 The [source-class profile](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#query-scoring-profile)
-keeps primary code, documentation and vendored candidates in the same selected population while weighting their ranks.
-Current ranked results retain at most two units from each registered source; limit counts units, not documents.
-Ranked responses carry an excerpt of up to 512 verified UTF-8 bytes with an absolute source range inside
-the cited unit. Open a live [window](search-continuation/FUNCTIONS.md) to expand context around an emitted excerpt.
+keeps primary code, documentation and vendored candidates in the same selected population. Unit-weight RRF
+(`k=2`) forms each batch's base score; apply the existing class preference once after fusion, using only class
+facts from pinned catalogue memberships that matched the request. If a source has several matching classes, use
+the most-preferred class deterministically. Exact scoped paths/basenames take catalogue priority.
+The request declares its result unit. The shipped handler ranks body units and currently returns at most two
+units per source. W3 replaces that window-wide behavior with a per-page diversity target (default two); deferred
+units stay in the spool and remain reachable on later pages. W4 document mode returns one source-card result per
+canonical source identity. For each lane, body/semantic points first reduce to the best-ranked point per source
+at its original returned rank; RRF then fuses lanes on that canonical identity, so repeated units cannot inflate
+one file's score. A matched
+unit may provide a verified passage for its card; a name-only hit has location/status only. Passage mode fuses
+body/semantic lanes by unit point identity and can discover every nominated unit. Neither mode has a total result
+cap; a transport page and the caller's decision to stop are separate.
+
+W4 searches names on one shared `source_card` point per `(SourceNamespaceId, SourceId)`, separately from prepared
+body units. Its `name_text` contains source-global basename, available extracted title/authors and actual identifier
+fields once; native tokenization supplies components. It never contains membership-relative path strings. Cards exist for empty, binary, unsupported and
+failed-extraction inputs. A name/path result carries only the location(s) of membership(s) matching the request
+and the source's processing status; it has no
+fabricated quote, excerpt range or Read ref. Resolve exact full path, exact basename and path-prefix requests
+through the pinned catalogue and selected membership before ranking; preserve all ambiguous matches as explicit
+choices. Fuzzy name ranking uses only source-global name fields; it does not treat membership paths as fuzzy text.
+Keep provenance distinct between a direct catalogue path/membership match and a fuzzy `name_text` lane nomination.
+For unknown names/keywords, a caller can start from collection
+orientation and authored guide cues or ask a natural-language meaning query; structure and links guide the next
+Read without requiring an invented keyword. Purpose/why passages are ordinary verified source text, not inferred
+intent metadata.
+
+Ranked responses carry an excerpt of up to 512 verified UTF-8 bytes with an absolute range inside the cited unit.
+For semantic nominations, the unit-level multivector score is not itself an excerpt location: use the cached
+full-precision passage vectors and their exact saved byte ranges to choose the local best passage, then verify and
+emit that same passage range. A no-literal-overlap semantic hit may not fall back to the unit start. The bridge
+preserves lane memberships/ranks for any emitted name/body/semantic signal tags; a fused score alone does not
+establish which lane matched.
+
+One query/window selects exactly one compatible vector model profile. If no selected point has eligible vectors,
+report `lexical_only`; when some sources lack vectors, report `partial_hybrid` with the missing coverage; report
+`full_hybrid` only when the selected scope is covered. New background vectors can affect nominations in later
+continuation batches, but they do not reorder the already returned prefix or create a frozen global ranking.
+Model A and B vectors never share one semantic lane merely because dimensions match.
+
+Long input queries use bounded UTF-8 windows and retain each window's exact query-byte range. For E5, tokenize
+each query window with the selected profile and include `query: ` plus special tokens in its 512-token budget;
+split at token-safe boundaries and continue through the remaining query tail instead of truncating. Each window
+gets its own bounded lane nominations and RRF batch. `query_coverage` becomes complete only when every input
+window has actually run its initial root nomination; this is separate from approximate candidate-frontier
+exhaustion. Results retain the window range that nominated them, and scores across windows are not comparable or
+globally sorted.
 
 ## Scope and IDF
 
 Current SearchRequest has query/limit only; source IDs and saved path/class scope are implemented for Exact.
-General ranked scoping is [next product work](../../docs/implementation/README.md#next-product-work), not an
-existing Search handler. The following rules govern its implementation as well as the scoped Exact path.
+W4 adds stable CollectionId membership selection to ranked Search, with path/class conditions correlated against
+the same nested membership object. The following rules govern that selected scope and the current scoped Exact
+path.
 
 [Selection](search-access/FUNCTIONS.md) owns base population versus request-only candidate narrowing.
 Default is not explicit empty. Unknown/incomplete selection never widens. The complete collection may need no
@@ -66,9 +113,11 @@ returning quoted text uses the retained reader. Measure actual integrity/read co
 
 ## Ranking and completeness
 
-Preserve final ranking. Ordinary bounded top-k is not an exhaustive denominator or complete negative. Do not add
-exact-count/refill/proof machinery to make it look complete. [Exact](search-exact/FUNCTIONS.md) scans its declared
-retained inventory independently and names representation, coverage and gaps.
+Preserve each bounded lane batch's RRF order and lane ranks. Scores from different continuation intervals or
+different vector-coverage states are not globally comparable; continuation appends newly discovered batches and
+never reorders an emitted prefix. Bounded top-k/ANN nominations are not an exhaustive denominator or complete
+negative. Do not add exact-count/refill/proof machinery to make them look complete. [Exact](search-exact/FUNCTIONS.md)
+scans its declared retained inventory independently and names representation, coverage and gaps.
 
 ## Required navigation and later producers
 
@@ -93,6 +142,22 @@ Keep the current passage Search and its verified excerpts, count meaning and win
 read ref from its actual Prepared ObjectRef; ship the emitter and reader together. A caller can then read a known
 range after session exit, without rerunning Search or keeping a window alive. Exact/outline/location producers can
 emit the same ref when they have an actual supported Prepared artifact. Raw-only/gap results cannot invent one.
+
+W12a stores machine-readable citations in an optional fenced `eliot-citations` block inside the ordinary Markdown
+note. The versioned JSON Lines block has one header record and one record per citation with a human-readable
+path, the exact emitted `r1` Read ref and its half-open range. The block travels with the note if the file moves;
+the path is for display/navigation and never replaces the retained reference. Reuse the exact Read-ref parser and
+range validation above. During note import/indexing, derive CONTROL citation rows keyed by note
+`(SourceNamespaceId, SourceId, revision)` for staleness and lookup. Those rows are rebuildable from the note block;
+they are not the sole citation binding and do not create a new service or wire protocol. Parse the block as
+machine metadata rather than body/name search text so opaque object digests do not pollute note retrieval; keep
+its original byte range readable if a user requests it.
+
+The Read ref resolves to its exact `(SourceNamespaceId, SourceId, Prepared ObjectRef, representation)` binding;
+the stored range identifies the cited bytes. Compare that target source revision with current state only to mark
+the note changed, deleted, unavailable or unchecked. Never retarget an old citation to the latest head. The saved
+inputs can be checked for staleness but do not prove that a note found every dependency or that its claims are
+supported. An ordinary mutable Markdown link without the block remains navigation, not proof of a cited revision.
 
 A future location-only projection may avoid body I/O when a task only needs locations; a useful verified excerpt
 may save another call. Choose by the complete task, not a universal metadata-only rule. Document grouping is an

@@ -1,7 +1,8 @@
 # ELIOT Search agent packages
 
 This folder contains package source and templates, not active client configuration or installation proof.
-The canonical [skill](skills/eliot-search/SKILL.md) is shared; the single Rust
+Current packages contain the MCP, daemon and operator CLI binaries, but not Qdrant. The canonical
+[skill](skills/eliot-search/SKILL.md) is shared; the single Rust
 [MCP consumer](../../bins/eliot-search-mcp/src/entry.rs) uses sibling eliot-searchd.exe through the existing SDK.
 
 ## Build artifacts after the matching Release build
@@ -26,8 +27,10 @@ $packageOptions = @{
 & .\integrations\eliot-search\scripts\build-packages.ps1 @packageOptions
 ~~~
 
-Pass QdrantUrl explicitly for an operational ranked-search build. Without it, Raw/Decoded tools remain
-possible but ranked operations return MCP_QDRANT_URL_REQUIRED. There is no guessed endpoint default.
+For current operational ranked search, pass QdrantUrl explicitly; without it, Raw/Decoded tools remain possible
+but ranked operations return MCP_QDRANT_URL_REQUIRED. W2 will package Qdrant and make a root-owned local
+endpoint available when no URL is supplied. An explicit URL remains operator-owned connect-or-error and is never
+replaced by the managed server. There is no guessed endpoint default.
 The actual launcher accepts required absolute --data-root, optional --qdrant-url and optional --daemon;
 the package relies on the two sibling binaries instead of embedding a daemon override. Source-info annotations
 default on in MCP query schemas; there is no source-info launcher flag or public source_info RPC.
@@ -57,6 +60,11 @@ OutputDirectory/
   eliot-search-skill.zip
 ~~~
 
+This is the current output layout. W2 extends every packaged route that supports managed ranked search with the
+compatible Qdrant executable beside `eliot-searchd.exe` (including `plugin/bin/qdrant.exe` and the MCPB
+`server/qdrant.exe`). The package carries the program only; Qdrant storage and runtime state remain per data root
+and per-user storage locations, never in the package.
+
 The plugin manifest uses the [Agent Plugins format](https://developers.openai.com/plugins/build/plugins).
 The generated mcp.json has an absolute command targeting its own packaged plugin/bin binary. It is
 MACHINE-BOUND to this output location and DataRoot/URL, not a relocatable plugin ZIP. Keep that plugin folder
@@ -71,7 +79,9 @@ mcp.json is not an OpenCode, Claude or Antigravity config file to copy wholesale
 
 The [Desktop template](desktop/manifest.template.json) uses
 [MCPB 0.3 binary format](https://github.com/modelcontextprotocol/mcpb/blob/main/MANIFEST.md).
-The .mcpb has exactly manifest.json plus server/eliot-search-mcp.exe and sibling server/eliot-searchd.exe.
+The current .mcpb has exactly manifest.json plus server/eliot-search-mcp.exe and sibling
+server/eliot-searchd.exe. W2 adds server/qdrant.exe so the MCPB ranked-search route can start its managed local
+backend on a fresh installation.
 Only its executable path uses the documented MCPB extension-directory substitution. DataRoot and optional
 Qdrant URL are literal arguments, so this package binds that local dataset/endpoint. It contains no dataset
 objects, CONTROL, credentials, Qdrant storage, Node/Python service or runtime installer.
@@ -91,9 +101,12 @@ $packagedDaemon = 'C:\example\agent-packages\eliot-search-operator-root\plugin\b
 & $operator watch --data-root 'C:\example\search-data' --qdrant-url 'http://127.0.0.1:6334' --daemon $packagedDaemon
 ~~~
 
-Initialize once for a new root; do not initialize an existing one. Qdrant is operator-started and separately
-owned. Watch is optional foreground work, not an OS service; ROOT_BUSY during an active refresh is expected,
-while watch idle releases the root. MCP windows also retain the root until closed/expired. See the
+Initialize once for a new root; do not initialize an existing one. Current Qdrant is operator-started and
+separately owned; after W2, an omitted URL uses the managed local backend and an explicit URL remains
+operator-owned. Watch is currently optional foreground work, not an OS service; W8 adds a separate shared
+root-owned freshness worker and does not turn `watch` into the singleton-election mechanism. Current ROOT_BUSY
+during an active refresh is expected, while watch idle releases the root; W3 changes reader/writer concurrency.
+MCP windows also retain the root until closed/expired. See the
 [operator guide](../../QUICKSTART.md#index-and-search). Explicit --daemon prevents an existing environment
 override from selecting another daemon without modifying that profile. No global PATH or checkout working
 directory is required.

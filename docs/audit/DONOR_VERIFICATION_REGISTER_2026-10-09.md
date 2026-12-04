@@ -174,6 +174,38 @@ same result. In `SingleWriter` mode the vendored `ReadOnlyDatabase::has_persiste
 returned "The storage backend does not support this operation", so initialization and stopped-root maintenance,
 which call it, keep `ExclusiveWriter`.
 
+### Continuation and scope API review, 2026-12-04
+
+Documentation/source inspection only; no new Qdrant execution is claimed. The small probes above do not qualify
+pagination, full-source closure, recovery or ranking quality. The selected W3/W4 recipe supersedes their example
+source-wide update and `query/groups` choice.
+
+- [Grouped queries](https://api.qdrant.tech/api-reference/search/query-points-groups) have no paging offset.
+  [Search pagination](https://qdrant.tech/documentation/search/search/) warns of ANN repeats/skips and deeper
+  offset work; [hybrid prefetch](https://qdrant.tech/documentation/search/hybrid-queries/) must cover offset+limit.
+- [QueryPoints](https://api.qdrant.tech/api-reference/search/query-points) supports bounded nominations and
+  [integer-payload ranges](https://qdrant.tech/documentation/search/filtering/#range). W4 indexes a u32 hash of
+  the full point ID for range subdivision; raw ID prefixes are generation-constant in today's ELIOT minting.
+  [Scroll](https://qdrant.tech/documentation/manage-data/points/#scroll-points) provides ID-keyset pages for a
+  saturated singleton bucket. This supports the chosen mechanism, not a measured ELIOT continuation result.
+- [QueryBatchPoints](https://api.qdrant.tech/api-reference/search/query-batch-points) returns independent lane
+  lists in one round trip. W4/W5 use their bounded ranks for private RRF and real lane attribution; an already
+  fused ScoredPoint score does not report which prefetch ranks contributed. No local BM25 engine is selected.
+- [Nested filters](https://qdrant.tech/documentation/tutorials-search-engineering/index-dynamic-payloads/#tie-key-to-value-with-a-nested-filter)
+  keep collection/path/class conditions within one membership object. Separate array-field conditions can match
+  different elements. Bucket/candidate narrowing must not replace the base-population filter of `idf.corpus`.
+- [CreateVectorName](https://api.qdrant.tech/api-reference/collections/create-vector-name) adds a vector schema;
+  `UpdateCollection.vectors_config` changes parameters of an existing name. In the exact v1.20.0 server,
+  [VectorsConfig default/empty](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/collection/src/operations/types.rs)
+  is `Multi(empty)`, and [create_named_vector](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/collection/src/collection/vector_name_schema.rs)
+  inserts the new name into that map. Thus the selected vectorless baseline can gain its first semantic slot
+  without copying all text points. The pinned 1.20.0 SDK exposes `create_vector_name` and multivector creation
+  configuration; per-slot quantization is set/read back separately. This is source/API inspection, not an ELIOT
+  migration or old-window execution result. Compatible additive slots are distinct from incompatible schema changes.
+
+The [continuation owner](../../crates/search-query/search-continuation/FUNCTIONS.md) specifies append-only
+discovery, disk state, lifetime and approximate exhaustion. Later behavior cases belong to the existing checklist.
+
 <a id="semantic-donors"></a>
 ## Semantic donors
 

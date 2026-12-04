@@ -5,8 +5,9 @@ Read [FUNCTIONS.md](FUNCTIONS.md) and the affected [publication recipe](../searc
 The current concrete assembler lives in the daemon/CONTROL paths linked by the recipe. This directory remains
 policy-only after source retirement; no compatibility planner or fixture API is required by Q1.
 
-Stage 2/3A builds complete bounded pages with actual retrieval text, evidence bindings and generation-bound IDs.
-Do not require old/new matching, stable cross-generation IDs, sequence or closure. Query-time k/b never changes
+Stage 2/3A builds complete bounded pages with actual retrieval text, evidence bindings and physical-generation-
+bound IDs. Stage 3B replaces every point for a changed source using durable exact close-ID and insert pages; it
+does not retain old/new matching or occurrence matching within that source. Query-time k/b never changes
 projection identity or causes a rebuild; the lexical owner separates physical and query profiles.
 
 Trace current callers before deleting the old proof/whole-plan APIs and move surviving consumers together.

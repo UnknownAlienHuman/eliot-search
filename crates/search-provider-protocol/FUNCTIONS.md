@@ -3,6 +3,46 @@
 > Bounds on sources, objects, results, queries and time stated below describe current code. They are ceilings
 > that [W3](../../docs/implementation/README.md#w3) removes; do not keep or extend them. The 8 MiB frame stays as the transport page size.
 
+<a id="selected-wire-cutover"></a>
+## Selected wire cutover — W1, W3d and W4/W5
+
+The actual shapes below remain current until their connected replacement lands. Move DTO/codec/client/daemon/
+CLI/MCP/schema consumers together; do not introduce a hidden old-width validator behind the new request.
+
+- Separate physical generation, logical publication sequence and immutable point identity. W3 points can
+  survive later publications; validation must not require point birth to equal the terminal publication.
+- Counts, page size and per-page diversity replace the current `u8`/64 and whole-window per-source ceilings.
+  Checked conversion and allocation failure are not permission to clip a valid larger request. A page carries
+  exact delivered progress, remaining work and the continuation owner's order/exhaustion semantics.
+- Large literals, selection lists or batches use staged request pages on the same framed connection before
+  execution; each page keeps the request correlation and original deadline. Cancellation/EOF discards uncommitted
+  staging. Do not turn the 8 MiB page into a maximum semantic query or source set, nor add a second transport or
+  generic upload service. Model-sized query pieces retain their coverage; Exact preserves the full literal.
+  CLI file/stream inputs and MCP `query_ref`/`literal_ref` or a retained batch-manifest reference feed this same
+  staged request path through the retained reader. Outer RPC framing stays finite without limiting the user
+  payload; references are exact retained inputs, not permission for arbitrary live-path reads.
+- Add a `SearchItem` variant `source_location` for metadata-only name/path/processing results. It carries source
+  identity and matched membership/location/status, without `EvidenceMetadata`, body ObjectRefs or a fabricated
+  range/excerpt. A document with an actual nominated verified passage may use the evidence `hit` variant. Result
+  mode still counts source identities in document mode and unit identities in passage mode.
+  Passage hits bind their selected verified range; W5 records signal provenance and semantic coverage/profile.
+  Names, paths and classes remain correlated to the same collection membership.
+- Preserve a contiguous display ordinal separately from an optional score and its order provenance. Exact
+  catalogue matches and ID-keyset Scroll exploration are unscored; do not invent a finite `f32` to satisfy the
+  current hit DTO. RRF scores describe their one nomination batch, not a globally comparable rank across pages.
+  A location identifies the selected membership and whether it matched a scoped catalogue path or global name
+  field; a membership from another collection cannot supply its claimed path match.
+- Use the existing complete-terminal-before-cursor-commit rule for disk-backed result/frontier state. No partial
+  frame can advance discovery or hide a deferred passage. `has_more` means pending work or stored output, not a
+  promise that unseen matches exist. Approximate frontier exhaustion is distinct from complete Exact coverage.
+- Standalone W1 Read references remain usable outside a session; query continuation remains session-owned.
+  Caller deadlines/lifetimes have no artificial fixed maximum. Expired/cancelled/unfinished state is explicit;
+  direct retained reads never silently substitute a current revision.
+
+See the [query continuation owner](../search-query/search-continuation/FUNCTIONS.md) for the candidate algorithm
+and [Read contract](../search-query/README.md#first-public-contract) for retained targets. These are selected
+future consumers, not claims that the current wire already implements them.
+
 ## Actual API
 
 `SearchRequest { query, limit }` is shared by CLI and daemon. `ClientFrame` has JSON tag `type`:

@@ -11,12 +11,15 @@ SDK/server choice and gRPC endpoint; [root Quickstart](../../QUICKSTART.md) owns
 ## Baseline product mode
 
 ELIOT connects through the [local bridge](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#local-connection).
-An explicitly configured `--qdrant-url` that answers is used as it is. Otherwise ELIOT starts the packaged Qdrant
-with loopback listeners, its configuration and endpoint file under the data root and its storage in a short
-per-user directory (deep storage paths failed on Windows), as [W2](../implementation/README.md#w2) specifies;
-until W2 lands the operator starts Qdrant. No mode selector, server
-download, generated credential, lease or receipt. A pre-existing key is passed privately only when required.
-No remote/anonymous fallback on connection failure.
+**Current implementation:** CLI/MCP ranked operations use an explicitly configured same-host `--qdrant-url`; the
+operator starts and owns Qdrant. Current package outputs do not include the Qdrant binary.
+
+**Selected W2 extension, not yet implemented:** package a compatible Qdrant binary and start it on demand for a
+root-managed endpoint when no URL override is supplied. An explicit `--qdrant-url` remains operator-owned:
+connect or report failure, with no managed-server fallback. The exact process/storage ownership, creation
+identity, collision handling, diagnostics and stop order are specified in the [W2 contract](../implementation/README.md#w2);
+this page owns the Windows path constraint and execution evidence, not a second lifecycle algorithm. No remote
+fallback or Qdrant Edge mode is selected.
 
 The previous illustrative ELIOT TOML was not an implemented schema. Do not copy it into production settings.
 The actual consumer accepts explicit --qdrant-url input; this does not make the old illustrative TOML schema valid.
@@ -24,16 +27,18 @@ Configuration fields without consumers remain rejected.
 
 ## Windows evidence required for Qdrant 1.20
 
-Once the connected product exists, record exact server origin/version/bytes, Rust client version, platform and
-commands. Verify the stage's actual collection/schema, first build/query, retained excerpt and honest failures.
-Restart/old-view/cleanup/resource cases join their delivery stages; do not run a broad qualification platform as
-a prerequisite for writing the first path. Linux API/source inspection is not Windows execution.
+For current bridge use, record exact server origin/version/bytes, Rust client version, platform and commands.
+When W2 lands, also verify packaged-process start, storage binding, first managed build/query, concurrent startup,
+diagnostics and verified stop on Windows. Restart/old-view/cleanup/resource cases join their delivery stages; do
+not run a broad qualification platform as a prerequisite for writing the first path. Linux API/source inspection
+is not Windows execution.
 
 <a id="optional-managed-child-mode"></a>
 ## On-demand server start
 
-Selected in [W2](../implementation/README.md#w2). The [supervisor removal map](../../crates/search-index-qdrant/search-qdrant-supervisor/FUNCTIONS.md)
-owns the old source boundary; the W2 start must not revive its leases, receipts or state machines.
+Selected in [W2](../implementation/README.md#w2), but not yet connected. The
+[supervisor removal map](../../crates/search-index-qdrant/search-qdrant-supervisor/FUNCTIONS.md) records the old
+source boundary; W2 must not revive its leases, receipts or state machines.
 
 ## Qdrant Edge
 

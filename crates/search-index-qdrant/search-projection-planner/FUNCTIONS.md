@@ -14,8 +14,10 @@ Q1's actual assembler is [stage_source/stage_complete_page](../../../bins/eliot-
 with the [bounded CONTROL page codec](../../search-control-redb/src/publication/codec.rs).
 It consumes verified saved UTF-8 descriptors, persists complete unit text, and checks both actual durable page
 bytes and the bridge's real SDK encoded request size before persistence. Units are split between pages only.
-Point IDs contain generation sequence and global point ordinal; collision/contiguity and retained source/input/
-Prepared/unit/range bindings are checked by staging and the complete RO graph validator. SourceId is never an ordinal.
+Stage 2/3A point IDs are bound to their never-reused physical generation and collection-wide ordinal; collision/
+contiguity and retained source/input/Prepared/unit/range bindings are checked by staging and the complete RO
+graph validator. Stage 3B uses a distinct PublicationSeq and a per-physical-generation durable point-ID
+high-water. Live point count is not the ID high-water. SourceId is never an ordinal.
 No planner crate, full-plan object, vector or alias producer was restored.
 
 ## Current source seam
@@ -48,7 +50,8 @@ value trees, full-manifest caches or a baseline retain/close plan.
 The [lexical owner](../../search-lexical/FUNCTIONS.md) defines these separately:
 
 - Physical profile: retrieval-text composition, tokenizer/index/resource settings and payload/filter schema.
-  A physical-profile change creates a fresh generation.
+  An incompatible physical-profile change creates a fresh generation; W5's compatible additive vector slots
+  follow the bridge's explicit schema operation without changing text-point identity.
 - Query scoring: request-time BM25 k/b. Changing only k/b does not change projection input, point identity,
   pending build, physical collection or durable current view.
 
@@ -56,18 +59,27 @@ The bridge owns vendor schema conversion. Baseline pages contain no sparse BM25 
 avg_len or locally generated identifier aliases.
 
 <a id="stage-3b--only-after-failed-stage-3a-budgets"></a>
-## Stage 3B — per-source delta
+## Stage 3B — complete replacement of changed sources
 
 The [delivery sequence](../../../docs/implementation/README.md#3b-measured-incremental-publication) selects the
-source-local delta in W3. Compare bounded old/new descriptors within the same source/context, sort by point ID, and merge the
-old source-prefix evidence into retain/create/fixed-close operations with complete-source evidence changes.
+per-source delta in W3. A changed text projection has no retained unit occurrences: stream every exact old text
+point ID from its per-source current-point pages into durable ordered `close_ids`, then stream all new units into
+durable `insert_pages`. Added sources have no text closes; removed, Empty and Gap outcomes have no text inserts.
+Catalogue members still have source cards when empty, unsupported or unavailable. Close/replace a changed
+metadata card by its exact ID in the same pending delta; a failed refresh can update its status while preserving
+the prior served text projection. Remove the card only after confirmed removal of the source's last membership.
+Unchanged sources keep their existing point IDs and evidence intervals. No unit/text/ordinal matching or `O(m log m)`
+whole-delta map is needed.
 
-Reuse only unambiguous one-old/one-new occurrences with identical retrieval input/context. Equal text or ordinal
-alone is not continuity. Ambiguous/unmatched units receive births fixed in the persisted pending delta;
-disappear/reappear never reopens a closed interval. Preserve actual text/payload for replay.
+Use a bounded descriptor cursor and one source segment/page at a time. The delta pages are fixed and sealed
+before Qdrant effects, include exact point IDs and evidence, and survive restart unchanged. No source-size or
+delta-size trigger may create an explicit gap or force a size-based whole-corpus rebuild. An incompatible physical
+profile change still uses the complete-generation path. Content-derived prepared output or embeddings may be
+reused only under a key binding all input bytes and output-affecting settings/model identity; every replacement
+point still gets new identity/evidence for its source binding.
 
-Memory/cost is O(m log m + o) for m new/o old units plus bounded output, not constant. Validate the complete delta
-before effects. An oversized delta uses a fresh generation or explicit gap. Custom per-source shards are not used.
+No custom per-source shards are used. Publication remains one physical Qdrant collection per physical profile,
+with PublicationSeq validity intervals across its point updates.
 
 ## Removal and verification
 

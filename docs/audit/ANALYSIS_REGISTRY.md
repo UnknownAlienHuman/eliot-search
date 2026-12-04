@@ -12,9 +12,10 @@ changes the selected implementation. Detailed measurements and handoffs remain i
 Connect the real consumers through protocol/client and CLI/MCP and update schemas/examples/Skill with the
 handler. Do not preload completed stages, donor audits or this page's evidence index.
 
-Then take the [planned order](../implementation/README.md#next-product-work): W2, ELIOT starts its packaged Qdrant;
-W3, shared readers, per-source publication and removal of every size or count ceiling; then names and scope,
-semantic discovery, structure, documents, code relations, history and notes.
+Then use the [dependencies](../implementation/README.md#dependencies-and-first-useful-result): W2 packaged Qdrant;
+W3a shared readers, W3b paged catalogue/segmented evidence, W3c source-local publication and W3d continuation;
+join names/scope, semantic discovery and structure into one useful agent task. W12a notes/initial map follow W6;
+documents and code depth need not wait for each other or for every language/history producer.
 
 Direct Read, name and scoped discovery, semantic discovery, structure, document extraction, code relations,
 history and notes are unimplemented. Prepared v1 has no outline/link records and only UTF-8 text is prepared.
@@ -43,6 +44,13 @@ Qdrant, redb and immutable objects stay the selected implementation; the plan ex
 source-object caps, UTF-8 identity preparation, whole-generation publication, whole-object verification and
 exclusive root ownership are defects scheduled in W3 and W7. Larger mixed corpora, concurrent readers/updates and
 the new handlers are not covered by the earlier V1/AD1 runs.
+
+Implementation-readiness review, 2026-12-04: the plan selects full replacement of changed-source points with exact
+paged IDs, bounded discovery continuation, catalogue entries independent of text, correlated collection membership,
+passage-specific semantic evidence, compatible vector profiles, one background root owner and version-bound note
+citations. Owning recipes and active issue instructions must agree. This is a documentation correction: W1–W12
+remain unimplemented; no compiler, runtime or relevance PASS is implied. During implementation use narrow
+check/Clippy; the working-product qualification cases remain in the existing checklist.
 
 The [package register](WORKSPACE_MEMBER_DISPOSITION_2026-10-21.md#package-register) is needed only for an actual
 package/dependency change. Existing issues track this work; this page does not create a parallel task system.

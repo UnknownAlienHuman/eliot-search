@@ -30,6 +30,27 @@ Missing returned objects become explicit gaps; corrupt objects or contradictory 
 source bodies are not read. The protocol preserves whole cards under its 8 MiB frame cap; this is bounded top-k,
 not an exhaustive negative. Nonidentity transformed-coordinate rules below remain later obligations.
 
+## Semantic winning-passage evidence (W5)
+
+A Qdrant multivector nomination identifies a unit and returns its MaxSim score; it does not identify which saved
+passage supplied the maximum. Do not turn that unit-level score into an excerpt by choosing the first 512 bytes
+or the first literal-overlap span. A semantic-only hit can have no literal overlap at all.
+
+For each nominated unit, load the content-derived cache entry for the exact prepared text digest and selected
+embedding profile. It contains the full-precision passage vectors and their exact half-open UTF-8 ranges in the
+Prepared representation. Reuse the encoded vector of the exact bounded query window that nominated this unit,
+with the same pinned model/tokenizer/query-prefix/pooling/normalization profile; keep that query-byte range in
+provenance instead of re-encoding an arbitrarily long whole request. Score each cached passage vector locally and select the maximum with a deterministic
+range tie-break. Use that winning range to choose the displayed excerpt, verify the bytes through the ordinary
+retained-reader path, and bind the citation/Read ref to the same range. If the cache or exact profile vector is
+unavailable, do not label the hit semantic or invent a passage; keep any independently verified lexical result
+and report the missing semantic evidence.
+
+The local full-precision winner is the evidence location for the nominated unit. When Qdrant stored an int8
+quantized multivector, its MaxSim winner/score may differ; preserve the server rank separately and do not claim
+that local rescoring reproduces it. A valid semantic candidate still has a concrete retained passage location,
+even when it has no literal query-term overlap.
+
 ## Retired behavior (historical)
 
 The [prior owner record](https://github.com/UnknownAlienHuman/eliot-search/blob/497b8fd67f79c2b732810f346e25019714778e50/crates/search-query/search-candidate-validator/FUNCTIONS.md#retired-behavior-historical)
@@ -49,7 +70,7 @@ resolve_evidence(
 ```
 
 1. Validate route, generation, profile, selected scope and stable point identity against the pinned view.
-2. Point-read the exact authoritative `(source_id, point_id)` row from that view's redb snapshot. The source ID
+2. Point-read the exact authoritative `(source_namespace_id, source_id, point_id)` row from that view's redb snapshot. The source ID
    in Qdrant is only a routing hint. On a miss, do not search another source or the latest view.
 3. Obtain the exact retained source/prepared `ObjectRef`, revision, representation, occurrence and ranges from
    that row.

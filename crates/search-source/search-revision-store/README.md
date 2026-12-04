@@ -1,5 +1,8 @@
 # Immutable plain-object store
 
-This owner stores exact Source bytes and complete Prepared artifacts beneath PlainRootGuard.object_dir using the root owner's same-parent no-clobber publisher, version/kind, exact byte length and maintained BLAKE3.
+This owner stores immutable Source bytes and Prepared artifacts beneath PlainRootGuard.object_dir using the root
+owner's no-clobber publisher, versioned content commitments and exact logical byte length. V1 remains readable;
+W3 v2 streams segment and manifest objects under fixed page-buffer bounds without a logical object-size cap.
 
-store_object borrows a slice and read_object verifies the final retained object's length/hash before CONTROL may install a source or preparation head. Old objects remain immutable when a head advances. See [FUNCTIONS.md](FUNCTIONS.md) for explicit Source/Prepared bounds and actual daemon consumers.
+Old objects remain immutable when a head advances. See [FUNCTIONS.md](FUNCTIONS.md) for the object graph,
+streaming APIs, verification and GC/archive ownership.

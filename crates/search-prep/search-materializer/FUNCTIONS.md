@@ -15,6 +15,21 @@ These distinct content refusals can become current Gaps bound to the exact input
 The same owned MaterializedText goes to unitization. Its private fields prevent attaching a caller-built
 line inventory to other text. There is no source reread, copied per-unit text or normalization buffer.
 
+## W3 large-input route
+
+The current owned `Vec`/`String`, full line inventory and declared-length execution ceilings are legacy. W3 uses
+the shared segmented Source reader and streams validated UTF-8 through one stateful materializer into the paged
+Prepared v2 writer. Carry UTF-8 continuation bytes, CR/LF state and the C0-control-density counters across source
+segments. Unitizer consumes the same pass; do not make a second source read, collect every line/unit, or allocate
+a second whole-file text buffer. The writer stages representation segments and descriptor pages and commits the
+new Prepared ObjectRef only after the complete representation is valid and verified.
+
+Segment size, input read buffer and descriptor page size bound simultaneous buffers, not accepted source size.
+Malformed UTF-8/binary classification remains a distinct bound Gap; real object I/O, allocation or deadline
+failure remains its actual operation failure. A partially written Prepared object is never installed as Ready.
+Empty supported UTF-8 remains a valid zero-unit artifact. Do not convert a large file, long line, output byte
+count or descriptor count into `input-limit`.
+
 ## Enforce the execution limit before acquisition
 
 The daemon must check the retained ObjectRef's declared length against the operation ceiling before
