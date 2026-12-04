@@ -1,34 +1,22 @@
 # ELIOT Search
 
-Local search and navigation for large code, text and research collections: a local search engine for agents.
-It helps them understand what a project is, where things are, how they work and why, and find evidence by name,
-words or meaning with few calls, source reads and context bytes. One OS account and plain local storage.
-No application encryption, key management, pairing or multi-user access platform.
+Local search and navigation for agents working with large code, text and research collections.
+The [Vision](docs/architecture/README.md#vision) states the purpose, working principle and product boundary.
 
-**Connected:** explicit file/tree indexing, retained Search and Raw/DecodedUtf8 Exact, live windows,
-CLI/MCP delivery and stopped-root GC/export/import. Search returns verified retained excerpts and citations.
-**Next:** the [planned order](docs/implementation/README.md#next-product-work): direct reads; Qdrant started by
-ELIOT itself; shared readers, per-source updates and no size ceilings; then name and semantic discovery,
-structure, research documents, code relations, history and notes. None of these is implemented. Today Search
-needs an operator-started same-host Qdrant, and the code has corpus caps, whole-generation updates and exclusive
-root ownership; [recorded qualification](docs/audit/ANALYSIS_REGISTRY.md#evidence-status) does not establish
-general large-corpus or current-head performance.
+Current code connects retained Search/Exact, windows, CLI/MCP and root/operator maintenance. Direct Read and the
+other W programs are planned. See [current progress and limits](docs/audit/ANALYSIS_REGISTRY.md#resume);
+target architecture and old qualification records do not establish current-head behavior.
 
 | Need | Start here |
 |---|---|
-| Product and boundaries | [Architecture](docs/architecture/README.md), [local scope](docs/architecture/LOCAL_SCOPE.md) |
-| Implement | [Next task](docs/audit/ANALYSIS_REGISTRY.md#resume) → [selected slice](docs/implementation/README.md#next-product-work) → its owner |
-| Cleanup decisions for every package | [Workspace map](docs/audit/WORKSPACE_MEMBER_DISPOSITION_2026-10-21.md#package-register) |
-| Find code and check a change | [Code map](docs/implementation/CODE_MAP.md), [working guide](docs/implementation/WORKING_GUIDE.md) |
-| Find a specific rule | [Documentation index](docs/README.md) |
-| Run | [Quickstart](QUICKSTART.md), with exact scope records linked from the work register |
-| Agent/MCP delivery | [Package/skill source](integrations/eliot-search/README.md), [MCP owner](bins/eliot-search-mcp/FUNCTIONS.md) |
-
-Use `index PATH` on an initialized root to admit/refresh that scope; bare `index` refreshes stored selections.
-Foreground `watch` repeats that operation without overlapping children. Search stays read-only. See
-[Quickstart](QUICKSTART.md) for runnable commands and limits. Native client/package evidence is in
-[AD1](docs/audit/ANALYSIS_REGISTRY.md#agent-delivery); current source and historically installed binaries have
-separate provenance. Do not restore retired source or qualification frameworks.
+| Understand the project | [Vision](docs/architecture/README.md#vision); detailed product contracts below it only as relevant |
+| Implement an assigned area | [Read one W program](docs/implementation/README.md#read-one-task), then its rule and code |
+| Choose the next task | [NEXT](docs/audit/ANALYSIS_REGISTRY.md#resume) |
+| Locate unfamiliar code | [Code map](docs/implementation/CODE_MAP.md) |
+| Edit, check and publish | [Working guide](docs/implementation/WORKING_GUIDE.md) |
+| Find another rule | [Documentation index](docs/README.md) |
+| Run the current product | [Quickstart](QUICKSTART.md) |
+| Package or agent integration | [Package/Skill](integrations/eliot-search/README.md), [MCP](bins/eliot-search-mcp/FUNCTIONS.md) |
 
 ## License
 

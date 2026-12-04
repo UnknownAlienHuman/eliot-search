@@ -1,28 +1,36 @@
-# Implementation sequence
+# Implementation programs
 
-[Architecture](../architecture/README.md) and [local scope](../architecture/LOCAL_SCOPE.md) define the product.
-This page owns delivery order and cross-owner values. Use [code map](CODE_MAP.md) to find existing files and
-[working guide](WORKING_GUIDE.md) for checks/updates. The [registry](../audit/ANALYSIS_REGISTRY.md#resume) owns current progress.
+Keep the [Vision](../architecture/README.md#vision) in context. This page selects connected changes; the
+[registry](../audit/ANALYSIS_REGISTRY.md#resume) alone records progress. Each linked rule owns its algorithm.
+
+## Read one task
+
+Use the assigned W identifier; consult the registry's `NEXT:` only when no task was assigned. Read that program,
+its `Read:` sections and the actual `Code:` path. `Needs:` names prerequisites, not documents to preload.
+The labels below are plain navigation text, not a task schema, generated packet or new validation gate.
+
+```sh
+# Locate programs. W3 and W12 are groups; choose their named subprogram.
+rg -n '^### W[0-9]' docs/implementation/README.md
+
+# With awk (for example in Bash), read one program; replace W1 with W3c, W7, W12a, etc.
+awk -v id=W1 '
+  /^### W[0-9]/ { if (show) exit; show = ($2 == id) }
+  show && /^## / { exit }
+  show && !/^<a id=/ { print }
+' docs/implementation/README.md
+```
+
+Open only a linked section, then find its named functions/callers with `rg -n` in the listed paths. Follow a further
+link when it resolves a boundary the change actually touches. Future work's `Code:` links identify current
+integration points; they do not assert that the planned handler exists. The [code map](CODE_MAP.md) is a fallback
+for an unfamiliar path, and the [working guide](WORKING_GUIDE.md#merge-gate) owns the single check/publish loop.
 
 ## Connected path
 
-The current binaries expose four root operations, explicit file/tree index, retain-file, retained-only
-prepare-source, publish-prepared, foreground watch and framed read-only Search/Raw/DecodedUtf8 Exact. The connected path reaches source/current row, complete preparation/current outcome,
-Qdrant generation/current evidence/view and verified excerpts/citations. Publication returns generation
-state/counts; Search and Raw/DecodedUtf8 Exact are read-only query operations. Their exact native scopes belong in the registry;
-Same-session Continue/Expand/expiry, stopped-root collect-objects and plain archive-export/import are connected too. The
-[registry](../audit/ANALYSIS_REGISTRY.md#work-register) owns their exact qualification scopes and remaining work;
-connected commands do not imply an installed baseline or completion of the product. MCP/native-Skill delivery
-is DONE in Stage 6's recorded client scopes; prior V1 completion retains its earlier selected scope.
-
-```text
-selected source → stable acquired bytes → immutable ObjectRef/current SourceRecord
-→ prepared representation or explicit gap → Qdrant generation + matching published evidence
-→ Search / scoped retained-source Exact → verified excerpt → CLI or MCP
-```
-
-One OS account, one machine, plain storage. No encrypted profile, key handoff, pairing/grants or multi-user system.
-Preserve user data and unpublished #598 work without depending on it. A boundary is a responsibility, not a required crate.
+The current retained Search/Exact/window and root/operator routes are located in the
+[code map](CODE_MAP.md#existing-dispatch-to-replace). Their delivered scopes and remaining limits belong to the
+[registry](../audit/ANALYSIS_REGISTRY.md#work-register); planned programs below do not inherit runtime qualification.
 
 ## Selected implementation
 
@@ -31,12 +39,8 @@ source/prepared evidence. CLI/MCP reach existing query owners through an owned s
 root-owned background worker reuses that runtime for reconcile and embedding work; it is not a new transport or
 supervisor platform. The plan below extends the selected owners.
 
-Earlier probes exercised individual Qdrant capabilities on 2026-12-03 and 2026-12-04 against a throwaway Qdrant
-1.20.0 server (the version this repository pins), over REST and through the repository's gRPC client
-qdrant-client 1.20.0, and redb's multi-process mode against the vendored redb 4.5.0 on Windows.
-The [donor register](../audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#qdrant-capabilities-used-by-the-plan) has
-the requests and results and labels later documentation/source-only checks separately. These checks establish API availability, not the combined publication, continuation,
-ranking-quality or large-corpus behavior. The mechanisms below still require implementation through the real consumers.
+The [donor register](../audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#qdrant-capabilities-used-by-the-plan)
+records inspected APIs and scoped runs. Read its relevant row only when an upstream assumption affects the change.
 
 | Area | Today | Extension | Item |
 |---|---|---|---|
@@ -52,8 +56,8 @@ ranking-quality or large-corpus behavior. The mechanisms below still require imp
 The [registry](../audit/ANALYSIS_REGISTRY.md#resume) names the next connected change. Follow the dependencies below;
 the W numbers are stable work identifiers, not a requirement to finish every format before useful navigation.
 Each lands with its real consumers (protocol, client, CLI, MCP, Skill and the package). Its stated behavior is the
-completion criterion; compiler checks alone do not establish it. Write connected code first and run narrow
-check/Clippy; the [behavior checklist](TEST_CUTOVER.md) is for the working product, not a preliminary test project.
+completion criterion; compiler checks alone do not establish it. Use the [working guide](WORKING_GUIDE.md#merge-gate)
+for the code-first loop; the [behavior checklist](TEST_CUTOVER.md) follows the working product.
 An item is a user result,
 not a crate, a DTO family or a placeholder handler. Read only the current item's section and the recipe it links.
 
@@ -72,6 +76,7 @@ not a crate, a DTO family or a placeholder handler. Read only the current item's
 | [W11](#w11) | Why: version history | From a line to the commit message that explains it |
 | [W12](#w12) | Understanding that survives the session | Notes marked stale when their sources change; orientation without guides |
 
+<a id="delivery-sequence"></a>
 ### Dependencies and first useful result
 
 | Change | Depends on | Connected result |
@@ -96,16 +101,38 @@ before claiming those lexical capabilities, without changing identifier semantic
 <a id="w1"></a>
 ### W1 — Direct Read
 
-Follow the [direct-read recipe](../../crates/search-query/README.md#next-slice-direct-retained-read): add Read to
-the existing one-shot request/outcome, SDK and worker, emit the reusable reference from Search and DecodedUtf8
-Exact, and ship `eliot_read` and `read --range` together with the emitter. Read needs neither Qdrant nor a
+Needs: Existing retained Search/Exact; independent of W2.
+
+Read: [direct-read contract](../../crates/search-query/README.md#next-slice-direct-retained-read).
+
+Code: [frames](../../crates/search-provider-protocol/src/dto.rs), [SDK](../../crates/search-provider-client/src/lib.rs),
+[daemon dispatch](../../bins/eliot-searchd/src/framed_search.rs), [excerpt producer](../../bins/eliot-searchd/src/verified_query.rs),
+[decoded emitter](../../bins/eliot-searchd/src/decoded_exact.rs), [CLI adapter](../../bins/eliot-search/src/search_command.rs),
+[MCP](../../bins/eliot-search-mcp/src/server.rs) and [public query wiring](CODE_MAP.md#public-query-wiring).
+
+Change:
+
+Add Read to the existing one-shot request/outcome, SDK and worker; emit the reusable reference from Search and
+DecodedUtf8 Exact; ship `eliot_read` and `read --range` together with the emitter. Read needs neither Qdrant nor a
 published view. Keep current Search/Exact/window meaning.
 
-Done when a reference from an earlier process is read after that process exited; batches, per-target failures
+Done: a reference from an earlier process is read after that process exited; batches, per-target failures
 and transport paging behave as the recipe's table says; schemas, examples and the Skill are updated.
 
 <a id="w2"></a>
 ### W2 — Search is always there
+
+Needs: Existing ranked-query bootstrap; independent of W1.
+
+Read: [local connection](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#local-connection),
+[root layout](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#layout-and-classification);
+[Windows runtime](../runtime/QDRANT_NATIVE_WINDOWS.md) when changing process/storage handling.
+
+Code: [bootstrap](../../bins/eliot-searchd/src/app/bootstrap.rs), [bridge connection](../../crates/search-index-qdrant/search-qdrant-bridge/src/lib.rs),
+[root classifier](../../crates/search-runtime/search-runtime-owner/src/plain_root.rs),
+[package builder](../../integrations/eliot-search/scripts/build-packages.ps1).
+
+Change:
 
 - **Package.** The agent package carries `qdrant.exe` (Apache-2.0; release assets include
   `qdrant-x86_64-pc-windows-msvc.zip`) next to the ELIOT binaries, at a version the bridge accepts (1.20 or later).
@@ -157,58 +184,121 @@ and transport paging behave as the recipe's table says; schemas, examples and th
 - **No old machinery.** No supervisor leases, receipts, key generation or mode selector: a lock, a config file, a
   process start, a readiness check and the identity check.
 
-Owners: [daemon bootstrap](../../bins/eliot-searchd/src/app/bootstrap.rs), the
-[bridge's local connection](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#local-connection),
-the [package source](../../integrations/eliot-search/README.md) and [Qdrant on Windows](../runtime/QDRANT_NATIVE_WINDOWS.md).
-
-Done when an installed package on a machine with no running Qdrant answers its first Search, two clients started
+Done: an installed package on a machine with no running Qdrant answers its first Search, two clients started
 together end up on one server, a data root with a 150-character path works, a foreign server listening on the
 saved port is not used, long expanded storage paths fail diagnostically or work through the explicitly selected
 owned location, the CLI that started the server exits as soon as its Search finishes, and `stop-backend`
 stops it.
 
 <a id="w3"></a>
-### W3 — Many agents at once, cheap updates, no size ceilings
+### W3 — Shared readers, cheap updates and no ceilings
 
-Land the connected cuts below independently. Keep today's complete-generation publisher until the W3c cut;
-change each owner and its real consumers together. Algorithms live in the linked owner, not a second copy here.
+Choose the named program below. W3a, W3b and W3c land independently in that order; W3d connects to W4's query
+work. Keep the complete-generation publisher until W3c. Limits below describe current code, not product policy.
 
-| Cut | Connected change | Rule owner |
-|---|---|---|
-| W3a — readers | Shared root admission for reads and CONTROL work, exclusive `writer.lock` for every writer; explicit redb SingleWriter on every shared-root handle. Initialization/recovery/maintenance retain exclusive root/ExclusiveWriter. | [Root](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md), [CONTROL mode and actual callers](../../crates/search-control-redb/FUNCTIONS.md#w3a-shared-readers-and-serialized-writers-selected-target-not-yet-implemented) |
-| W3b — data | Stream catalogue acquisition, immutable objects, preparation and full archive/GC dependency closure through bounded pages; preserve original data and old readable formats. | [Sources](../../crates/search-source/README.md), [objects](../../crates/search-source/search-revision-store/FUNCTIONS.md), [preparation](../../crates/search-prep/README.md) |
-| W3c — publication | Replace the complete changed source projection using sealed exact IDs, versioned local rows and remote validity intervals; confirm effects before the short pointer CAS. Healthy edits validate only the guarded predecessor and changed closure. | [Publisher](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md#stage-3b-incremental-publication), [CONTROL](../../crates/search-control-redb/FUNCTIONS.md) |
-| W3d — queries | Page request input, exact scope and result discovery; preserve emitted order and truthful coverage, without a total-result/lifetime ceiling. | [Continuation](../../crates/search-query/search-continuation/FUNCTIONS.md), [wire cutover](../../crates/search-provider-protocol/FUNCTIONS.md#selected-wire-cutover) |
+<a id="w3a"></a>
+### W3a — Concurrent readers and one writer
 
-W3a adds `writer.lock` and `views/` to the root classifier; W2 owns `qdrant/`. Move the actual format probe,
-`pin_published`, standalone Retain/Prepare and final CAS with the mode change. MCP's single admission permit
-in `server.rs` must allow parallel read children; a second writer or maintenance may still be busy. If shared
-Index open needs repair, release all shared handles before exclusive acquire/recheck/recovery. Do not upgrade
-in place or make ordinary Read repair.
+Needs: Existing root/CONTROL path; coordinate W2's `qdrant/` layout when it is present.
 
-W3c keeps source identity, physical generation, publication sequence and point identity distinct. SourceCard is
-an output view of the published source row. One tagged evidence table resolves both body and name points; no
-card table, card counter or parallel name-evidence store. A status-only update sends no points. Metadata and
-Prepared names keep their canonical owners; reusable computation never merges source provenance.
+Read: [root locks](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#stable-lock-and-initialization),
+[CONTROL modes and callers](../../crates/search-control-redb/FUNCTIONS.md#w3a-shared-readers-and-serialized-writers-selected-target-not-yet-implemented).
 
-After all query-visible rows are versioned or immutable, the view holds its `(physical generation, g)`, captured
-header and root/view guards, while CONTROL reads use [short transactions](../../crates/search-control-redb/FUNCTIONS.md#published-view-read-lifetime).
-W3a alone keeps the current snapshot until that W3c conversion is complete. Long windows retain needed evidence,
-not incidental database pages from unrelated writes. Do not remove publication intervals or the cleanup floor.
+Code: [root classifier/lock](../../crates/search-runtime/search-runtime-owner/src/plain_root.rs),
+[CONTROL open](../../crates/search-control-redb/src/plain_control.rs), [pin/CAS](../../crates/search-control-redb/src/publication.rs),
+[Retain/Prepare/Index](../../bins/eliot-searchd/src/native_root_command.rs), [MCP admission](../../bins/eliot-search-mcp/src/server.rs).
 
-The complete-generation path remains for initial/schema/recovery/sequence rollover. An ambiguous dispatched
-write cannot be undone by readback or by skipping its publication number. Use the publisher's fixed-operation
-recovery and [owned-server fence](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md#managed-server-dispatch-fence).
-Acquisition failures preserve affected prior state; successful independent changes publish. Only authoritative
-complete observation removes unseen members. No-op and unaffected sources produce no Qdrant writes.
+Change: Share root admission for reads and CONTROL work; serialize all writers with `writer.lock` and explicit
+redb SingleWriter handles. Move classification, `pin_published`, standalone Retain/Prepare and the reopened CAS
+together. Add `writer.lock`/`views/` to the classifier; W2 owns `qdrant/`. Replace MCP's single read-admission permit.
+Initialization/recovery/maintenance keep exclusive root/ExclusiveWriter. Release all shared handles before
+exclusive acquire/recheck/repair; ordinary Read does not repair. Keep current query snapshots until W3c.
 
-**Ceiling removal across W3b/W3d.**
+Done: Two searches proceed during Index, including through separate MCP processes; only another writer or
+maintenance conflicts. Every shared-root CONTROL open uses the selected mode.
+
+<a id="w3b"></a>
+### W3b — Paged catalogue and retained data
+
+Needs: W3a shared CONTROL; preserve readable old objects and original user data.
+
+Read: [acquisition](../../crates/search-source/README.md), [object format](../../crates/search-source/search-revision-store/FUNCTIONS.md),
+[Prepared readers](../../crates/search-prep/README.md#connected-baseline), [maintenance closure](../../crates/search-runtime/search-retention/FUNCTIONS.md).
+
+Code: [scan/admission](../../bins/eliot-searchd/src/native_root_command.rs) (`record_index_file`, `index_sources`),
+[acquisition](../../crates/search-source/search-safe-reader/src/lib.rs), [object store](../../crates/search-source/search-revision-store/src/lib.rs),
+[capture](../../crates/search-control-redb/src/publication.rs), [prepare](../../bins/eliot-searchd/src/prepared_source.rs).
+
+Change: Replace whole-source/corpus allocations with ordered pages and streamed acquisition/preparation. Move
+object manifests, unit/structure descriptors, staging, range reads and archive/GC traversal together so every
+segment remains reachable and verifiable. Content-derived reuse never merges source provenance.
 
 | Ceiling today | Where | Replace with |
 |---|---|---|
 | 4096 sources; 16 MiB inventory capture | `MAX_SOURCES`, `MAX_CAPTURE_BYTES` in [publication.rs](../../crates/search-control-redb/src/publication.rs); current-source bounds; scan-side `record_index_file`, `BTreeMap` and `Vec` in [native_root_command.rs](../../bins/eliot-searchd/src/native_root_command.rs) | Ordered, paged catalogue and scan staging; merge by key without collecting the corpus |
 | 1,000,000 points; 512 MiB staged; 8 retired generations | `MAX_POINTS`, `MAX_STAGED_BYTES`, `MAX_RETIRED` in the same publication.rs | Paged staging and upload; per-source publication makes full uploads rare |
 | 8 MiB source object; 64 MiB prepared object | `MAX_SOURCE_OBJECT_BYTES` in [source-registry](../../crates/search-source/search-source-registry/src/lib.rs), `MAX_SOURCE_FILE_BYTES` in [safe-reader](../../crates/search-source/search-safe-reader/src/lib.rs), `MAX_PREPARED_OBJECT_BYTES` in [collect.rs](../../crates/search-source/search-revision-store/src/collect.rs), `MAX_SOURCE_RESULT_BYTES` in [app.rs](../../bins/eliot-search/src/app.rs) | Object format version 2: the body in fixed-size segments, each with its BLAKE3 hash, addressed by the hash of the segment list. Acquisition, hashing and preparation stream; reading a range verifies only the segments it touches. Version 1 objects stay readable |
+
+Object v2 segment descriptors are themselves paged. Range reads verify touched segments; marking/export/import
+traverse the full dependency closure. Source-local replacement needs no whole-source occurrence-matching array.
+A full-file parser's actual memory use remains explicit; segmented storage alone does not make it streaming.
+
+Done: A 100,000-file tree and a 1 GiB file can be indexed, searched and read with bounded working memory; these
+are qualification inputs, not ceilings. Old retained references and archive/GC closure still work. Deleting
+constants or wrapping a whole Vec in output pages is insufficient.
+
+<a id="w3c"></a>
+### W3c — Source-local publication and fixed-view reads
+
+Needs: W3a and W3b; keep the complete-generation route for initial/schema/recovery/sequence rollover.
+
+Read: [publisher](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md#stage-3b-incremental-publication),
+[short fixed-view reads](../../crates/search-control-redb/FUNCTIONS.md#published-view-read-lifetime),
+[point identity](../../crates/search-index-qdrant/search-point-identity/FUNCTIONS.md).
+
+Code: [publish caller](../../bins/eliot-searchd/src/published_corpus.rs),
+[CONTROL staging/pin/CAS](../../crates/search-control-redb/src/publication.rs),
+[bridge](../../crates/search-index-qdrant/search-qdrant-bridge/src/lib.rs),
+[query](../../bins/eliot-searchd/src/verified_query.rs). The publisher recipe is policy; its removed Rust package is not restored.
+
+Change: Replace each complete changed source projection using sealed exact close/insert IDs, local versions and
+remote validity intervals. Confirm effects before the short pointer CAS. Validate a healthy delta against its
+accepted guarded predecessor and complete changed closure; full scans belong to full builds/import/recovery.
+Use one source row/card projection and one tagged Body/Name binding table. Keep source, generation, publication
+and point identity distinct; status-only/no-op/unaffected sources send no points. Canonical names retain their
+catalogue/Prepared owners. On acquisition failure, preserve affected prior state and publish successful independent
+changes; only complete observation removes unseen members.
+
+Convert the complete query-visible closure together: captured `(physical generation, g)` and bounded header,
+root/view guards, short CONTROL lookup transactions. Do not drop the W3a snapshot early or remove intervals/floors.
+Old windows retain actual dependencies. An ambiguous remote write keeps its fixed-operation recovery obligation;
+readback or skipping a sequence cannot undo it. Follow the [owned-server fence](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md#managed-server-dispatch-fence).
+
+Done: A one-file edit replaces only its changed projection, old readers still resolve their evidence, and
+interruption/recovery cannot expose a mixed publication. Idle windows keep no redb transaction after the complete cutover.
+
+<a id="w3d"></a>
+### W3d — Paged input and continuing discovery
+
+Needs: W3c fixed views; integrate W4's scope/name lanes in the same query cut where their interfaces meet.
+
+Read: [continuation](../../crates/search-query/search-continuation/FUNCTIONS.md),
+[wire cutover](../../crates/search-provider-protocol/FUNCTIONS.md#selected-wire-cutover),
+[Exact input](../../crates/search-query/search-exact/FUNCTIONS.md#input-semantics-are-part-of-the-request).
+
+Code: [wire bounds](../../crates/search-provider-protocol/src/lib.rs), [client](../../crates/search-provider-client/src/lib.rs),
+[framed input](../../bins/eliot-searchd/src/framed_search.rs), [window](../../bins/eliot-searchd/src/framed_search/window.rs),
+[Qdrant query](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/query.rs),
+[Exact literal](../../bins/eliot-searchd/src/exact_literal.rs).
+Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
+
+Change: Page request/query/selection input, exact matching state and further discovery through real CLI/MCP
+consumers. Reuse the continuation owner's private frontier/seen/spool, query encodings and bounded independent
+RPC batches. Preserve lane/pair provenance, fairness, emitted order and honest coverage; transport paging alone
+cannot discover beyond the first backend prefix.
+
+| Ceiling today | Where | Replace with |
+|---|---|---|
 | 64 results per request | `MAX_ITEMS` in [provider-protocol](../../crates/search-provider-protocol/src/lib.rs), `MAX_HITS` in the bridge and the first-prefix window | Caller page size and the [continuation owner](../../crates/search-query/search-continuation/FUNCTIONS.md); page transport and further candidate discovery are separate |
 | 2 units per source | `MAX_HITS_PER_SOURCE` in the bridge's [query.rs](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/query.rs) | Per-page diversity preference, default 2; deferred passage hits remain available on later pages. Document mode counts one entry per source |
 | 120 s request and window lifetime | `MAX_REMAINING_MS`, `MAX_WINDOW_TTL_MS` in provider-protocol | A caller-chosen deadline with no fixed maximum; long work pages and continues |
@@ -216,25 +306,29 @@ complete observation removes unseen members. No-op and unaffected sources produc
 | 4096-byte query and Exact literal | `MAX_QUERY_BYTES` in provider-protocol/bridge; derived `MAX_CLIENT_FRAME_BYTES` | Paged request input plus paged pattern/prefix matcher state and bounded scope selectors; a frame is a chunk, not a maximum query or selection |
 | 8 MiB frame | `MAX_FRAME_BYTES` in [bounds.rs](../../crates/search-contracts/src/bounds.rs) | Stays as the transport page size: a full frame pages the response and never drops requested work |
 
-W3b also moves [prepared_source.rs](../../bins/eliot-searchd/src/prepared_source.rs), unit descriptors, outline/link
-records, delta staging, object manifests and archive/GC closure to paged readers/writers. Source-local replacement
-needs no whole-source matching array. Exact stages both the pattern and its KMP prefix table in temporary paged
-state; streaming the literal transport must not leave a whole-literal Vec allocation in the matcher. Object v2 uses paged segment descriptors; range verification, marking and
-archive traversal visit their full dependency closure. Merely deleting constants is not completion.
+Exact stages both the literal and its KMP prefix table in paged temporary state. A model input is split with exact
+retained ranges; a large request is streamed/staged before execution. Working pages, admission queues and parser/model
+batches bound simultaneous work, not admitted data. CLI argument/environment/diagnostic guards remain engineering
+boundaries with file/stream input for large user payloads. Unsupported syntax and real I/O/resource failure stay explicit.
 
-Transport/working pages, admission queues and parser/model batches bound simultaneous work, not admitted data.
-An overlong model input is split with exact retained ranges; an oversized transport request is streamed/staged
-before execution. CLI argument/environment/diagnostic guards remain engineering boundaries with file/stream input
-for large user payloads. Unsupported syntax and actual resource/I/O failure remain explicit gaps; a numeric size
-threshold is not a supported-source exclusion. A full-file parser's actual allocation cost must be stated rather
-than hidden behind the segmented storage claim.
-
-Done when two searches run in parallel during an Index run, a second MCP process searches while the first indexes,
-a one-file edit prepares and replaces that one source, and a 100,000-file tree and a 1 GiB file are indexed,
-searched and read. The two sizes are test inputs, not limits.
+Done: Long query/scope/result streams continue without silent truncation or fixed lifetime/result ceilings;
+complete output commits progress, unknown selection never widens, and approximate exhaustion remains distinct from Exact coverage.
 
 <a id="w4"></a>
 ### W4 — Names, paths and scope
+
+Needs: W3c published catalogue; integrate W3d continuation in the same query cut where their interfaces meet.
+
+Read: [catalogue](../../crates/search-source/README.md#catalogue-collections-and-source-outcomes),
+[exact scope](../../crates/search-query/search-access/FUNCTIONS.md#bounded-scope-compilation) and
+[name/body evidence](../../crates/search-query/search-candidate-validator/FUNCTIONS.md#shared-point-evidence-and-name-origins-w4w5).
+
+Code: [source publication](../../crates/search-control-redb/src/publication.rs),
+[Qdrant query](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/query.rs),
+[query consumer](../../bins/eliot-searchd/src/verified_query.rs), [wire](../../crates/search-provider-protocol/src/dto.rs).
+Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
+
+Change:
 
 - **Catalogue.** Register collection/namespace/source identity before body acquisition. Overlap in one namespace
   shares a source, with each membership's own relative path/class. Every source, including unavailable or binary
@@ -251,16 +345,25 @@ searched and read. The two sizes are test inputs, not limits.
   nominations, fixed fusion, group-underfill checks and further discovery. Backend work size is not a result cap;
   later approximate batches preserve the emitted prefix without claiming one global ranking.
 
-Done when asking for a file returns that source, unsupported/empty sources are found by name, a dominant large
+Done: asking for a file returns that source, unsupported/empty sources are found by name, a dominant large
 file does not hide other first-page documents, and long metadata/overlapping scopes continue without caps or
 cross-membership leakage. Selected body/name evidence remains usable after publication.
 
 <a id="w5"></a>
 ### W5 — Semantic discovery
 
-Use [passage preparation](../../crates/search-prep/README.md#w5-semantic-passage-preparation), the
-[bridge slot contract](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#w5-named-vector-slots)
-and the [query evidence path](../../crates/search-query/README.md). Those owners define the algorithm once.
+Needs: W4/W3d discovery and W1 retained reads. Introduce the shared worker here; W8 later adds automatic reconcile.
+
+Read: [passage preparation](../../crates/search-prep/README.md#w5-semantic-passage-preparation),
+[named vector slots](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#w5-named-vector-slots),
+[winning passage](../../crates/search-query/search-candidate-validator/FUNCTIONS.md).
+
+Code: [preparation caller](../../bins/eliot-searchd/src/prepared_source.rs), [stored ranges](../../crates/search-prep/search-unitizer/src/prepared.rs),
+[bridge](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/query.rs),
+[verified query](../../bins/eliot-searchd/src/verified_query.rs), [daemon](../../bins/eliot-searchd/src/app.rs).
+Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
+
+Change:
 
 - **Package/runtime.** Ship the pinned `intfloat/multilingual-e5-small` model/tokenizer (MIT, 384 dimensions,
   94 languages, 512-token input), fastembed 7.8.0's user-defined ONNX route and its `ort` 2.0.0-rc.15 runtime.
@@ -281,15 +384,24 @@ and the [query evidence path](../../crates/search-query/README.md). Those owners
   resolution; do not create another ranking service. State lexical-only, partial hybrid or covered hybrid, with
   separate body/name coverage and unfinished input/scope progress. Missing vectors do not disable covered sources.
 
-Done when a query without the source's words (S4) and a Russian query over English sources (S8) reach their
+Done: a query without the source's words (S4) and a Russian query over English sources (S8) reach their
 evidence in the first five results, and lexical tasks still pass. Evaluate cross-boundary questions and actual
 ANN recall/cost after the connected product exists; byte coverage alone is not semantic equivalence.
 
 <a id="w6"></a>
 ### W6 — Structure and guided navigation
 
-Follow the [Markdown producer](../../crates/search-prep/README.md#first-structural-producer) and the
-[guide, outline and link recipe](../../crates/search-query/README.md#guide-outline-and-link-navigation).
+Needs: W1 retained reads, W4 published paths and the shared Prepared readers.
+
+Read: [Markdown producer](../../crates/search-prep/README.md#first-structural-producer),
+[Inspect/Follow](../../crates/search-query/README.md#guide-outline-and-link-navigation).
+
+Code: [preparation caller](../../bins/eliot-searchd/src/prepared_source.rs), [current codec](../../crates/search-prep/search-unitizer/src/prepared.rs),
+[published inventory](../../crates/search-control-redb/src/publication.rs), [query dispatch](../../bins/eliot-searchd/src/framed_search.rs).
+Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
+
+Change:
+
 Current Prepared v1 has only text and unit ranges: structure needs a versioned codec, explicit producer-profile
 selection/regeneration, preserved old reads and the inspected parser dependency. Inspect composes path, outline
 and cue lookup in one operation and connects a known fragment to its named container with ready-to-use Read
@@ -297,13 +409,25 @@ arguments. Purpose passages and descriptive link text come through ordinary veri
 extractor. A missing guide falls back to available structure and discovery. Headings produce bounded name units with their exact structural locations in W4's projection.
 This route supports document links into code, not compiler-resolved callers.
 
-Done when purpose and why-to-read cues lead to the right section and source for the explanation task (S6), and old
+Done: purpose and why-to-read cues lead to the right section and source for the explanation task (S6), and old
 references still read after a new publication. Add collection orientation from available catalogue facets,
 entry guides and relations; its missing producers are visible. W12a adds notes and the initial map here, without
 waiting for every language or history producer.
 
 <a id="w7"></a>
 ### W7 — Research documents: PDF first
+
+Needs: W3b paged retained/Prepared data and W1 reads; common versioned coordinates. PDF and W9 code depth are independent.
+
+Read: [PDF memory/coordinates](../../crates/search-prep/README.md#w7-pdf-extraction-memory-and-coordinates),
+[representation and Exact](../../crates/search-query/search-exact/FUNCTIONS.md#retained-decodedutf8-identity-mode).
+
+Code: [prepare](../../bins/eliot-searchd/src/prepared_source.rs), [Prepared codec](../../crates/search-prep/search-unitizer/src/prepared.rs),
+[query](../../bins/eliot-searchd/src/verified_query.rs), [Exact](../../bins/eliot-searchd/src/decoded_exact.rs),
+[wire](../../crates/search-provider-protocol/src/dto.rs), [package](../../integrations/eliot-search/scripts/build-packages.ps1).
+Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
+
+Change:
 
 - **Extracted representation.** Retained original bytes → extracted UTF-8 text, a coordinate map (page → text
   range), explicit synthetic page separators outside evidence ranges and per-page gaps → an ordinary Prepared
@@ -324,10 +448,20 @@ waiting for every language or history producer.
   and image-only gaps. Do not return interleaved columns as a verified reconstruction of the author's reasoning.
 - **Then** HTML (html2text), DOCX (docx-rs), notebooks (cells as coordinates) and LaTeX/BibTeX through the same route.
 
-Done when a question about a PDF collection is answered with page-cited evidence and unreadable pages are listed.
+Done: a question about a PDF collection is answered with page-cited evidence and unreadable pages are listed.
 
 <a id="w8"></a>
 ### W8 — Continuous freshness
+
+Needs: W3c source-local publication and the shared worker introduced with W5.
+
+Read: [worker lifetime](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#w5w8-worker-lifetime-and-stopped-root-maintenance),
+[source observations](../../crates/search-source/README.md#identity-and-current-state).
+
+Code: [foreground watch](../../bins/eliot-search/src/app.rs), [Index/reconcile](../../bins/eliot-searchd/src/native_root_command.rs),
+[daemon startup](../../bins/eliot-searchd/src/app.rs), [root locks](../../crates/search-runtime/search-runtime-owner/src/plain_root.rs).
+
+Change:
 
 One background mode of the existing daemon reconciles saved selections and embeds corpus inputs. CLI/MCP start
 it on demand; `watch` observes that same worker, replacing its independent bare-Index polling loop. Leaving the
@@ -343,23 +477,45 @@ retain hints arriving during a scan, coalesce duplicate input/profile work and p
 changes. Live verification is opt-in for selected sources: size/time are hints, a digest is an observed content
 match. Status uses last reconcile, known lag and coverage; never scan/stat/hash the corpus for a small response.
 
-Done when edits become searchable without a command, multiple clients cause one reconcile loop, embedding
+Done: edits become searchable without a command, multiple clients cause one reconcile loop, embedding
 resumes after exit, maintenance stops an idle worker, and observed staleness is visible.
 
 <a id="w9"></a>
 ### W9 — Code outline
 
-Start with the [Rust outline recipe](../../crates/search-prep/search-code-enricher/FUNCTIONS.md) and add the
-narrow capture that gives a method its owning `impl` type. Then Python, TypeScript/JavaScript, Go, C/C++ and
+Needs: Versioned Prepared structure and W1/W6 readers; independent of W7.
+
+Read: [Rust outline producer](../../crates/search-prep/search-code-enricher/FUNCTIONS.md),
+[structure codec](../../crates/search-prep/README.md#first-structural-producer).
+
+Code: [prepare](../../bins/eliot-searchd/src/prepared_source.rs), [current Prepared codec](../../crates/search-prep/search-unitizer/src/prepared.rs),
+[query dispatch](../../bins/eliot-searchd/src/framed_search.rs). The outline policy directory has no live Rust crate.
+Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
+
+Change:
+
+Connect the Rust outline producer and add the narrow capture that gives a method its owning `impl` type. Then Python, TypeScript/JavaScript, Go, C/C++ and
 Java: each is a grammar and its tags query under its own structural profile, through the same Prepared artifact,
 Inspect and Read. The donor's u32 byte/point coordinates cannot represent an arbitrarily large syntax tree;
 preflight that boundary and report an outline-only gap while retaining full text Search/Read. Never wrap offsets
 or label a partial parse complete. Definition names produce bounded W4 name units with their exact structural locations. Unsupported languages keep text navigation.
 
-Done when the duplicate-name task (S10) reaches the right definition with its owner.
+Done: the duplicate-name task (S10) reaches the right definition with its owner.
 
 <a id="w10"></a>
 ### W10 — Precise code relations
+
+Needs: Exact retained source bindings and W1/W6 Read/Follow; available SCIP input from the user's toolchain.
+
+Read: [SCIP import](../../crates/search-prep/search-code-enricher/FUNCTIONS.md#scip-relation-import),
+[Follow](../../crates/search-query/README.md#guide-outline-and-link-navigation).
+
+Code: [source admission](../../bins/eliot-searchd/src/native_root_command.rs), [prepare](../../bins/eliot-searchd/src/prepared_source.rs),
+[Prepared codec](../../crates/search-prep/search-unitizer/src/prepared.rs), [query dispatch](../../bins/eliot-searchd/src/framed_search.rs).
+There is no connected SCIP import or relation handler yet.
+Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
+
+Change:
 
 Ingest SCIP index files that the user's own toolchain produces
 ([inspected producers](../audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#code-and-history-donors)). ELIOT never
@@ -372,10 +528,23 @@ through the retained text to byte ranges; unspecified/invalid encoding cannot su
 returns definitions, references and implementations one hop at a time, each with its use site, producer and
 coverage. An empty result is not proof of no usage.
 
-Done when S10's callers come from SCIP data with coverage stated.
+Done: S10's callers come from SCIP data with coverage stated.
 
 <a id="w11"></a>
 ### W11 — History
+
+Needs: Retained source/version bindings and W1/W6 Read/Follow; a local repository object database.
+
+Read: [source identity](../../crates/search-source/README.md#identity-and-current-state),
+[Follow scope](../../crates/search-query/README.md#guide-outline-and-link-navigation);
+[gix evidence](../audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#code-and-history-donors) when selecting its API.
+
+Code: [source admission](../../bins/eliot-searchd/src/native_root_command.rs), [prepare](../../bins/eliot-searchd/src/prepared_source.rs),
+[published inventory](../../crates/search-control-redb/src/publication.rs), [query dispatch](../../bins/eliot-searchd/src/framed_search.rs).
+History acquisition and Follow are planned integrations, not existing commands.
+Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
+
+Change:
 
 Read a repository's object database with gix, without the `git` executable, hooks or configured commands. Each
 commit is a source of class history: message, author date and changed paths, added incrementally. Follow leads
@@ -387,35 +556,64 @@ research metadata may enter as ordinary sources with origin URL, observed time, 
 collector can produce them; Search/Follow never fetch an unknown link at query time. Preserve authors' claims,
 actual changes and agent inference separately.
 
-Done when "why was this changed" (S11) reaches the commit message that explains it.
+Done: "why was this changed" (S11) reaches the commit message that explains it.
 
 <a id="w12"></a>
-### W12 — Notes and the structural map
+### W12 — Reusable notes and orientation
 
-- **W12a notes, after W6.** A designated directory is a collection of ordinary Markdown sources. A note's
-  optional fenced `eliot-citations` block carries versioned JSON Lines: a format-version header, then records
-  with the human-readable path, exact emitted retained Read reference and cited half-open byte range. Reuse the ReadRef decoder and parse
-  records as a stream. Preparation derives citation rows keyed by the note's retained revision; CONTROL is not
-  the sole copy of a binding absent from the source file. No new note RPC or sidecar service is required.
-  Capture this binding when the note is written/imported; an ordinary mutable Markdown link is navigation, not
-  proof of which revision the author used. Compare each cited revision with current state and show changed,
-  deleted, unavailable or unchecked. A citation to the same namespace/SourceId, including an older revision, is
-  self-history and contributes no independent support. Do not rebind an old note to today's target at reindex time. Retention remains
-  the ordinary evidence policy; a note alone does not promise perpetual storage.
-- **W12a initial map / W12b enrichment.** Inspect projects existing catalogue, Prepared and reverse-relation facts;
-  do not store a second map document, summary or independently invalidated cache. Enrich when W9/W10/W11 exist.
-  Per collection: entry guides, directory and
-  module responsibilities quoted from authored text, and the files, definitions and documents with the most
-  incoming links and references. Maintain reverse links and affected aggregates: A adding a link to unchanged B
-  changes B's incoming count; a target move/removal changes resolution for unchanged origins. Update affected
-  neighbours at Index time without a query-time whole-corpus map build; Inspect returns it scoped. Reverse
-  resolution keys include collection/view, origin membership and normalized target path, including unresolved
-  targets; moves/removals/recreation and fragment changes must re-resolve affected unchanged origins. Publish
-  those indexes/counts with the same `(physical generation, g)` visibility as the source rows, so an old Inspect
-  or Follow view never reads today's mutable aggregates.
+[W12a](#w12a) follows W6 and delivers the first useful notes/map. [W12b](#w12b) adds facts from later producers;
+W12a does not wait for every language, document format or history route.
 
-Done when orientation works on a collection without guides and a returning session sees its note marked stale
-after an edit.
+<a id="w12a"></a>
+### W12a — Version-bound notes and the initial map
+
+Needs: W1 exact retained references and W6 Inspect/Follow.
+
+Read: [note bindings](../../crates/search-query/README.md#version-bound-notes),
+[map/navigation](../../crates/search-query/README.md#guide-outline-and-link-navigation),
+[reverse-link resolution](../../crates/search-query/README.md#reverse-link-resolution).
+
+Code: [Prepared codec](../../crates/search-prep/search-unitizer/src/prepared.rs),
+[prepare caller](../../bins/eliot-searchd/src/prepared_source.rs), [published facts](../../crates/search-control-redb/src/publication.rs),
+[query dispatch](../../bins/eliot-searchd/src/framed_search.rs). Extend the W1/W6 handlers when delivered;
+current root `Inspect` is a different operation, not an existing content-navigation handler.
+Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
+
+Change: Keep notes as ordinary Markdown sources in a selected directory. The optional `eliot-citations` fenced
+block carries versioned JSON Lines with the path, emitted Read reference and half-open range. Stream it through
+the existing decoder; derive rebuildable citation rows at preparation. The note remains the original binding,
+not a sidecar/CONTROL-only record or new note RPC. Mark changed/deleted/unavailable/unchecked references without
+rebinding to today's head. Same-source citations across revisions are self-history, not independent support;
+a note alone does not promise perpetual retention.
+
+Inspect projects catalogue, Prepared structure and reverse relations: per-collection entry guides, authored
+directory/module responsibility cues, and the most-linked/referenced files, definitions and documents.
+Maintain affected incoming/outgoing counts and target resolution on Index, including unchanged neighbours when
+targets move, disappear, reappear or change structure/fragments. Keys include
+collection/view, origin membership and normalized target path, with unresolved destinations retained. Publish
+rows/counts at `(physical generation, g)`; old Inspect/Follow cannot read today's mutable aggregates. No second
+map document, summary cache or per-request whole-corpus map build. Authored responsibility cues remain quoted source facts.
+
+Done: Orientation works without a guide, and a returning session sees a note's cited sources marked stale after
+an edit while exact retained citations still identify their original revisions.
+
+<a id="w12b"></a>
+### W12b — Enrich the same map with delivered producers
+
+Needs: W12a and the particular delivered W7/W9/W10/W11 producer being connected; not every producer at once.
+
+Read: The selected producer's rule plus [map/navigation](../../crates/search-query/README.md#guide-outline-and-link-navigation).
+
+Code: [prepare](../../bins/eliot-searchd/src/prepared_source.rs), [published facts](../../crates/search-control-redb/src/publication.rs),
+[query dispatch](../../bins/eliot-searchd/src/framed_search.rs) and the actual delivered producer. Extend the W12a
+handlers through these paths; no separate map engine.
+Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
+
+Change: Feed available document citations, definitions, precise relations and history into the same facts and
+incremental indexes. Keep provenance, coordinate meaning, producer coverage and conflicting guidance visible.
+Reuse ordinary notes and retained reads for explanations.
+
+Done: Inspect/Follow exposes the added producer's real facts and gaps without another catalogue or parallel note/map lifecycle.
 
 <a id="minimal-cross-owner-values"></a>
 ## Cross-owner values
@@ -446,114 +644,37 @@ source-local publications; emitted evidence binds its exact source/representatio
 <a id="owners"></a>
 ## Owners
 
-| Responsibility | Owning recipe |
+The [code map](CODE_MAP.md#work-by-path) locates existing responsibilities and their rule/source files.
+A program's `Code:` lists the immediate integration points; a policy directory does not imply a live crate.
+Reuse the responsible function/module. Shared meanings above do not require corresponding owners, types or services.
+
+## Existing baseline — reference only
+
+Use these routes only when changing existing behavior. [Program dependencies](#dependencies-and-first-useful-result)
+define new work; [recorded evidence](../audit/ANALYSIS_REGISTRY.md#evidence-status) defines qualification.
+
+| Existing path | Current rule/source |
 |---|---|
-| Invocation/settings | [Daemon bootstrap](../../bins/eliot-searchd/src/app/bootstrap.rs), [settings rules](../../crates/search-config/FUNCTIONS.md) |
-| Root/lock/shared file publication | [Root](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md) |
-| Immutable bytes | [Objects](../../crates/search-source/search-revision-store/FUNCTIONS.md) |
-| Acquisition/current source/inventory | [Source family](../../crates/search-source/README.md) |
-| Transformation/unit ranges | [Materializer](../../crates/search-prep/search-materializer/FUNCTIONS.md), [unitizer](../../crates/search-prep/search-unitizer/FUNCTIONS.md) |
-| Text meaning/index profile | [Lexical](../../crates/search-lexical/FUNCTIONS.md) |
-| Qdrant SDK/readback | [Bridge](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md) |
-| Publication/recovery/generation cleanup | [Publisher](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md) |
-| Typed metadata/read snapshots | [Control](../../crates/search-control-redb/FUNCTIONS.md) |
-| Selection/evidence/query | [Query family](../../crates/search-query/README.md) |
-| Framing/client/presentation | [Protocol](../../crates/search-provider-protocol/FUNCTIONS.md), [client](../../crates/search-provider-client/FUNCTIONS.md), [CLI](../../bins/eliot-search/FUNCTIONS.md) |
-| Composition | [Daemon](../../bins/eliot-searchd/FUNCTIONS.md) |
-| Offline maintenance/import | [Maintenance](../../crates/search-runtime/search-retention/FUNCTIONS.md) |
-| MCP/native-Skill delivery | [MCP owner](../../bins/eliot-search-mcp/FUNCTIONS.md), [package/skill source](../../integrations/eliot-search/README.md) |
-
-<a id="delivery-sequence"></a>
-## Delivery sequence
-
-Start new work at [next product work](#next-product-work). The stages below locate the existing baseline and
-its affected owners; they are not a second task queue. Read one only when changing that path. Exact run scopes,
-source revisions and known limits belong to the [evidence index](../audit/ANALYSIS_REGISTRY.md#evidence-status).
-
-<a id="1-foundation--invocation-settings-and-root"></a>
-### 1. Foundation — invocation, settings and root
-
-CLI/daemon dispatch reaches typed settings and the shared plain-root/control owners for inspect, initialize,
-check-existing-owner and explicit incomplete-init discard. Help and malformed command shape finish before root
-effects. Preserve the original deadline, user files and the root guard through terminal output.
-See [actual dispatch](CODE_MAP.md#existing-dispatch-to-replace), [settings](../../crates/search-config/FUNCTIONS.md)
-and [root ownership](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md). Retired binary routes stay removed.
-
-<a id="2-walking-skeleton--one-file-to-one-cli-result"></a>
-### 2. One file to one CLI result
-
-The connected path is acquisition → retained Source/current row → saved Prepared UTF-8/current outcome → fresh
-Qdrant collection and matching CONTROL publication → verified retained excerpt. Empty/preparation-gap sources
-remain in the published inventory. Publication returns state; Search verifies only nominated retained evidence.
-Preparation and query do not reopen live paths. Reuse Prepared hydration for adjacent pages of one source.
-Owners are [source](../../crates/search-source/README.md), [preparation](../../crates/search-prep/README.md),
-[publication](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md) and [query](../../crates/search-query/README.md).
-
-<a id="3a-fresh-generation-convergence"></a>
-### 3A. Fresh-generation convergence
-
-`index PATH` refreshes that explicit scope; bare `index` reloads the deduplicated saved selections. Only confirmed
-in-scope absence removes current membership. Index uses guarded recovery; ordinary reads do not repair. Watch
-runs non-overlapping saved-selection Index children and releases the root while idle. Current publication replaces
-the complete generation and preserves old referenced evidence through the selected cleanup rules.
-
-Use [source acquisition](../../crates/search-source/README.md),
-[publication/recovery](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md) and
-[root ownership](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md). After W3 this path serves the
-first build, incompatible physical text-index schema/profile changes, recovery and sequence rollover.
-
-<a id="3b-measured-incremental-publication"></a>
-### 3B. Per-source incremental publication — selected in W3
-
-Per-source updates inside the current collection with validity intervals, as [W3](#w3) describes and the
-[publication recipe](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md#stage-3b-incremental-publication)
-specifies. Old views keep their evidence through the validity filter; unguarded upserts and deletion under live
-views stay forbidden.
-
-### 4. Exact and live session
-
-Raw and saved DecodedUtf8 Exact scan a declared retained inventory without Qdrant or a live-file fallback.
-Coverage and presentation limits are separate. Only a fully verified zero-match scan can establish a complete
-negative. DecodedUtf8 verifies both Source and Prepared plus their identity map; Extracted has no connected producer.
-The [Exact owner](../../crates/search-query/search-exact/FUNCTIONS.md) defines scan behavior;
-[windows](../../crates/search-query/search-continuation/FUNCTIONS.md) define fixed expiry, original-view paging,
-expansion and output-committed cursor progress. A session locator is not the new standalone read reference.
-
-### 5. Maintenance and selected product depth
-
-Stopped-root collection and plain archive export/import use the existing root exclusion, verified object closure
-and preservation of unknown/user data. Import retry is bound to its actual incomplete import; ordinary open does
-not repair it. The [maintenance owner](../../crates/search-runtime/search-retention/FUNCTIONS.md) owns those rules.
-
-### 6. User-required agent delivery — DONE in recorded native scopes
-
-Native client → MCP → existing SDK → owned daemon → query owners is connected for the recorded AD1 client scopes.
-The [MCP owner](../../bins/eliot-search-mcp/FUNCTIONS.md) names actual schemas, output and cancellation; the
-[package source](../../integrations/eliot-search/README.md) owns delivery. Historical versions, installed artifacts
-and model workflows are [scoped evidence](../audit/ANALYSIS_REGISTRY.md#agent-delivery), not current-head checks.
-New handlers, compact output and the corresponding Skill instructions ship together through this path.
+| <a id="1-foundation--invocation-settings-and-root"></a>Foundation: invocation/settings/root | [Actual dispatch](CODE_MAP.md#existing-dispatch-to-replace), [settings](../../crates/search-config/FUNCTIONS.md), [root](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md) |
+| <a id="2-walking-skeleton--one-file-to-one-cli-result"></a>One retained file to Search | [Acquisition](../../crates/search-source/README.md), [Prepare](../../crates/search-prep/README.md), [verified query](../../crates/search-query/README.md) |
+| <a id="3a-fresh-generation-convergence"></a>Complete-generation Index/watch | [Publisher](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md); retained for initial/schema/recovery/rollover after W3c |
+| <a id="3b-measured-incremental-publication"></a>Source-local publication | Selected [W3c](#w3c), not an earlier benchmark-dependent queue |
+| <a id="4-exact-and-live-session"></a>Raw/DecodedUtf8 and windows | [Exact](../../crates/search-query/search-exact/FUNCTIONS.md), [window lifetime/output](../../crates/search-query/search-continuation/FUNCTIONS.md) |
+| <a id="5-maintenance-and-selected-product-depth"></a>Stopped-root collection/archive | [Maintenance](../../crates/search-runtime/search-retention/FUNCTIONS.md) |
+| <a id="6-user-required-agent-delivery--done-in-recorded-native-scopes"></a>Native client/MCP delivery | [MCP](../../bins/eliot-search-mcp/FUNCTIONS.md), [package](../../integrations/eliot-search/README.md), [scoped AD1 evidence](../audit/ANALYSIS_REGISTRY.md#agent-delivery) |
 
 <a id="lifetime-and-lock-order"></a>
 <a id="publication-and-retrieval"></a>
 ## Lifetime and lock order
 
-PlainRootGuard covers operations and the captured published view through complete output flush.
-Publication borrows short durable transactions from one ControlWriter/Database across Index/staging/upload.
-No transaction spans object/backend I/O. Explicit close precedes final CAS and native read-only acceptance;
-publication commits bounded metadata and completely validates
-its matching snapshot before reporting visibility. No final transaction copies the corpus. Ordinary search
-pins that committed logical view and verifies only returned evidence/objects; it does not run acceptance again.
-After W3c, its read transactions cover bounded lookups rather than idle window lifetime.
-
-Today the root-owned child serializes these operations. W3 changes the locks: readers hold the root lock shared
-and their view lock for the length of one request or window, the writer additionally holds `writer.lock`, and only
-stopped-root maintenance is exclusive. Continue/Expand retain their original view/order. No writer/view/window
-mutex or mutable shared borrow spans I/O. Cleanup of closed points, retired collections and objects preserves
-every live view and unresolved target obligation; last guard drop performs no deletion. Window cursor changes
-follow complete terminal output.
+Root/view guards protect the selected evidence through output; a writer separately owns mutations. After the
+complete W3c conversion, CONTROL read transactions cover bounded lookup pages and close before external work.
+The [root rule](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md) and
+[fixed-view rule](../../crates/search-control-redb/FUNCTIONS.md#published-view-read-lifetime) own lock order and
+cleanup dependencies. Last guard drop performs no deletion; complete terminal output commits window progress.
 
 ## Slice completion
 
-Real entrypoint, real consumer, concrete owner and removed displaced route; no silent fallback or fabricated
-readiness. Run the narrow check/Clippy loop after code and the [source merge gate](WORKING_GUIDE.md#merge-gate) before landing.
-Update one owning rule, affected links and registry next step. A documentation change does not complete an implementation stage.
+A program's `Done:` describes product behavior; code/check status is recorded honestly until that behavior is
+qualified. Use the [working guide](WORKING_GUIDE.md#merge-gate) once for code-first checks and publication.
+Update the changed rule and affected navigation/status, not every document that mentions the subsystem.
