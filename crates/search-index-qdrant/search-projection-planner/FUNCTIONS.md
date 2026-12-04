@@ -1,4 +1,4 @@
-# Projection — complete generations before measured source-local deltas
+# Projection — complete generations and per-source deltas
 
 > **Retained policy: this package was removed. Page construction and point identity now live in the daemon
 > publisher [published_corpus.rs](../../../bins/eliot-searchd/src/published_corpus.rs) and

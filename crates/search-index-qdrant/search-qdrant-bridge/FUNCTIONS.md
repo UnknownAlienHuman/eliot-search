@@ -65,9 +65,12 @@ ExecutionContext even before any published view exists; only Search adds BM25 sc
 ## Local connection
 
 Follow [local product scope](../../../docs/architecture/LOCAL_SCOPE.md). Accept only the selected same-host
-loopback endpoint; there is no remote endpoint, transport fallback or auto-discovery mode. The operator owns
-server startup, storage and listener configuration. ELIOT neither starts nor kills that server. A loopback client
-URL does not establish the server's other bindings; keep deployment configuration separate from application code.
+loopback endpoint; there is no remote endpoint, transport fallback or auto-discovery mode. Today the operator owns
+server startup, storage and listener configuration, and ELIOT neither starts nor kills that server. An explicit
+`--qdrant-url` keeps that meaning. Otherwise [W2](../../../docs/implementation/README.md#w2) has ELIOT start the
+packaged server with its own loopback configuration, check that server's identity and stop it only through
+`stop-backend` or stopped-root maintenance. A loopback client URL does not establish the server's other bindings;
+keep deployment configuration separate from application code.
 
 Pass an existing API key directly to the SDK only when that local server requires it. Missing/wrong credentials
 fail the connection; no key generation, vault, lease, rotation or anonymous retry. No credentials in argv/status/errors.
@@ -181,8 +184,9 @@ payload bytes before allocation/output.
 
 ## Query-scoring profile
 
-This section records current source behavior. The document-discovery cutover below replaces its class-weighted
-unit ranking; do not carry those preferences into the universal document query by default.
+This section records current source behavior. [W4](../../../docs/implementation/README.md#w4) keeps these class
+weights as the default, lets a request override them or filter by class, and classifies by the path relative to
+the collection root instead of absolute-path ancestors.
 
 Index schema and query BM25 parameters are distinct. Stage 2 fixes query-time:
 
@@ -206,7 +210,8 @@ at a lane's cutoff. The bridge bounds each lane and validates that returned clas
 Legacy collections use unweighted BM25. Explicit publication replaces
 them with a fresh classified generation through the existing guarded commit.
 
-Ranked results contain at most two units per source. If the first ranked prefix exceeds that cap,
+Ranked results contain at most two units per source today (`MAX_HITS_PER_SOURCE`; [W3](../../../docs/implementation/README.md#w3)
+makes it a request parameter with default 2). If the first ranked prefix exceeds that cap,
 use [Qdrant Query Groups](https://api.qdrant.tech/api-reference/search/query-points-groups) by the existing
 `source_id` payload for classes with repeated sources. Each grouped request asks for at most k
 groups of two with the same BM25 parameters and class filter. Validate the group identity against every
@@ -218,19 +223,18 @@ subwords in any order. With Code tokenizer, ranking queries also receive joined 
 receive subwords only. Therefore typed required/excluded text filters are not exact identifiers or phrases.
 
 <a id="document-discovery-cutover"></a>
-## Document grouping when a task needs it
+## Document grouping
 
-Native [Query Groups](https://api.qdrant.tech/api-reference/search/query-points-groups) is an available option for
-a future document-selection request, not a prerequisite to the
-[navigation/read outcome](../../search-query/README.md#next-slice-direct-retained-read). Current passage Search
-and its class/diversity behavior remain implemented. Do not change result units, scoring lanes, physical schema
-or Search windows merely to expose known references and structural navigation.
+Selected in [W4](../../../docs/implementation/README.md#w4): a file-by-name request, or a caller asking for
+documents, uses native [Query Groups](https://api.qdrant.tech/api-reference/search/query-points-groups). It is not
+a prerequisite to the [navigation/read outcome](../../search-query/README.md#next-slice-direct-retained-read);
+direct Read (W1) and structural navigation (W6) need no change to result units, scoring lanes or Search windows.
 
-If a real consumer selects documents, group by the existing scalar source_id in one pinned generation; a digest
-must not merge separately registered sources. The donor's limit is a best-effort group count, its group_size is
-points per group, and group rank follows its best point. It has no group-offset pagination. Validate returned
-routing/counts and measure the actual task; a short response does not prove absence. Any adopted group-key index
-uses the normal explicit publication/readback path. Keep SDK mapping here and result meaning at the query owner.
+Group by the existing scalar source_id in one pinned view; a digest must not merge separately registered sources.
+The donor's limit is a best-effort group count, its group_size is points per group, and group rank follows its
+best point. It has no group-offset pagination. Validate returned routing/counts; a short response does not prove
+absence. Any adopted group-key index uses the normal explicit publication/readback path. Keep SDK mapping here
+and result meaning at the query owner.
 
 ## Scope and IDF
 
@@ -257,6 +261,10 @@ create exact vectorless collection
 → deterministic TextQuery canary with expected order
 → return settled generation observation
 ```
+
+This is the fresh-generation path. After [W3](../../../docs/implementation/README.md#w3), per-source publication
+updates the current collection through validity intervals, and W5 adds the passage multivector and writes it with
+`update_vectors`.
 
 Readback alone does not prove scorer/index wiring. Once visible, the collection is immutable. A selected-state
 change creates a new never-reused collection. Generation-bound IDs suffice; no sequence/closure/stable occurrence
@@ -298,5 +306,5 @@ After source changes run locked check/Clippy for the bridge and real publication
 After the connected path exists, distinguish fresh-no-index, valid-empty and missing-current states; then execute vectorless
 creation; complete explicit schema/readback; HNSW disabled; Pinned/Cached/Cold profiles; minimal payload/no vectors;
 InsertOnly replay/conflict; Code tokenizer document/ranking/filter behavior; k/b validation; any-token TextQuery;
-all-token filters; whole/scoped IDF; deterministic canary; cancellation; old-view use; delete/absence; and measured
-cold/warm memory/cache/disk cost. R052 changes docs only.
+all-token filters; whole/scoped IDF; deterministic canary; cancellation; old-view use; and delete/absence.
+R052 changes docs only.

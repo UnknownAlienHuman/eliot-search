@@ -36,9 +36,10 @@ state under the held root guard. Stopped-root local-object maintenance/archive/i
 operation, not a runtime-owner subsystem. Do not create `runtime-owner-v2`, forwarding wrappers or another
 durable owner record.
 
-Q1 retains the same guard through complete published-view output. Qdrant storage/startup is operator-owned;
-the measured Windows storage-depth sensitivity in FUNCTIONS.md does not authorize path/name shortening,
-profile changes, global registry edits or resetting an unresolved publication root.
+Q1 retains the same guard through complete published-view output. Qdrant storage/startup is operator-owned
+until [W2](../../../docs/implementation/README.md#w2), which places the storage of the server ELIOT starts in a
+short per-user directory. The Windows storage-depth observation in FUNCTIONS.md does not authorize shortening
+root paths or generation names, profile changes, global registry edits or resetting an unresolved publication root.
 
 After code, run minimal Rust 1.98 check/Clippy for the changed owner and actual daemon/store consumers. Focused
 runtime cases are inspect, initialize, exclusive lock, restart, path replacement and shutdown; historical

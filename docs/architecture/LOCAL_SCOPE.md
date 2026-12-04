@@ -14,7 +14,7 @@ preserve [architecture contracts](README.md) and update its concrete callers; th
 | Storage | One unencrypted immutable-object format; ordinary private per-user application directory. No storage-mode selector. |
 | CLI and daemon | Currently one owned child connection over stdio. No listening service, login, pairing or bearer-token layer. |
 | Search scope | The user's explicit/default source selection inside a pinned view; a direct citation read explicitly selects its retained revision. It is not a tenant or permission system. |
-| Retrieval engine | Qdrant at a same-host loopback endpoint, not a public/LAN service. ELIOT starts the packaged Qdrant with storage in the data root when its endpoint does not answer ([W2](../implementation/README.md#w2)). Embedding models run inside ELIOT. No remote search, embedding or model service in this product. |
+| Retrieval engine | Qdrant at a same-host loopback endpoint, not a public/LAN service. ELIOT starts the packaged Qdrant when its endpoint does not answer, with storage in a short per-user directory ([W2](../implementation/README.md#w2)). Embedding models run inside ELIOT. No remote search, embedding or model service in this product. |
 | Qdrant credential | Only pass an existing API key when that local server requires it. Keep it private to the bridge; do not create a vault, lease or rotation system. |
 | Privacy | Retained text, prepared text, index and backups are plaintext. The application makes no encryption-at-rest promise. |
 

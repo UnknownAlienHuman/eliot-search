@@ -30,8 +30,9 @@ The engine is local Qdrant with native Code/BM25; redb owns control metadata and
 source/prepared evidence. CLI/MCP reach existing query owners through an owned stdio child. These stay. The plan
 below extends them; it replaces no engine, store or process model.
 
-Every Qdrant capability the plan relies on was exercised on 2026-12-03 against a throwaway Qdrant 1.20.0 server
-(the version this repository pins), and redb's multi-process mode against the vendored redb 4.5.0 on Windows.
+Every Qdrant capability the plan relies on was exercised on 2026-12-03 and 2026-12-04 against a throwaway Qdrant
+1.20.0 server (the version this repository pins), over REST and through the repository's gRPC client
+qdrant-client 1.20.0, and redb's multi-process mode against the vendored redb 4.5.0 on Windows.
 The [donor register](../audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#qdrant-capabilities-used-by-the-plan) has
 the requests and results.
 
@@ -89,22 +90,43 @@ and transport paging behave as the recipe's table says; schemas, examples and th
   `qdrant-x86_64-pc-windows-msvc.zip`) next to the ELIOT binaries, at a version the bridge accepts (1.20 or later).
 - **Start on demand.** When a ranked operation finds that the configured endpoint does not answer `readyz`, it
   takes an exclusive `qdrant/start.lock` in the data root, checks again, and otherwise starts the packaged binary
-  as a detached process with a configuration it writes under `qdrant/` in the data root: loopback listeners,
-  ports chosen at first start and saved in `qdrant/endpoint`, storage under `qdrant/storage`, telemetry off. It
-  waits for `readyz`, releases the lock and proceeds. Every ELIOT process for that root reads the same endpoint
-  file, so they share one server.
+  with a configuration it writes to `qdrant/config.yaml`: loopback listeners on ports chosen at first start,
+  storage in the directory below, telemetry off. The ports, the storage directory and the server identity are
+  saved in `qdrant/endpoint`. It waits for `readyz`, releases the lock and proceeds. Every ELIOT process for that
+  root reads the same endpoint file, so they share one server. `qdrant/` is a new entry in the root layout.
+- **Storage outside the data root.** On Windows, Qdrant's Gridstore index creation failed with OS error 3 under a
+  76-character storage root and worked under a 49-character one
+  ([root owner](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#operator-qdrant-storage)). The
+  failing call is not diagnosed; the likely cause (an inference) is the length of the server's own paths inside
+  storage. Storage therefore lives in a short
+  per-user directory, `%LOCALAPPDATA%\eliot\q\<id>`, where `<id>` is the first 8 hex digits of the server
+  identity; a data root keeps only the lock, the configuration and the endpoint file. A start failure is
+  reported with Qdrant's own message; there is no fallback location.
+- **Identity.** At first start ELIOT draws a random 128-bit server identity (an identifier, not a credential),
+  saves it in `qdrant/endpoint` and creates an empty marker collection `eliot-server-<identity>` in the new
+  server. A server that answers at the saved endpoint is used only if that collection exists. Otherwise the port
+  now belongs to another program or another root's server: ELIOT starts its own server on newly chosen ports and
+  rewrites the endpoint file.
+- **Process.** Start it detached (new process group, no console) with null standard input, output and error, and
+  let it inherit no ELIOT handle. A descendant that keeps the daemon's pipes holds the CLI until its deadline (the
+  [descendant-pipe test](../../bins/eliot-search/src/app/pipe_deadline_tests.rs)); the MCP server's stdio pipes
+  would hold its host the same way. So the process that starts Qdrant first clears the inherit flag of its own
+  standard handles. A host that ends
+  the client's whole process tree ends the server too; the next call starts it again.
 - **Existing servers.** An explicit `--qdrant-url` that answers is used as it is, as today.
 - **Stop.** The server keeps running for later calls. A `stop-backend` CLI command stops it; stopped-root
   maintenance stops it first.
 - **No old machinery.** No supervisor leases, receipts, key generation or mode selector: a lock, a config file, a
-  process start and a readiness check.
+  process start, a readiness check and the identity check.
 
 Owners: [daemon bootstrap](../../bins/eliot-searchd/src/app/bootstrap.rs), the
 [bridge's local connection](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#local-connection),
 the [package source](../../integrations/eliot-search/README.md) and [Qdrant on Windows](../runtime/QDRANT_NATIVE_WINDOWS.md).
 
 Done when an installed package on a machine with no running Qdrant answers its first Search, two clients started
-together end up on one server, and `stop-backend` stops it.
+together end up on one server, a data root with a 150-character path works, a foreign server listening on the
+saved port is not used, the CLI that started the server exits as soon as its Search finishes, and `stop-backend`
+stops it.
 
 <a id="w3"></a>
 ### W3 — Many agents at once, cheap updates, no size ceilings
@@ -116,11 +138,19 @@ together end up on one server, and `stop-backend` stops it.
   `writer.lock`. Stopped-root maintenance (collect-objects, archive import, initialization, incomplete-init
   discard) takes the root lock exclusive. The owner is [root](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md);
   `acquire_lock` in `plain_root.rs` is today's single exclusive lock.
-- redb. Open every CONTROL handle with `Builder::set_concurrency_mode(ConcurrencyMode::SingleWriter)`: the
-  writer through `create`/`open`, readers through `open_read_only`. With the default `ExclusiveWriter`, which ELIOT
-  uses today, a reader process cannot open the database while the writer has it open. In `SingleWriter` mode
-  reader processes open it during writes, see each commit, and a read transaction keeps its snapshot across a
-  commit (all three observed on Windows with the vendored redb 4.5.0).
+- Root layout. Add `writer.lock`, `views/` and W2's `qdrant/` to the allowed root entries: today any other entry
+  makes a root Unsupported (`classify_committed_root_layout` in `plain_root.rs`).
+- redb. Every CONTROL handle opened while the root is shared uses
+  `Builder::set_concurrency_mode(ConcurrencyMode::SingleWriter)`: the writer through `create`/`open`, readers
+  through `open_read_only` or `open_read_only_with_backend`. Today `plain_control.rs` validates through the latter
+  with redb's `FileBackend`, and the other readers call `ReadOnlyDatabase::open`, which always takes the default
+  mode, so they move to a `Builder`. With the default `ExclusiveWriter`, which ELIOT uses today, a reader process cannot open the
+  database while the writer has it open. In `SingleWriter` mode reader processes open it during writes, see each
+  commit, and a read transaction keeps its snapshot across a commit. Initialization and stopped-root maintenance,
+  which hold the root exclusively, keep `ExclusiveWriter`: the vendored `ReadOnlyDatabase::has_persistent_savepoints`
+  (ELIOT's patch), used by the empty-control probe and the object-mark build, returns `Unsupported` in the
+  multi-process modes. All of this was observed on Windows with the vendored redb 4.5.0, including reads through
+  `open_read_only_with_backend`.
 - MCP. One MCP process accepts parallel calls: replace the single admission permit that returns `MCP_ROOT_BUSY`
   (`one_shot` and window open in `bins/eliot-search-mcp/src/server.rs`) with concurrent query children or a
   concurrent session worker. `MCP_ROOT_BUSY` remains only for a second writer and for maintenance.
@@ -138,10 +168,18 @@ together end up on one server, and `stop-backend` stops it.
   publication `g+1` in CONTROL. Unchanged sources cost nothing. Point IDs are unique per source revision and unit
   and never reused. A crash before the CONTROL commit leaves view `g` intact; recovery completes or reverses the
   same fixed delta.
-- Live views. A reader holds a shared lock on `views/<g>.lock` (a new entry in the root layout) while it uses view
-  `g`; windows hold it for their lifetime. After each publication the writer finds the oldest live view by trying
-  an exclusive lock on older view files, then deletes points with `valid_to` at or below that sequence. Closed
-  points count in BM25 statistics only until this cleanup.
+- Live views. A reader holds a shared lock on `views/<g>.lock` while it uses view `g`; windows hold it for their
+  lifetime. The writer creates that file before it commits publication `g`. Reader and cleanup meet through a
+  cleanup floor in CONTROL, so a reader that chose `g` just before a publication cannot lose its points:
+  - the reader reads the current sequence `g`, opens `views/<g>.lock` without creating it, takes the shared lock,
+    then reads the floor in a new read transaction; if the file is gone or `g` is below the floor it releases
+    the lock and starts again with the current view;
+  - after committing publication `c`, the writer first commits floor `c`, then tries an exclusive lock on every
+    older view file, deletes the points whose `valid_to` is at or below the oldest view it could not lock (or
+    `c` when it locked them all), and removes the view files it locked.
+
+  A reader whose floor read came before the floor commit took its lock before the writer's lock attempts, so the
+  writer sees it. Closed points count in BM25 statistics only until this cleanup.
 - The fresh-generation path (Stage 3A) remains for the first build of a root, a schema/profile change and recovery.
 
 **3. Remove the ceilings.**
@@ -152,9 +190,10 @@ together end up on one server, and `stop-backend` stops it.
 | 1,000,000 points; 512 MiB staged; 8 retired generations | `MAX_POINTS`, `MAX_STAGED_BYTES`, `MAX_RETIRED` in the same publication.rs | Paged staging and upload; per-source publication makes full uploads rare |
 | 8 MiB source object; 64 MiB prepared object | `MAX_SOURCE_OBJECT_BYTES` in [source-registry](../../crates/search-source/search-source-registry/src/lib.rs), `MAX_SOURCE_FILE_BYTES` in [safe-reader](../../crates/search-source/search-safe-reader/src/lib.rs), `MAX_PREPARED_OBJECT_BYTES` in [collect.rs](../../crates/search-source/search-revision-store/src/collect.rs), `MAX_SOURCE_RESULT_BYTES` in [app.rs](../../bins/eliot-search/src/app.rs) | Object format version 2: the body in fixed-size segments, each with its BLAKE3 hash, addressed by the hash of the segment list. Acquisition, hashing and preparation stream; reading a range verifies only the segments it touches. Version 1 objects stay readable |
 | 64 results per request | `MAX_ITEMS` in [provider-protocol](../../crates/search-provider-protocol/src/lib.rs), `MAX_HITS` in the bridge | The caller's limit, delivered in pages with a continuation |
+| 2 units per source | `MAX_HITS_PER_SOURCE` in the bridge's [query.rs](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/query.rs) | A request parameter with default 2; W4's document results return one entry per file |
 | 120 s request and window lifetime | `MAX_REMAINING_MS`, `MAX_WINDOW_TTL_MS` in provider-protocol | A caller-chosen deadline with no fixed maximum; long work pages and continues |
 | 64 KiB expansion and unit text | `MAX_EXPANSION_BYTES`, `MAX_UNIT_TEXT_BYTES` in provider-protocol | Read of any requested range, paged by the transport frame |
-| 4096-byte query and Exact literal | `MAX_QUERY_BYTES` in provider-protocol and the bridge | Bounded only by the request frame |
+| 4096-byte query and Exact literal | `MAX_QUERY_BYTES` in provider-protocol and the bridge; `MAX_CLIENT_FRAME_BYTES` is derived from it and `MAX_SCOPE_PATH_BYTES` | Bounded only by the request frame |
 | 8 MiB frame | `MAX_FRAME_BYTES` in [bounds.rs](../../crates/search-contracts/src/bounds.rs) | Stays as the transport page size: a full frame pages the response and never drops requested work |
 
 Guards on the program's own input stay: CLI argument count and bytes, configuration and environment sizes, path
@@ -197,10 +236,14 @@ a document request returns one entry per file.
   stores all its passage vectors in one named multivector `passages` with the `max_sim` comparator and int8 scalar
   quantization, so a unit matches by its best passage.
 - **Incremental.** Points are published first without vectors and are searchable lexically at once. A background
-  step embeds units and re-upserts each point with the same payload plus its vectors: Qdrant 1.20.0 accepted a
-  multivector in an upsert but rejected it in `update_vectors`. Vectors are also saved in an object keyed by
-  Prepared digest and model identity, so a fresh generation or a re-published source reuses them. The response
-  states how many selected points still lack vectors (`has_vector` filter).
+  step embeds units and writes each point's vectors with `update_vectors`, which changes only that vector: through
+  the bridge's gRPC client, Qdrant 1.20.0 accepted multivectors of one, two and three passages and kept the
+  payload, including a `valid_to` written before the update. A point that cleanup deleted meanwhile is skipped.
+  Never re-upsert whole points for this: an upsert rewrites the payload and would reopen a point a publication
+  closed. (Over REST, a two-passage multivector is parsed as a sparse vector and refused; the bridge uses gRPC.)
+  Vectors are also saved in an object keyed by Prepared digest and model identity, so a fresh generation or a
+  re-published source reuses them. The response states how many selected points still lack vectors
+  (`has_vector` filter).
 - **Query.** Three prefetches (BM25 body, BM25 name, passage vectors) fused by RRF, with the scope filter on each.
   Each hit names the signals that matched it.
 

@@ -30,6 +30,8 @@ unsupported format and corrupt committed state.
 ## Layout and classification
 
 The root layout is root.lock, root.initializing, root.toml, objects/, and control/control.redb.
+[W3](../../../docs/implementation/README.md#w3) adds writer.lock and views/, and W2 adds qdrant/ (start lock,
+configuration and endpoint file; Qdrant storage stays outside the root).
 The only owned temporary basenames are root.initializing.stage and root.toml.stage, in that same root.
 The committed manifest bytes are
 format = "eliot-plain-root"\nversion = 1\n. The owned init marker is
@@ -72,7 +74,9 @@ parses or copies database bytes; the control owner owns the guarded recovery cop
 ## Stable lock and initialization
 
 Use one stable root.lock, opened read/write without truncation and locked through std::fs::File::try_lock.
-Keep the file handle in PlainRootGuard until all stores and tasks close. The lock file is never replaced or
+Keep the file handle in PlainRootGuard until all stores and tasks close. [W3](../../../docs/implementation/README.md#w3)
+makes reads and Index take it with try_lock_shared, adds the exclusive writer.lock for Index and keeps the
+exclusive lock for initialization and stopped-root maintenance. The lock file is never replaced or
 unlinked. File existence, PID and lock-file contents do not establish ownership. This is cooperating-process
 exclusion in the selected private application directory, not a sandbox against malicious code running as the
 same account.
@@ -198,9 +202,11 @@ Root qualification and later S1/P1/Q1 exact-source scopes live in the existing
 
 ## Operator Qdrant storage
 
-The application data root and the operator's Qdrant storage directory are different owners/locations.
-Q1 keeps PlainRootGuard through publication/view output; Qdrant is started and stopped only by the operator,
-not this root crate or the application.
+The application data root and the Qdrant storage directory are different owners/locations.
+Q1 keeps PlainRootGuard through publication/view output. Today Qdrant is started and stopped only by the
+operator; [W2](../../../docs/implementation/README.md#w2) has ELIOT start the packaged server on demand, with its
+storage in a short per-user directory outside the root because of the observation below. The root crate itself
+never starts it.
 
 Windows debug qualification observed storage-root depth sensitivity with the same server/driver/profile/
 collection/corpus: a 76-character storage root failed Gridstore index creation with OS error 3; a 49-character

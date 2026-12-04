@@ -12,8 +12,9 @@ SDK/server choice and gRPC endpoint; [root Quickstart](../../QUICKSTART.md) owns
 
 ELIOT connects through the [local bridge](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#local-connection).
 An explicitly configured `--qdrant-url` that answers is used as it is. Otherwise ELIOT starts the packaged Qdrant
-with a configuration, loopback listeners and storage it keeps under the data root, as
-[W2](../implementation/README.md#w2) specifies; until W2 lands the operator starts Qdrant. No mode selector, server
+with loopback listeners, its configuration and endpoint file under the data root and its storage in a short
+per-user directory (deep storage paths failed on Windows), as [W2](../implementation/README.md#w2) specifies;
+until W2 lands the operator starts Qdrant. No mode selector, server
 download, generated credential, lease or receipt. A pre-existing key is passed privately only when required.
 No remote/anonymous fallback on connection failure.
 

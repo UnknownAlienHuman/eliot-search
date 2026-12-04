@@ -132,7 +132,8 @@ Only source-backed absence of alphanumeric characters throughout the actual corp
 no bounded known candidate in otherwise searchable text refuses readiness. True zero-point generations require
 complete inventory/evidence/schema and exact count zero, without a sentinel.
 
-The operator owns loopback Qdrant/storage. Existing ELIOT_QDRANT_API_KEY is consumed without logging.
+The operator owns loopback Qdrant/storage until [W2](../../docs/implementation/README.md#w2), which has ELIOT start
+the packaged server on demand. Existing ELIOT_QDRANT_API_KEY is consumed without logging.
 Unknown mutations retain pending targets unserved. See [CONTROL](../../crates/search-control-redb/FUNCTIONS.md#publication-state-and-snapshot)
 and [operator storage guidance](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#operator-qdrant-storage).
 
