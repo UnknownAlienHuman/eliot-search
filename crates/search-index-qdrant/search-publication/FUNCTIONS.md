@@ -1,4 +1,4 @@
-# Publication — complete generations before measured incrementality
+# Publication — complete generations and per-source updates
 
 > **Retained policy: this package was removed. The actual publisher is
 > [published_corpus.rs](../../../bins/eliot-searchd/src/published_corpus.rs) with [CONTROL
@@ -32,7 +32,7 @@ pins the committed snapshot and verifies returned-hit evidence and retained obje
 an unresolved retired obligation, releasing only the active slot for a fresh never-reused successor. Cleanup
 skips that obligation even if an old worker later creates/inserts into its target; readback never settles it. The current synchronous root owner has no concurrent
 query windows; cleanup occurs before its view opens, with exact whole-collection ownership/absence checks.
-The broader convergence, retained-view and conditional incremental rules below remain obligations for their stages.
+The broader convergence, retained-view and per-source incremental rules below remain obligations for their stages.
 
 Windows debug SOURCE/native acceptance is recorded at 3c33d831 in the existing
 [registry](../../../docs/audit/ANALYSIS_REGISTRY.md#evidence-status). Current publication returns generation
@@ -147,10 +147,17 @@ A crash before the CONTROL commit leaves view `g` intact: its closed points stil
 new points are invisible to it. Recovery completes the same fixed delta or reverses it: clear `valid_to = g+1`
 and delete the points with `valid_from = g+1`.
 
-A reader holds a shared lock on `views/<g>.lock` while it uses view `g`. After each publication the publisher
-finds the oldest live view by trying exclusive locks on older view files and deletes the points whose `valid_to`
-is at or below that sequence in one filtered delete, which also keeps closed points out of BM25 statistics. A
-schema/profile change or interval exhaustion builds a fresh generation. Do not reinterpret an existing collection
+A reader holds a shared lock on `views/<g>.lock` while it uses view `g`; the publisher creates that file before
+it commits `g`. A cleanup floor in CONTROL closes the race between a reader choosing `g` and a cleanup: the reader
+reads `g`, opens the view file without creating it, takes the shared lock, then reads the floor in a new read
+transaction and starts again with the current view if the file is gone or `g` is below the floor. After committing publication `c`, the publisher commits floor `c`, then tries exclusive
+locks on all older view files and deletes, in one filtered delete, the points whose `valid_to` is at or below the
+oldest view it could not lock (or `c`); it removes the view files it locked. A reader whose floor read preceded
+the floor commit locked before the publisher's attempts, so the publisher sees it. The delete also takes closed
+points out of BM25 statistics. A schema/profile change builds a fresh generation.
+
+Vectors (W5) are written with `update_vectors`, which leaves the payload and therefore `valid_to` unchanged;
+never re-upsert a whole point to add vectors. Do not reinterpret an existing collection
 as the incremental profile or use custom per-source shards.
 
 ## Commit/install gap and restart
@@ -188,5 +195,6 @@ pending input, current/evidence/cleanup metadata and the small view manager.
 After code run minimal locked Rust 1.98 check/Clippy for actual consumers. Focused connected cases cover initial/
 empty/gap builds, lost responses, conflict, commit/install crash, restart, dropped notifications, edit/removal,
 incomplete inventory, old guards, delayed effects versus cleanup and bounded recovery. Stage 3B adds per-source
-close/insert, old and new views side by side, a crash before the CONTROL commit and cleanup below the oldest live
-view. No runtime success is claimed by this recipe.
+close/insert, old and new views side by side, a crash before the CONTROL commit, cleanup below the oldest live
+view and a reader that chose the previous view while a publication and its cleanup run. No runtime success is
+claimed by this recipe.

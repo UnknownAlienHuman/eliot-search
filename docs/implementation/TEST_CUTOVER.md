@@ -67,8 +67,19 @@ requirements.
 Checks for [W3](README.md#w3): a one-file edit closes and inserts only that source's points; view `g` still
 returns the old points and view `g+1` the new ones; a crash between the Qdrant effects and the CONTROL commit
 leaves view `g` intact and recovery completes or reverses the same fixed delta; cleanup deletes closed points only
-below the oldest live view; a removed source disappears from the new view only. Ordinary no-op/preparation reuse
-is independent of this mechanism.
+below the oldest live view; a reader that read sequence `g` just before publication `g+1` and its cleanup either
+keeps all of view `g` or starts again with `g+1`, never a partial view; a removed source disappears from the new
+view only; vectors written to a point after a publication closed it leave it closed. Ordinary no-op/preparation
+reuse is independent of this mechanism.
+
+<a id="w2-server-start"></a>
+## W2 — server start
+
+With no Qdrant running, the first Search of an installed package starts the packaged server and answers; two
+clients started together share one server; a data root with a 150-character path works; a foreign server
+listening on the saved port is not used and a new endpoint is written; the CLI that started the server exits as
+soon as its Search finishes (the server holds none of its pipes); `stop-backend` stops the server; an explicit
+`--qdrant-url` that answers is used as it is.
 
 ## Later stages
 
@@ -140,7 +151,7 @@ a place at the indexed revision.
 | S6 | What is this project for? | `README.md` and `docs/architecture/README.md` | Orientation | W6 |
 | S7 | Open `framed_search.rs` | `bins/eliot-searchd/src/framed_search.rs` itself | File by name | W4 |
 | S8 | Как устроена публикация индекса? | The publication source and its recipe | Russian query over English sources | W5 |
-| S9 | What happens when two agents query at the same time? | Root lock and MCP busy handling | No lexical overlap | W5 |
+| S9 | What happens when two agents query at the same time? | The root lock owner and the MCP admission code | No lexical overlap | W5 |
 | S10 | Which function decides where a retrieval unit ends, and what calls it? | `choose_end` and its caller | Definition and caller | W9, W10 |
 | S11 | Why did a named behavior change? Use one commit of the last month | That commit's message | History | W11 |
 | S12 | Read lines of a known file from a reference emitted in an earlier session | The same bytes as that revision | Direct Read after exit | W1 |

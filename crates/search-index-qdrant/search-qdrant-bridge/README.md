@@ -11,7 +11,8 @@ CONTROL commit. Query returns only point/source routing and finite server score;
 The gRPC point uses the SDK's required present named-vector map with zero entries, not an omitted container
 or any dense/sparse vector values; actual size measurement includes its framing.
 
-The operator owns Qdrant startup/storage/shutdown. This crate has no supervisor, capability/qualification
+The operator owns Qdrant startup/storage/shutdown until [W2](../../../docs/implementation/README.md#w2), which has
+ELIOT start the packaged server on demand. This crate has no supervisor, capability/qualification
 registry, auth lease, sparse/local BM25 encoder, mutation ledger or model fallback. UnknownDispatch leaves
 publication's target unserved until its real uncertain-effect rules permit progress.
 

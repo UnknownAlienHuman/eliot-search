@@ -155,7 +155,11 @@ and `QueryPointGroups` has `prefetch`. These are functional checks on three or f
 | W3 | Delete by filter `valid_to <= 2` | Only the closed point was removed |
 | W5 | Named multivector with `max_sim` and int8 scalar quantization; one query vector against units of three and one passage vectors; hybrid with parametrized `rrf` (`k = 60`) | Accepted; MaxSim ranking; fused ranking |
 | W5 | Points inserted without vectors; BM25 query on them; `has_vector` count; hybrid over a partly embedded collection | Searchable lexically; counted as missing vectors; fused query succeeded |
-| W5 | `update_vectors` with a multivector | Rejected by REST validation ("indices: must be unique"); re-upserting the whole point with its vectors works, as the multivector upsert above showed |
+| W5 | `update_vectors` over REST with raw JSON bodies (rechecked 2026-12-04) | A three-passage and a one-passage multivector were accepted and left the payload, including a `valid_to` set before the update, unchanged. Any two-passage multivector, in an upsert or in `update_vectors`, was refused with "indices: must be unique": REST JSON reads `[[…],[…]]` as a sparse vector's `indices` and `values` |
+| W5 | `update_vectors` through qdrant-client 1.20.0 over gRPC (2026-12-04, scratch crate on the repository's lockfile) | Multivectors of one, two and three passages accepted (status Completed); `source_id`, `valid_from` and `valid_to` unchanged after each update |
+
+The earlier entry here, "`update_vectors` rejects a multivector", was wrong: its failing request carried exactly
+two passages. W5 writes vectors with `update_vectors` through the bridge's gRPC client.
 
 The Qdrant server is Apache-2.0; release v1.20.3 (2026-12-01) ships `qdrant-x86_64-pc-windows-msvc.zip`, which
 W2 packages.
@@ -164,7 +168,11 @@ W2 packages.
 writer process kept the database open and committed while separate processes opened it read-only. With the
 default `ConcurrencyMode::ExclusiveWriter`, which ELIOT uses, the reader processes failed with "Database already
 open. Cannot acquire lock". With `ConcurrencyMode::SingleWriter` on both sides they opened it, read each committed
-value, and a read transaction opened before a commit kept its snapshot. W3 relies on this.
+value, and a read transaction opened before a commit kept its snapshot. W3 relies on this. Rechecked on
+2026-12-04 with readers opened as `plain_control.rs` opens them (`open_read_only_with_backend` over redb's `FileBackend`):
+same result. In `SingleWriter` mode the vendored `ReadOnlyDatabase::has_persistent_savepoints` (ELIOT's patch)
+returned "The storage backend does not support this operation", so initialization and stopped-root maintenance,
+which call it, keep `ExclusiveWriter`.
 
 <a id="semantic-donors"></a>
 ## Semantic donors
@@ -174,10 +182,10 @@ the code.
 
 | Donor | Inspected | Use and limit |
 |---|---|---|
-| [intfloat/multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) | Model metadata: MIT licence, 94 languages, ONNX files in the repository; `config.json`: hidden size 384, 12 layers, 512 positions | The embedding model. Inputs need the `query: ` and `passage: ` prefixes; at most 512 tokens per passage |
+| [intfloat/multilingual-e5-small](https://huggingface.co/intfloat/multilingual-e5-small) | Model metadata: MIT licence, 94 languages; `onnx/` holds `model.onnx`, `tokenizer.json` and the tokenizer files; `config.json`: hidden size 384, 12 layers, 512 positions; the model card says each input starts with `query: ` or `passage: ` and tokenizes with `max_length=512` (rechecked 2026-12-04) | The embedding model. Inputs need the `query: ` and `passage: ` prefixes; at most 512 tokens per passage |
 | [fastembed 7.8.0](https://github.com/Anush008/fastembed-rs), 2026-11-22, Apache-2.0 | Local ONNX text embeddings; lists the multilingual-e5 models and BAAI/bge-m3; loads user-supplied model files through `try_new_from_user_defined`; CPU and DirectML execution | The runtime. Pins `ort` to exactly 2.0.0-rc.15. Load packaged files only, never its default model download. Network-free loading was read from the README, not executed |
 | [ort 2.0.0-rc.15](https://github.com/pykeio/ort), 2026-10-19, MIT OR Apache-2.0 | ONNX Runtime bindings; `download-binaries` is a default feature | Release candidate. Disable the build-time download and ship the runtime library |
-| [tokenizers 1.0.0-rc.5](https://crates.io/crates/tokenizers), Apache-2.0 | Reads the model's tokenizer files | Release candidate |
+| [tokenizers 0.23.2](https://crates.io/crates/tokenizers), 2026-09-03, Apache-2.0 | Reads the model's tokenizer files; fastembed 7.8.0 requires `^0.23.2` | Comes with fastembed. The newer 1.0.0-rc.5 (2026-11-20) is a release candidate that fastembed does not use |
 
 Vector search runs in Qdrant (see above); no separate vector index is needed.
 
@@ -189,7 +197,7 @@ crates.io, README, docs.rs and GitHub; nothing is installed yet.
 
 | Candidate | Inspected | Limit |
 |---|---|---|
-| [pdfium-render 0.9.6](https://crates.io/crates/pdfium-render), 2026-11-21, MIT OR Apache-2.0 | Selected. Bindings to PDFium with page text, character and segment types. PDFium loads at runtime by default and a `static` feature exists; Windows is supported. PDFium itself is BSD-style licensed | The PDFium library is shipped with the package. Per-character bounding boxes were not confirmed from the docs |
+| [pdfium-render 0.9.6](https://crates.io/crates/pdfium-render), 2026-11-21, MIT OR Apache-2.0 | Selected. Bindings to PDFium with page text, character and segment types. PDFium loads at runtime by default and a `static` feature exists; Windows is supported. PDFium itself is BSD-style licensed | The PDFium library is shipped with the package. docs.rs for 0.9.6 lists `PdfPageTextChar::tight_bounds`, `loose_bounds` and `origin` (rechecked 2026-12-04; not executed) |
 | [pdfium-binaries chromium/8193](https://github.com/bblanchon/pdfium-binaries/releases), 2026-11-30, MIT packaging | Prebuilt PDFium, including `pdfium-win-x64.tgz` | The library W7 ships |
 | [pdf_oxide 0.3.78](https://crates.io/crates/pdf_oxide), 2026-09-08, MIT OR Apache-2.0 | Text, Markdown and HTML conversion; reading-order strategies (XY-cut, structure tree, geometric); characters and spans with bounding boxes | Not selected: pure-Rust status unconfirmed, version 0.3 |
 | [lopdf 0.47.0](https://crates.io/crates/lopdf) and [pdf-extract 0.12.1](https://crates.io/crates/pdf-extract), MIT | Page-level text without positions | Fallback only: no coordinates |

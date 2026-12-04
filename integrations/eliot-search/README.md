@@ -75,6 +75,7 @@ The .mcpb has exactly manifest.json plus server/eliot-search-mcp.exe and sibling
 Only its executable path uses the documented MCPB extension-directory substitution. DataRoot and optional
 Qdrant URL are literal arguments, so this package binds that local dataset/endpoint. It contains no dataset
 objects, CONTROL, credentials, Qdrant storage, Node/Python service or runtime installer.
+[W2](../../docs/implementation/README.md#w2) adds the Qdrant server binary to the package, not its storage.
 
 ## Operator commands outside the checkout
 
