@@ -156,38 +156,6 @@ read ref from its actual Prepared ObjectRef; ship the emitter and reader togethe
 range after session exit, without rerunning Search or keeping a window alive. Exact/outline/location producers can
 emit the same ref when they have an actual supported Prepared artifact. Raw-only/gap results cannot invent one.
 
-W12a stores machine-readable citations in an optional fenced `eliot-citations` block inside the ordinary Markdown
-note. The versioned JSON Lines block has one header record and one record per citation with a human-readable
-path, the exact emitted `r1` Read ref and its half-open range. The block travels with the note if the file moves;
-the path is for display/navigation and never replaces the retained reference. Reuse the exact Read-ref parser and
-range validation above. During note import/indexing, derive CONTROL citation rows keyed by note
-`(SourceNamespaceId, SourceId, revision)` for staleness and lookup. Those rows are rebuildable from the note block;
-they are not the sole citation binding and do not create a new service or wire protocol. Parse the block as
-machine metadata rather than body/name search text so opaque object digests do not pollute note retrieval; keep
-its original byte range readable if a user requests it.
-
-The Read ref resolves to its exact `(SourceNamespaceId, SourceId, Prepared ObjectRef, representation)` binding;
-the stored range identifies the cited bytes. Compare that target source revision with current state only to mark
-the note changed, deleted, unavailable or unchecked. Never retarget an old citation to the latest head. The saved
-inputs can be checked for staleness but do not prove that a note found every dependency or that its claims are
-supported. An ordinary mutable Markdown link without the block remains navigation, not proof of a cited revision.
-
-Treat a citation from a note to any revision of that same `(SourceNamespaceId, SourceId)` as self-history. Keep
-the original ref for history and staleness display, but exclude it from evidence or support counts for that
-note's claims across all revisions. A different namespace is a different source even when path and bytes match.
-
-Reverse links resolve from each origin membership path in its pinned collection/view; the origin's SourceId
-alone cannot choose among membership-relative bases. Store the origin source, collection membership/path,
-Prepared binding, link use-site, original destination and fragment. Key incoming lookup by
-`(PublishedView identity, CollectionId, normalized target path)` using that collection's native path semantics;
-carry the fragment on each link record and
-validate it only after resolving the target path. Preserve unresolved local destinations in the same path-keyed
-index so they can resolve when a target membership is created again. Keep resolved incoming counts separate from
-unresolved destination counts. In a new view, move an edge to the unresolved path bucket when its target moves or
-disappears, and resolve it again if that path is recreated; do not follow a moved target by SourceId alone.
-Recompute relative destinations when an origin membership moves. Keep old pinned-view results unchanged, and
-update only affected links through the catalogue/reverse index rather than rescanning every source.
-
 A future location-only projection may avoid body I/O when a task only needs locations; a useful verified excerpt
 may save another call. Choose by the complete task, not a universal metadata-only rule. Document grouping is an
 engine option for an actual document-selection task, not a prerequisite to orientation or Read. Any later change
@@ -319,6 +287,21 @@ paged lookup. Extend the same CONTROL publication with an ordered saved-path ind
 it; wrapping the Vec in response pages is not that implementation. Preserve ambiguity and native path semantics.
 Do not require that index, a new project registry or a Qdrant schema change before proving the connected route.
 
+### Reverse-link resolution
+
+Reverse links resolve from each origin membership path in its pinned collection/view; the origin's SourceId
+alone cannot choose among membership-relative bases. Store the origin source, collection membership/path,
+Prepared binding, link use-site, original destination and fragment. Key incoming lookup by
+`(PublishedView identity, CollectionId, normalized target path)` using that collection's native path semantics;
+carry the fragment on each link record and validate it only after resolving the target path. Preserve unresolved
+local destinations in the same path-keyed index so they can resolve when a target membership is created again.
+Keep resolved incoming counts separate from unresolved destination counts. In a new view, move an edge to the
+unresolved path bucket when its target moves or disappears, and resolve it again if that path is recreated; do not
+follow a moved target by SourceId alone. Recompute relative destinations when an origin membership moves. A target
+structure/fragment change refreshes affected fragment bindings and resolution aggregates for the new view,
+including unchanged origins. Keep old pinned-view results unchanged, and update only affected links through the
+catalogue/reverse index rather than rescanning every source.
+
 ### From a fragment to its reading context
 
 Inspect accepts an exact Prepared ref with an optional known, nonempty UTF-8 range. Load its saved structure once
@@ -346,6 +329,29 @@ a full outline per hit. No query-time parsing, document regrouping or ranking ch
 Prepared ref, missing structure/coverage or no recorded container leaves the original range directly readable
 with the gap explicit. Raw-only results do not acquire an invented Prepared ref.
 This lookup is planned with the structural producer; it does not block shipping the direct reader first.
+
+<a id="version-bound-notes"></a>
+## Version-bound notes
+
+W12a stores machine-readable citations in an optional fenced `eliot-citations` block inside the ordinary Markdown
+note. The versioned JSON Lines block has one header record and one record per citation with a human-readable
+path, the exact emitted `r1` Read ref and its half-open range. The block travels with the note if the file moves;
+the path is for display/navigation and never replaces the retained reference. Reuse the exact Read-ref parser and
+range validation in the [first public contract](#first-public-contract). During note import/indexing, derive CONTROL
+citation rows keyed by note `(SourceNamespaceId, SourceId, revision)` for staleness and lookup. Those rows are
+rebuildable from the note block; they are not the sole citation binding and do not create a new service or wire
+protocol. Parse the block as machine metadata rather than body/name search text so opaque object digests do not
+pollute note retrieval; keep its original byte range readable if a user requests it.
+
+The Read ref resolves to its exact `(SourceNamespaceId, SourceId, Prepared ObjectRef, representation)` binding;
+the stored range identifies the cited bytes. Compare that target source revision with current state only to mark
+the note changed, deleted, unavailable or unchecked. Never retarget an old citation to the latest head. The saved
+inputs can be checked for staleness but do not prove that a note found every dependency or that its claims are
+supported. An ordinary mutable Markdown link without the block remains navigation, not proof of a cited revision.
+
+Treat a citation from a note to any revision of that same `(SourceNamespaceId, SourceId)` as self-history. Keep
+the original ref for history and staleness display, but exclude it from evidence or support counts for that note's
+claims across all revisions. A different namespace is a different source even when path and bytes match.
 
 ## Lifetime and windows
 

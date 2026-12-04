@@ -1,32 +1,34 @@
 # Documentation index
 
-ELIOT Search is a local, source-backed search application. Target design is not implemented behavior.
-Choose one route; do not load the whole documentation tree.
+Keep the [Vision](architecture/README.md#vision), then read the assigned
+[implementation program](implementation/README.md#read-one-task), its rule section and actual code.
+If no task was assigned, use [NEXT](audit/ANALYSIS_REGISTRY.md#resume). Other pages are reference by need.
 
 ## Read by task
 
-| Task | Read |
+| Task | First section |
 |---|---|
-| Understand what to build | [Architecture](architecture/README.md), [local scope](architecture/LOCAL_SCOPE.md) |
-| Continue implementation | [Next task](audit/ANALYSIS_REGISTRY.md#resume) → selected [product slice](implementation/README.md#next-product-work) → its owner and actual callers |
-| Remove or consolidate a package | [Complete workspace map](audit/WORKSPACE_MEMBER_DISPOSITION_2026-10-21.md#package-register) |
-| Find the actual files/callers | [Code map](implementation/CODE_MAP.md) |
-| Check a change / update documentation | [Working guide](implementation/WORKING_GUIDE.md) |
-| Change configuration | [Typed settings](../crates/search-config/FUNCTIONS.md) |
-| Change root or file publication | [Root](../crates/search-runtime/search-runtime-owner/FUNCTIONS.md) |
+| Understand purpose and working principle | [Vision](architecture/README.md#vision) |
+| Implement W1, W3c, W7 or another planned area | [Program lookup](implementation/README.md#read-one-task) |
+| Locate actual files/callers | [Code map](implementation/CODE_MAP.md#work-by-path) |
+| Make/check/publish a change | [Working guide](implementation/WORKING_GUIDE.md) |
+| Remove or consolidate a package | [Workspace map](audit/WORKSPACE_MEMBER_DISPOSITION_2026-10-21.md#package-register) |
+| Change configuration | [Settings](../crates/search-config/FUNCTIONS.md) |
+| Change root/process/file ownership | [Root](../crates/search-runtime/search-runtime-owner/FUNCTIONS.md) |
 | Change retained objects | [Object store](../crates/search-source/search-revision-store/FUNCTIONS.md) |
-| Change file selection / read refusal | [Source acquisition](../crates/search-source/README.md) |
-| Change source discovery/current state | [Source family](../crates/search-source/README.md) |
-| Change preparation | [Materializer](../crates/search-prep/search-materializer/FUNCTIONS.md), [unitizer](../crates/search-prep/search-unitizer/FUNCTIONS.md) |
-| Change retrieval/index | [Lexical profile](../crates/search-lexical/FUNCTIONS.md), [Qdrant bridge](../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md) |
+| Change acquisition, catalogue or source state | [Sources](../crates/search-source/README.md) |
+| Change preparation | [Preparation routing](../crates/search-prep/README.md#read-by-change) |
+| Change indexing or SDK mapping | [Qdrant bridge](../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md) |
 | Change publication/recovery/cleanup | [Publisher](../crates/search-index-qdrant/search-publication/FUNCTIONS.md) |
-| Change query/session/output | [Query](../crates/search-query/README.md), [protocol](../crates/search-provider-protocol/FUNCTIONS.md), [CLI](../bins/eliot-search/FUNCTIONS.md) |
-| Check an upstream assumption | Affected [donor evidence](audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md), then official API and actual caller |
-| Plan later behavioral verification | [Test cutover](implementation/TEST_CUTOVER.md) |
+| Change query/navigation/session output | [Query](../crates/search-query/README.md) |
+| Change wire framing | [Protocol](../crates/search-provider-protocol/FUNCTIONS.md) |
+| Check an upstream assumption | Relevant [donor entry](audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md), then the named API/caller |
+| Qualify the connected product | Relevant [behavior cases](implementation/TEST_CUTOVER.md) |
 
 ## Authority and maintenance
 
-Architecture/local scope own the product boundary. Implementation owns order and cross-owner meaning.
+Architecture owns the compact Vision and detailed product requirements; local scope owns deployment boundaries.
+Implementation owns task dependencies and connected programs.
 Each owner's FUNCTIONS.md owns its algorithm and failure behavior; the query README currently owns the first
 direct-read integration recipe. AGENTS.md owns editing constraints;
 READMEs route readers; the registry records current evidence and next work. Do not copy an algorithm into them.
@@ -36,7 +38,7 @@ A code map is an inspection aid, not a mandatory crate graph. Fix conflicting te
 references in the same change. Keep useful section anchors or update callers of them.
 Active issues and open PRs link to these main owners; they must not copy algorithms or name an old branch as
 current authority. Link current status to the registry without duplicating its checkpoint number. Fixed SHAs
-remain appropriate for historical evidence. A scope change also needs a search of active issue/PR bodies.
+remain appropriate for historical evidence. When changing a scope or delivery instruction, update conflicting active issue/PR text too; ordinary wording edits do not require a repository-wide audit.
 
 ## Published documentation versus code
 
@@ -50,5 +52,5 @@ it cannot restore encryption, grants, compatibility promises or acceptance gates
 
 ## Supporting navigation
 
-[Product workflows](product/AGENT_ANALYSIS_FRAMEWORK.md) · [Owner map](implementation/README.md#owners) ·
+[Product workflows](product/AGENT_ANALYSIS_FRAMEWORK.md) · [Code/rule map](implementation/CODE_MAP.md#work-by-path) ·
 [Dependency/lifetime graph](handoff/DEPENDENCY_GRAPH.md) · [ADRs](adr/README.md) · [Audit](audit/README.md)

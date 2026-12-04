@@ -7,15 +7,11 @@ changes the selected implementation. Detailed measurements and handoffs remain i
 <a id="resume-after-interruption"></a>
 ## Next task
 
-**NEXT: W1 — direct Read.** Read [W1](../implementation/README.md#w1), then the
-[direct-read recipe](../../crates/search-query/README.md#next-slice-direct-retained-read) and its actual callers.
-Connect the real consumers through protocol/client and CLI/MCP and update schemas/examples/Skill with the
-handler. Do not preload completed stages, donor audits or this page's evidence index.
+NEXT: W1 — Direct Read
 
-Then use the [dependencies](../implementation/README.md#dependencies-and-first-useful-result): W2 packaged Qdrant;
-W3a shared readers, W3b paged catalogue/segmented evidence, W3c source-local publication and W3d continuation;
-join names/scope, semantic discovery and structure into one useful agent task. W12a notes/initial map follow W6;
-documents and code depth need not wait for each other or for every language/history producer.
+Use [W1's program](../implementation/README.md#w1) and its `Read:`/`Code:` links. If another area was explicitly
+assigned, use that program instead. Keep the [Vision](../architecture/README.md#vision); do not preload this
+page's completed stages or donor/evidence history. Later order lives in the [program dependencies](../implementation/README.md#dependencies-and-first-useful-result).
 
 Direct Read, name and scoped discovery, semantic discovery, structure, document extraction, code relations,
 history and notes are unimplemented. Prepared v1 has no outline/link records and only UTF-8 text is prepared.
@@ -25,32 +21,30 @@ The installed agent package of 2026-11-08 predates main.
 <a id="delivery-remaining"></a>
 ## Remaining work
 
-| Work / status | Existing owner | Next outcome |
-|---|---|---|
-| [W1](../implementation/README.md#w1) Direct Read / NEXT | Query, protocol/client, daemon, CLI/MCP | An emitted reference is read after the emitting process exited |
-| [W2](../implementation/README.md#w2) Search always available / PLANNED | Daemon bootstrap, bridge connection, package | Search works without anyone starting Qdrant |
-| [W3](../implementation/README.md#w3) Shared readers, per-source publication, no ceilings / PLANNED | Root, CONTROL, publisher, bridge, MCP | Parallel searches during Index; a one-file edit replaces one source; no refusal by size or count |
-| [W4](../implementation/README.md#w4) Names, paths, scope / PLANNED | Lexical, bridge, selection, protocol | File by name first; scope before ranking; document results |
-| [W5](../implementation/README.md#w5) Semantic discovery / PLANNED | Preparation (vectors), bridge, query | Evidence reached without lexical overlap and across languages |
-| [W6](../implementation/README.md#w6) Structure, Inspect, Follow / PLANNED | Preparation, query, CLI/MCP | Guide → section/link → evidence → explanation |
-| [W7](../implementation/README.md#w7) Research documents / PLANNED | Preparation (Extracted), Exact, query | A PDF question answered with page-cited evidence |
-| [W8](../implementation/README.md#w8) Continuous freshness / PLANNED | MCP, watch, source acquisition | An edit is searchable without a command; freshness shown |
-| [W9](../implementation/README.md#w9) Code outline / PLANNED | Preparation, query | The right definition with its owner among same-named ones |
-| [W10](../implementation/README.md#w10) Precise relations / PLANNED | Preparation (SCIP ingest), query | Definitions and references with explicit coverage |
-| [W11](../implementation/README.md#w11) History / PLANNED | Source acquisition, query | From a line to the commit message that explains it |
-| [W12](../implementation/README.md#w12) Notes and structural map / PLANNED | Source, preparation, query | Notes with staleness; orientation without guides |
+| Program | Status |
+|---|---|
+| [W1](../implementation/README.md#w1) Direct Read | NEXT |
+| [W2](../implementation/README.md#w2) Search always available | PLANNED |
+| [W3](../implementation/README.md#w3) Shared readers, per-source publication, no ceilings | PLANNED |
+| [W4](../implementation/README.md#w4) Names, paths, scope | PLANNED |
+| [W5](../implementation/README.md#w5) Semantic discovery | PLANNED |
+| [W6](../implementation/README.md#w6) Structure, Inspect, Follow | PLANNED |
+| [W7](../implementation/README.md#w7) Research documents | PLANNED |
+| [W8](../implementation/README.md#w8) Continuous freshness | PLANNED |
+| [W9](../implementation/README.md#w9) Code outline | PLANNED |
+| [W10](../implementation/README.md#w10) Precise relations | PLANNED |
+| [W11](../implementation/README.md#w11) History | PLANNED |
+| [W12](../implementation/README.md#w12) Notes and structural map | PLANNED |
 
 Qdrant, redb and immutable objects stay the selected implementation; the plan extends them. The 4096-source/8 MiB
 source-object caps, UTF-8 identity preparation, whole-generation publication, whole-object verification and
 exclusive root ownership are defects scheduled in W3 and W7. Larger mixed corpora, concurrent readers/updates and
 the new handlers are not covered by the earlier V1/AD1 runs.
 
-Implementation-readiness and donor/simplicity review, 2026-12-04: the selected owner contracts now use one
-published source/card row, one tagged point-evidence table, canonical name-field owners, exact paged scope and
-one continuation owner. Completed W3c keeps logical view guards with short CONTROL lookups; W3a does not drop
-its snapshot prematurely. The [donor decisions](DONOR_VERIFICATION_REGISTER_2026-10-09.md#simplicity-review-2026-12-04)
-record mechanisms kept or removed. W1–W12 remain planned: no new compiler/runtime/relevance PASS. During
-implementation use narrow check/Clippy; later qualification stays in the existing behavior checklist.
+The [programs](../implementation/README.md#read-one-task) and linked rules describe the selected implementation;
+W1–W12 remain planned. [Donor decisions](DONOR_VERIFICATION_REGISTER_2026-10-09.md#simplicity-review-2026-12-04)
+separate source inspection from executed evidence. A documentation change adds no compiler/runtime/relevance PASS.
+Code-first checks and later qualification follow the [working guide](../implementation/WORKING_GUIDE.md#merge-gate).
 
 The [package register](WORKSPACE_MEMBER_DISPOSITION_2026-10-21.md#package-register) is needed only for an actual
 package/dependency change. Existing issues track this work; this page does not create a parallel task system.

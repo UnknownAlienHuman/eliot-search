@@ -1,27 +1,33 @@
 # ELIOT Search — architecture
 
-ELIOT Search is a local search and navigation system for agents: what a web search engine is for the open web,
-it is for the user's own repositories, documents and research collections. An agent uses it to learn what a
-project or collection is, where a thing lives, how the parts work together and why they are the way they are,
-without rereading the sources, and to find the relevant place even when it does not know the words the source
-uses. Success is a correctly completed task at low total cost, including preparation, updates, navigation,
-reading, model context and maintenance.
+<a id="vision"></a>
+## Vision
 
-This page owns product requirements. [Agent workflows](../product/AGENT_ANALYSIS_FRAMEWORK.md) define observable
-behavior; [implementation](../implementation/README.md) owns selected mechanisms and delivery order; the
-[registry](../audit/ANALYSIS_REGISTRY.md#resume) records what is actually delivered. A requirement below is not a
-claim that its handler exists. Historical Architecture 8.4 and task packets do not override these owners.
+ELIOT Search is a local search and navigation system for agents working with repositories, documents and research.
+Help the agent understand what a project is, where its parts live, how they work and why, and discover relevant
+places without knowing their exact names or paths.
+
+**Principle.** Catalogue selected sources, retain revisions, prepare reusable text/structure and combine scoped
+search by name, words and meaning with direct reading and navigation. The rebuildable index nominates locations;
+retained revisions supply verifiable evidence. The consuming agent reasons and writes explanations, optionally
+preserving them as source-linked notes.
+
+**Design.** One OS account, local data and models, shared CLI/MCP core. Qdrant supplies retrieval, redb control
+metadata, immutable objects source/prepared evidence. Source input is never executed. The core runs no generative model.
+
+**Success.** Correctly complete the agent's task with low total preparation, update, retrieval, reading and context
+cost. Preserve evidence, expose gaps and bound working memory by streaming/paging without artificial user-data ceilings.
+
+This is the target product context. Read detailed requirements below only for the affected task;
+[implementation](../implementation/README.md#read-one-task) defines programs and the
+[registry](../audit/ANALYSIS_REGISTRY.md#resume) records delivered behavior.
 
 ## Product
 
-The product is a local, general-purpose source navigation system, comparable in purpose to Sourcegraph across
-code and document collections. Many repositories, whole portfolios, paper libraries and mixed research
-collections in one installation are the core workload. Useful navigation must work before every format, symbol
-relation or semantic producer is available; each producer adds depth to the same path.
-
-The useful result is a working model, not a pile of retrieved passages. An agent must be able to explain a relevant
-behavior or claim, identify its responsible parts and constraints, and locate the evidence needed to check or
-change it. A file tree alone supplies names, not this understanding.
+The core workload is many repositories, whole portfolios, paper libraries and mixed research collections in one
+installation. Useful navigation must work before every format, symbol relation or semantic producer is available;
+each producer adds depth to the same source path. The requirements below describe the working model an agent builds
+from those sources, beyond a file tree or a pile of retrieved passages.
 
 | The agent asks | The product supplies |
 |---|---|
