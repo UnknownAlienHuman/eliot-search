@@ -27,8 +27,9 @@ CLI/MCP/schema consumers together; do not introduce a hidden old-width validator
   mode still counts source identities in document mode and unit identities in passage mode.
   Passage hits bind their selected verified range; W5 records signal provenance and semantic coverage/profile.
   Names, paths and classes remain correlated to the same collection membership.
-  A logical SourceCard may have many bounded `name_unit` nominations; count its source once in document mode.
-  NameEvidence binds the exact metadata revision/field/range, with optional genuine source mapping. A semantic
+  A source may have many bounded `name_unit` nominations; its document card is a projection of that source,
+  counted once, with no second card identity. The tagged Name location binds the original catalogue metadata or
+  exact Prepared field/structure range, with a separate genuine body mapping when available. A semantic
   name match does not turn metadata into a body excerpt or make Expand accept invented Source/Prepared refs.
 - Preserve a contiguous display ordinal separately from an optional score and its order provenance. Exact
   catalogue matches and ID-keyset Scroll exploration are unscored; do not invent a finite `f32` to satisfy the

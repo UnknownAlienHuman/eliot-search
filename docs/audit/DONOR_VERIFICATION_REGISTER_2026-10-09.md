@@ -195,8 +195,9 @@ their source-wide mutation example with exact durable IDs and use grouping only 
 The [continuation owner](../../crates/search-query/search-continuation/FUNCTIONS.md) owns input/selector pairing,
 append-only discovery, disk state, lifetime and approximate exhaustion. The
 [scope owner](../../crates/search-query/search-access/FUNCTIONS.md#bounded-scope-compilation) owns exact selectors;
-[CONTROL](../../crates/search-control-redb/FUNCTIONS.md) owns immutable membership sets and name metadata.
-Long titles/author lists/headings require bounded name units, not an unlimited card payload. This follows from
+[CONTROL](../../crates/search-control-redb/FUNCTIONS.md) owns immutable membership sets and source-bound field references;
+name bytes remain in catalogue metadata or their existing Prepared owner. Long titles/author lists/headings
+require bounded name units, not an unlimited card payload. This follows from
 ELIOT's no-ceiling contract; it is not a new donor feature.
 
 Representation counterexamples are fixed in their owners: Tree-sitter's
@@ -206,6 +207,25 @@ produce an outline-only gap beyond the donor's representable range; full retaine
 uses bounded cached Read/Seek over retained segments and explicit non-evidence page boundaries. Streamed Exact
 also pages its KMP pattern/prefix table; a streamed request alone would not remove its whole-literal allocation.
 Note self-history and membership-scoped reverse-link resolution are documented in the existing query owner.
+
+<a id="simplicity-review-2026-12-04"></a>
+### Simplicity review, 2026-12-04
+
+Source/API inspection and independent counterexamples only; no new performance or correctness run. These are
+ELIOT design decisions derived from the evidence, not claims that donors implement its storage schema.
+
+| Evidence read | Selected reduction or necessary boundary |
+|---|---|
+| Existing [CONTROL source/evidence schema](../../crates/search-control-redb/FUNCTIONS.md#one-source-row-and-one-point-binding-table) and shared point-ID allocator | Project SourceCard from the published source row; remove the separate card table/ID/count. One tagged evidence table handles Body/Name locations; total points is the checked body/name sum. |
+| [SCIP Document/Occurrence/SymbolInformation](https://github.com/scip-code/scip/blob/adc986ab802468b6eec607ddf26b2aa21e6d32c7/docs/scip.md), [Zed outline](https://github.com/zed-industries/zed/blob/3cf88a828b8948aad01881a19fd7b5993d8816c9/docs/src/outline-panel.md) | SCIP normally omits Document.text and declares coordinate encoding; display_name/signature documentation are separate metadata. Keep Prepared names/structure at their owner and bind exact ranges, without copying them into CONTROL or treating normalized labels as raw excerpts. Zed's kind/name-to-location navigation supports the same small Inspect projection. |
+| [Zoekt Simplify/constants](https://github.com/sourcegraph/zoekt/blob/d3b208e5cdb0eb319522b29b777a8bd14905731d/query/query.go), [partial evaluation](https://github.com/sourcegraph/zoekt/blob/d3b208e5cdb0eb319522b29b777a8bd14905731d/doc/design.md) | Fold validated selection into Empty, proven All or paged exact selectors before backend work. Whole-view selection needs no enumeration of all membership-set IDs; a configured default is not automatically All. Reuse the existing selector compiler, not a generic optimizer. |
+| Vendored [redb snapshots](../../vendor/redb/src/db.rs), [transaction durability/page bookkeeping](../../vendor/redb/src/transactions.rs) | After W3c versions the complete query closure, keep root/view locks and captured header with short RO lookups. Keep application intervals: fresh readers can see staged batches. Scratch sessions have one private owner and bounded batch commits; unlimited Durability::None would accumulate unpersisted bookkeeping and is not selected. CONTROL remains durable. |
+| Qdrant [QueryBatch](https://github.com/qdrant/rust-client/blob/v1.20.0/src/qdrant.rs) and [group driver](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/shard/src/grouping/driver.rs) | Reuse each window's query encoding across selector/bucket probes; keep one lossless source_key payload rather than repeating its namespace/source components. Preserve group-first diversity and all-lane probe semantics; dropping probe lanes would change actual nominations, not just shorten code. |
+
+The [plan](../implementation/README.md) routes to each algorithm's owner. READMEs route to that rule rather than
+copying it; the structural map is an Inspect view over existing facts/indexes, not another stored summary.
+This removes competing state and instructions while retaining exact scope, evidence, unfinished-work and
+publication invariants. No new engine, service, cache framework or dependency is selected.
 
 ### Release freshness recheck, 2026-12-04
 

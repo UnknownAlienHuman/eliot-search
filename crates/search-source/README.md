@@ -71,9 +71,10 @@ digest in an independently registered namespace is not the same SourceId and is 
 path, native key or content.
 
 Resolve scoped exact paths, basenames and directory components/prefixes against the selected published
-membership indexes, never draft current rows. A logical SourceCard remains in CONTROL with paged discovery
-metadata; bounded Qdrant name units contain source-global basename/title/identifier fields, not the union of
-collection-relative paths. Each binds the exact metadata revision/field/range; no whole-card payload or fake
+membership indexes, never draft current rows. SourceCard is a projection of the published source row; its
+catalogue fields and exact Prepared metadata/structure retain their existing owners. Bounded Qdrant name units
+index those fields, not the union of collection-relative paths. One tagged evidence lookup preserves each
+original field/range binding; no duplicate Prepared-name store, whole-card payload or fake
 body reference is needed. A source's membership in A cannot make a B-only path token an A path match; preserve which catalogue
 membership supplied a location separately from the global name signal.
 

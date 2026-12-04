@@ -172,41 +172,42 @@ No generic data-plane trait, provider registry, qualification token, alias manag
 
 ## W3/W4 point and response shape
 
-A logical SourceCard is one source's paged catalogue metadata/status in CONTROL; it is not one unbounded Qdrant
-payload and needs no separate remote navigation-only point. Allocate SourceId at catalogue admission, before
+SourceCard is an output projection of the versioned published source row, not another table, ID or Qdrant point. Allocate SourceId at catalogue admission, before
 retention succeeds. Every source, including empty, binary, unavailable and unsupported content, gets its logical
 card and searchable name input from available metadata. Do not fabricate a Source/Prepared ObjectRef.
 
 Publish bounded `name_unit` points for the actual global basename, title, authors, identifiers and later
 heading/symbol names. The name producer streams fields into bounded UTF-8 work partitions with exact
 field/range/version bindings; it does not concatenate every name into a giant card or truncate a metadata tail.
-Keep lexical partitioning independent of model windows. A name point resolves through pinned NameEvidence to
-that source's immutable metadata snapshot and, when genuinely available, its source-mapped heading/symbol.
+Keep lexical partitioning independent of model windows. The shared point-evidence lookup selects a tagged Name
+location: catalogue-owned metadata pages or the exact Prepared field/structure record. Do not copy Prepared
+name text into CONTROL. A genuine body mapping remains separate from a normalized display label.
 A name hit is a location/status result; metadata bytes never become invented body evidence. A verified body
 excerpt requires an independently nominated body unit.
 
 Body `unit` points retain their exact Source/Prepared/unit/range bindings. Both kinds use the same existing
 physical-generation point-ID allocator, validity intervals and sealed source-current-point root. Name-only edits
 replace name points; body-only edits replace body points; a shared scope/locator change replaces all affected
-points. Publication owns the fixed complete closure, not the bridge. Logical card count equals catalogued source
-count; name-point, body-point and total remote counts are separate.
+points. Publication owns the fixed complete closure. Document count is source_count; count body/name points
+separately and derive the remote total by checked addition.
 
 ```text
 retrieval_text                      # body unit only
 name_text                           # bounded name unit only; never membership paths
 kind                                # name_unit | unit
-source_namespace_id / source_id
 source_key                          # canonical hex of namespace bytes || source bytes
 scope_set_id                        # immutable CONTROL set of (CollectionId, source_class)
 source_locator_key                  # lossless native component key, not display text
 candidate_bucket                    # u32(BLAKE3(stable 16-byte point ID)[0..4])
 valid_from / valid_to                # same published-view semantics on every lane
-binding routing                     # exact NameEvidence or TextEvidence, not latest metadata
 passages(profile_slot)              # named MaxSim vectors for this bounded body/name unit
 ```
 
-`source_key` is collision-free fixed-width namespace bytes plus source bytes. Never dedupe by content or by
-SourceId without its namespace. A point carries a scalar set ID, not an unbounded array of every collection,
+`source_key` is collision-free fixed-width namespace bytes plus source bytes; validate/decode it once against
+the exact CONTROL binding. Do not also store its component namespace/source IDs or another evidence-routing
+payload: `kind` and the point-ID lookup already select the tagged location. This W3/W4 schema replaces the
+Stage-2 source_id payload through the normal physical-profile change. Never dedupe by content or by SourceId
+without its namespace. A point carries a scalar set ID, not an unbounded array of every collection,
 relative path and class. Authoritative memberships and interned sets are paged in CONTROL. The
 [scope compiler](../../search-query/search-access/FUNCTIONS.md#bounded-scope-compilation) produces bounded exact
 set/locator predicates or source-key pages, preserving collection/path/class correlation. It never clones body
@@ -285,12 +286,13 @@ capability guaranteed by either Code tokenization or E5.
 
 For document mode, call `QueryPointGroups` independently for each active lane with `group_by=source_key`,
 `group_size=1`, `limit=B`; return independent ranked groups and their nominated point IDs. This prevents B units
-of one large file from exhausting the initial candidate list. The query result owner fuses by source key at the
-original group ranks with donor-default RRF (`sum(1/(2+rank0))`, unit weights), then applies the matching class
-preference once. It owns the only combiner. Extra units cannot add votes within a lane.
+of one large file from exhausting the initial candidate list. Return groups and their original ranks unchanged;
+[continuation](../../search-query/search-continuation/FUNCTIONS.md#ranked-nominations-and-document-diversity)
+owns fusion and preferences. The bridge adds no second combiner.
 
-For passage mode, `QueryBatchPoints` supplies independent bounded point lists and fusion uses body-unit IDs;
-name-unit results are separate navigation. Preserve lane/rank provenance and query-window/selector/batch
+For passage mode, `QueryBatchPoints` supplies independent bounded point lists; name-unit results are separate
+navigation. Pack ready ordinary lane/probe tasks in one bounded batch and retain its response-index-to-task map;
+each subquery keeps its own query/filter. Group calls remain separate. Preserve lane/rank provenance and query-window/selector/batch
 identity. Never infer a contributing signal from Qdrant's already-fused score. An all-short group batch triggers
 the window owner's same-filter raw-point saturation probe before an interval can end; that probe has its own
 ranks/batch, because [the pinned group driver](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/shard/src/grouping/driver.rs)

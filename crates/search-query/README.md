@@ -43,34 +43,31 @@ session locators. A citation establishes provenance, not relevance, uniqueness o
 [bridge](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md) owns exact SDK mapping and readback.
 Do not copy schema/default tables here. Changing request scoring alone does not rebuild the physical index.
 Free-text ranking is not a hidden Boolean/phrase/exact-identifier grammar; byte spelling uses retained-source Exact.
-The [source-class profile](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#query-scoring-profile)
-keeps primary code, documentation and vendored candidates in the same selected population. Unit-weight RRF
-(`k=2`) forms each batch's base score; apply the existing class preference once after fusion, using only class
-facts from pinned catalogue memberships that matched the request. If a source has several matching classes, use
-the most-preferred class deterministically. Exact scoped paths/basenames take catalogue priority.
-The request declares its result unit. The shipped handler ranks body units and currently returns at most two
-units per source. W3 replaces that window-wide behavior with a per-page diversity target (default two); deferred
-units stay in the spool and remain reachable on later pages. W4 document mode returns one source-card result per
-canonical source identity. Each lane first nominates distinct source groups with QueryPointGroups and one point
-per group; RRF uses the original group ranks. Deduplicating a bounded point prefix afterwards can hide other
-documents. An all-short group batch receives the continuation owner's same-filter raw-point saturation probe;
-its ranks stay in a separate batch. Repeated units never add extra votes for one source within a lane. A matched
-body unit may provide a verified passage for its card; a name-only hit has location/status only. Passage mode fuses
-body/semantic lanes by unit point identity and can discover every nominated unit. Neither mode has a total result
-cap; a transport page and the caller's decision to stop are separate.
+The request declares documents or passages. Document mode emits one source identity with a verified body
+passage when one actually nominated it; name-only matches remain locations/status. Passage mode keeps each
+unit identity and a per-page diversity preference, with deferred hits still reachable. The current shipped
+window-wide cap is replaced by W3/W4's [continuation contract](search-continuation/FUNCTIONS.md): that owner
+alone specifies group-first nominations, fusion/class preferences, underfill probes and append-only discovery.
+Exact scoped path/basename lookup uses the catalogue. A transport page does not limit the result stream.
 
-W4 keeps one logical SourceCard per `(SourceNamespaceId, SourceId)` in CONTROL for metadata and processing
-status. Search projects its metadata into bounded `name_unit` points, not one unbounded whole-card point; each
-unit shares the source ID and binds a field/range/profile-versioned `NameEvidence`. Its `name_text` comes from
-the metadata snapshot and never contains membership-relative path strings. Body units remain separate. W5
-vectorizes both unit kinds, but a name-unit hit returns name evidence and never a fabricated body excerpt. Cards
-exist for empty, binary, unsupported and failed-extraction inputs. A name/path result carries only the
-location(s) of membership(s) matching the request and the source's processing status; it has no fabricated body
-quote, body-excerpt range or Read ref into a body. Resolve exact full path, exact basename and path-prefix requests
-through the pinned catalogue and selected membership before ranking; preserve all ambiguous matches as explicit
-choices. Name-text nominations are lexical evidence from source-global fields; they do not absorb membership
-paths or claim typo tolerance. Keep provenance distinct between a direct catalogue path/membership match and a
-`name_text` lane nomination.
+W4 projects each versioned `generation_sources` row as the logical SourceCard; the row is the source authority, not
+a second card table, card ID or card count. It carries source status and membership bindings. Bounded `name_unit`
+points are rebuildable search projections with one shared point-ID/evidence row carrying a tagged Body or Name
+location. `NameOrigin` binds a name point either to a catalogue metadata revision/field/range or to an exact
+Prepared metadata/structure field/record/range. Prepared headings, symbols and content-extracted title/author
+labels stay in the immutable Prepared artifact; CONTROL binds the exact Prepared source/profile and does not copy
+those strings into metadata pages. Qdrant `name_text` is derived from the origin for search and is not body
+evidence. A normalized label is not a body quotation; only a separately verified genuine retained body/container
+mapping can supply a body Read location. The canonical name-field range is not that mapping.
+
+Body units remain separate. W5 vectorizes both unit kinds, but a name-unit hit returns its NameOrigin location and
+never a fabricated body excerpt. Catalogue rows and name-only results still exist for empty, binary, unsupported
+and failed-extraction inputs. A name/path result carries only the location(s) of membership(s) matching the
+request and the source's processing status; it has no fabricated body quote, body-excerpt range or Read ref into
+an unavailable body. Resolve exact full path, exact basename and path-prefix requests through the pinned catalogue
+and selected membership before ranking; preserve all ambiguous matches as explicit choices. Name-text nominations
+are lexical evidence from source-global fields; they do not absorb membership paths or claim typo tolerance. Keep
+provenance distinct between a direct catalogue path/membership match and a `name_text` lane nomination.
 For unknown names/keywords, a caller can start from collection
 orientation and authored guide cues or ask a natural-language meaning query; structure and links guide the next
 Read without requiring an invented keyword. Purpose/why passages are ordinary verified source text, not inferred
@@ -80,9 +77,10 @@ Ranked body responses carry an excerpt of up to 512 verified UTF-8 bytes with an
 body unit. For semantic body nominations, the unit-level multivector score is not itself an excerpt location: use
 the cached full-precision passage vectors and their exact saved byte ranges to choose the local best passage, then
 verify and emit that same passage range. A no-literal-overlap semantic hit may not fall back to the unit start.
-Name-unit nominations attach their bound NameEvidence and do not run body-passage excerpt selection. The bridge
-preserves lane memberships/ranks for emitted name/body/semantic signal tags; a fused score alone does not
-establish which lane matched.
+Name-unit nominations resolve their tagged NameOrigin and do not run body-passage excerpt selection. A semantic
+name range is relative to that origin; it never becomes a body range because the point uses a common ID or vector
+slot. The bridge preserves lane memberships/ranks for emitted name/body/semantic signal tags; a fused score alone
+does not establish which lane matched.
 
 One query/window selects exactly one compatible vector model profile. If no selected point has eligible vectors,
 report `lexical_only`; when some sources lack vectors, report `partial_hybrid` with the missing coverage; report
@@ -290,6 +288,10 @@ Planned consumers of the same retained reader and prepared artifact, not a new p
   [Markdown producer](../search-prep/README.md#first-structural-producer) belongs in the existing versioned Prepared
   artifact. Current v1 contains no structure; keep old text readable and report unavailable structure without
   query-time reparsing. A requested section uses the same exact-range Read path.
+- The structural map is an Inspect projection over the selected catalogue, Prepared outlines and source-backed
+  reverse relations. Reuse the reverse-link index and only the aggregates needed to avoid scanning the corpus for
+  each orientation request; do not persist a parallel map summary/cache. Authored guides remain ordinary sources,
+  and an absent guide or relation producer stays an explicit gap rather than inferred intent.
 - Follow names the exact origin read ref and a link-record index emitted by Inspect. That index identifies one
   occurrence only inside this immutable Prepared artifact. Read its destination from the verified stored record,
   never from caller-supplied destination text. Check the embedded source namespace/ID and Prepared binding against
@@ -336,7 +338,9 @@ needs a checked identity or explicit mapping to that Prepared representation; ra
 For a displayed Search excerpt, use SearchExcerpt.start/end, not the larger EvidenceMetadata unit range; keep
 that unit independently inspectable. For DecodedUtf8 Exact, use representation_start/end of the actual match,
 not its line excerpt. A caller inspecting a whole unit still gets that whole range's boundary/ambiguity handling.
-The container describes the located text; it is not a separately ranked symbol or proof of relevance.
+The container describes the located text; it is not a separately ranked symbol or proof of relevance. A Prepared
+display label can be normalized; retain the record's exact source range separately and use it for Read only when
+the producer supplies that mapping.
 Keep rank, requested result unit, citation and verified excerpt unchanged; attach the local navigation cue, not
 a full outline per hit. No query-time parsing, document regrouping or ranking change is required. For a supported
 Prepared ref, missing structure/coverage or no recorded container leaves the original range directly readable

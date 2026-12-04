@@ -45,18 +45,12 @@ source-object caps, UTF-8 identity preparation, whole-generation publication, wh
 exclusive root ownership are defects scheduled in W3 and W7. Larger mixed corpora, concurrent readers/updates and
 the new handlers are not covered by the earlier V1/AD1 runs.
 
-Implementation-readiness review, 2026-12-04: the plan selects full replacement of changed-source points with exact
-paged IDs, bounded discovery continuation, catalogue entries independent of text, correlated collection membership,
-passage-specific semantic evidence, compatible vector profiles, one background root owner and version-bound note
-citations. A second donor/counterexample pass replaces whole-card metadata payloads with bounded name units,
-normalizes membership sets with bounded scope selectors, chooses honest generation-wide lexical statistics and
-adds distinct-source nominations with group-underfill probing. It also specifies every shared-mode CONTROL open,
-paged Exact matcher state, parser/page boundaries, note self-history and membership-scoped reverse links.
-Owned-server stop plus next-start complete WAL recovery/readback provides a concrete dispatch fence, reusing
-existing ownership and publication records; external endpoints remain outside that automatic stop path.
-Pinned source disproves the proposed blanket MaxSim/HNSW objection; the existing multivector model stays. Owning recipes and active issue instructions must agree. This is a documentation correction: W1–W12
-remain unimplemented; no compiler, runtime or relevance PASS is implied. During implementation use narrow
-check/Clippy; the working-product qualification cases remain in the existing checklist.
+Implementation-readiness and donor/simplicity review, 2026-12-04: the selected owner contracts now use one
+published source/card row, one tagged point-evidence table, canonical name-field owners, exact paged scope and
+one continuation owner. Completed W3c keeps logical view guards with short CONTROL lookups; W3a does not drop
+its snapshot prematurely. The [donor decisions](DONOR_VERIFICATION_REGISTER_2026-10-09.md#simplicity-review-2026-12-04)
+record mechanisms kept or removed. W1–W12 remain planned: no new compiler/runtime/relevance PASS. During
+implementation use narrow check/Clippy; later qualification stays in the existing behavior checklist.
 
 The [package register](WORKSPACE_MEMBER_DISPOSITION_2026-10-21.md#package-register) is needed only for an actual
 package/dependency change. Existing issues track this work; this page does not create a parallel task system.

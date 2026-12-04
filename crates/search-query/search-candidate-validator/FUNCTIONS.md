@@ -30,15 +30,33 @@ Missing returned objects become explicit gaps; corrupt objects or contradictory 
 source bodies are not read. The protocol preserves whole cards under its 8 MiB frame cap; this is bounded top-k,
 not an exhaustive negative. Nonidentity transformed-coordinate rules below remain later obligations.
 
-## Name evidence (W4/W5)
+## Shared point evidence and name origins (W4/W5)
 
-A `name_unit` nomination resolves to NameEvidence in the same pinned view: source identity, exact immutable
-metadata snapshot/field/range and optional genuine source mapping. Verify that mapping and the selector's actual
-membership, then project a logical source location. Multiple name units still count as one document. A name
-embedding's winning range is in metadata coordinates; never pass it to a Prepared body reader or create a body
-ObjectRef for an unavailable/empty source. A source-mapped heading/symbol may supply its real Read target, labelled
-as that location. Body excerpts require an actual verified body-unit nomination. Metadata pages are paged and
-pinned/reclaimed by the existing publication owner, not read from latest mutable fields.
+One `generation_evidence` row per ranked point carries common point ID, source key and publication validity plus a
+tagged `EvidenceLocation::Body` or `EvidenceLocation::Name`. Resolve that row once in the pinned view, then verify
+the selected variant. Do not maintain parallel body/name evidence tables or model the variants as a record of
+nullable offsets and references.
+
+`NameOrigin` is one of:
+
+- `CatalogueField`: exact catalogue metadata revision, field and range, for source-owned fields such as basename;
+- `PreparedMetadataField`: exact Prepared ref/profile and metadata field/range, for content-derived values such as
+  normalized title or authors;
+- `PreparedStructure`: exact Prepared ref/profile, structure record and range in its canonical name field, for
+  headings and symbols; its optional genuine body/container range is a separate navigation target.
+
+The versioned source row supplies the logical SourceCard projection, status and membership; there is no separate
+card row, ID or count. CONTROL binds each point to the origin but does not copy Prepared labels into catalogue
+metadata pages. Qdrant's `name_text` is a rebuildable search input. A normalized label or a matching name-vector
+range is not body text. A separately verified genuine retained body/container mapping may supply a Read
+navigation target; that target does not make the name nomination a verified body excerpt. No canonical name-field
+range doubles as a body range, including names produced by a structure record.
+
+Verify the selector's actual membership separately from the global name origin, then project only the matching
+membership location and source status. Multiple name points still count as one document. Catalogue fields keep
+name-only discovery useful for empty, binary, unsupported or unavailable sources without a body ObjectRef.
+Metadata/Prepared field pages and structure are read from the exact pinned origin, never from latest mutable
+fields. Body excerpts require an actual verified body-unit nomination.
 
 ## Semantic winning-passage evidence (W5)
 
@@ -82,8 +100,9 @@ resolve_evidence(
 1. Validate route, generation, profile, selected scope and stable point identity against the pinned view.
 2. Point-read the exact authoritative `(source_namespace_id, source_id, point_id)` row from that view's redb snapshot. The source ID
    in Qdrant is only a routing hint. On a miss, do not search another source or the latest view.
-3. For TextEvidence, obtain the exact retained source/prepared `ObjectRef`, revision, representation, occurrence and ranges from
-   that row.
+3. For `EvidenceLocation::Body`, obtain the exact retained Source/Prepared refs, revision, unit and representation
+   ranges from that row. For `EvidenceLocation::Name`, obtain the exact `NameOrigin`; do not convert its field range
+   into a body range or a body `ReadRef`.
 4. Check the actual requested ranges and object/frame capacity before I/O. Use the original absolute deadline
    and cancellation; do not stop accepted reads at a separate model-output or aggregate-read quota.
 5. Read through the real immutable-object/prepared-representation owner. Verify content/address/integrity under
@@ -110,6 +129,9 @@ Use the existing preparation maps and transform records; do not create another u
 - **Decoded/normalized text:** validate against the exact retained prepared representation. Map its clipped
   character-safe range back through the coordinate/loss records; do not add displayed UTF-8 lengths to raw
   offsets.
+- **Name origins:** validate the name range against its catalogue or Prepared metadata field. A Prepared structure
+  record's separate source-text range is usable only with its exact Prepared binding and valid text boundaries.
+  The display label remains metadata even when a Read target exists.
 - **Extracted document text:** bind page/region/representation coordinates and declared gaps/loss. Do not claim
   exact original bytes or one contiguous source range when the mapping is approximate or non-contiguous.
 

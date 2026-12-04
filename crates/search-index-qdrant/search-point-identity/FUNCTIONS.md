@@ -22,11 +22,11 @@ nonnegative safe-integer range before payload/filter conversion. At its upper bo
 a fresh physical generation instead of wrapping or rounding. A view/file key always includes both generation
 and sequence.
 
-The saved point binding is tagged by kind. A text point row binds exact PhysicalGenerationId, source revision,
-real Source/Prepared ObjectRefs, unit identity/ranges, and publication validity interval. A NameEvidence row binds
-a name-unit point to SourceId and exact immutable metadata field/range/revision, with optional genuine source
-mapping and no fabricated body ObjectRef. Both point kinds use the same ordinal allocator. The logical SourceCard
-is a separate paged catalogue row, not an additional remote point or an unbounded string/vector payload.
+One `generation_evidence` table uses the shared point ID and common source/publication binding, then a tagged
+location: Body has real Source/Prepared/unit ranges; Name has an exact catalogue-metadata or Prepared-field/
+structure range. Keep labels and genuine source mappings distinct; a metadata offset cannot become body evidence.
+Both kinds use one ordinal allocator and resolver. SourceCard is the output view of the published source row,
+with source identity as document identity; no separate card row, ID or point is allocated.
 Collision/identity validation checks the full ID and saved tagged binding. In Stage 3B, total/body/name live
 point counts are inventory counts, not ID bounds: removed points leave gaps, and point resolution must not
 reject an ID because its ordinal is greater than or equal to a live count. An ID is resolvable only while its
