@@ -30,9 +30,19 @@ Missing returned objects become explicit gaps; corrupt objects or contradictory 
 source bodies are not read. The protocol preserves whole cards under its 8 MiB frame cap; this is bounded top-k,
 not an exhaustive negative. Nonidentity transformed-coordinate rules below remain later obligations.
 
+## Name evidence (W4/W5)
+
+A `name_unit` nomination resolves to NameEvidence in the same pinned view: source identity, exact immutable
+metadata snapshot/field/range and optional genuine source mapping. Verify that mapping and the selector's actual
+membership, then project a logical source location. Multiple name units still count as one document. A name
+embedding's winning range is in metadata coordinates; never pass it to a Prepared body reader or create a body
+ObjectRef for an unavailable/empty source. A source-mapped heading/symbol may supply its real Read target, labelled
+as that location. Body excerpts require an actual verified body-unit nomination. Metadata pages are paged and
+pinned/reclaimed by the existing publication owner, not read from latest mutable fields.
+
 ## Semantic winning-passage evidence (W5)
 
-A Qdrant multivector nomination identifies a unit and returns its MaxSim score; it does not identify which saved
+A Qdrant body multivector nomination identifies a unit and returns its MaxSim score; it does not identify which saved
 passage supplied the maximum. Do not turn that unit-level score into an excerpt by choosing the first 512 bytes
 or the first literal-overlap span. A semantic-only hit can have no literal overlap at all.
 
@@ -72,7 +82,7 @@ resolve_evidence(
 1. Validate route, generation, profile, selected scope and stable point identity against the pinned view.
 2. Point-read the exact authoritative `(source_namespace_id, source_id, point_id)` row from that view's redb snapshot. The source ID
    in Qdrant is only a routing hint. On a miss, do not search another source or the latest view.
-3. Obtain the exact retained source/prepared `ObjectRef`, revision, representation, occurrence and ranges from
+3. For TextEvidence, obtain the exact retained source/prepared `ObjectRef`, revision, representation, occurrence and ranges from
    that row.
 4. Check the actual requested ranges and object/frame capacity before I/O. Use the original absolute deadline
    and cancellation; do not stop accepted reads at a separate model-output or aggregate-read quota.

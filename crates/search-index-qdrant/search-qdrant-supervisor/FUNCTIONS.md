@@ -13,7 +13,11 @@ demand for the root's managed endpoint. Use `qdrant/start.lock`, endpoint/config
 short per-user storage directory with a full owner marker, and the exact recorded OS process identity including
 creation identity. Capture startup diagnostics in owned bounded files. Readiness alone is not proof of process
 ownership or exit. `stop-backend` and stopped-root maintenance stop only the verified ELIOT-owned process, after
-stopping the root worker; explicit operator URL overrides remain connect-or-error with no fallback. See the
+draining all root request tasks/channels and stopping the idle root worker under exclusive root ownership.
+Configure standalone operation and explicit collection `prevent_unoptimized=false`. Actual current-process death
+can be recorded in existing publication obligations; next-start full WAL recovery and exact readback complete
+the [managed-server fence](../search-publication/FUNCTIONS.md#managed-server-dispatch-fence). Stop stays stopped.
+Explicit operator URL overrides remain connect-or-error with no fallback. See the
 [central W2 contract](../../../docs/implementation/README.md#w2), [bridge local connection](../search-qdrant-bridge/FUNCTIONS.md#local-connection)
 and [Windows runtime owner](../../../docs/runtime/QDRANT_NATIVE_WINDOWS.md).
 

@@ -100,6 +100,14 @@ retained source; connect must not erase state or run an implicit rebuild.
 
 ## Physical profile V1
 
+The selected W2/W3 profile explicitly sets and verifies collection
+`optimizer_config.prevent_unoptimized=false`; managed startup also pins `cluster.enabled=false` in its server
+configuration. Do not infer those settings from current defaults. This keeps newly written unoptimized points
+eligible and makes owned-server restart synchronously recover its complete WAL before serving. The
+[publisher's managed-server fence](../search-publication/FUNCTIONS.md#managed-server-dispatch-fence) additionally
+requires root/request drain, actual process death, exact ownership and post-recovery readback; readiness alone
+is not a dispatch fence. These are selected changes, not claims about already implemented managed startup.
+
 Stage 2 creates one vectorless one-shard collection and one scoring text field. Use exact builder semantics:
 
 ```rust
@@ -164,49 +172,53 @@ No generic data-plane trait, provider registry, qualification token, alias manag
 
 ## W3/W4 point and response shape
 
-The selected W4 point schema represents source identity, source metadata and prepared body as separate facts.
-Allocate each stable `SourceId` at catalogue admission, before acquisition/retention succeeds. Every catalogued
-source gets exactly one `source_card`, including sources with no Source head/ObjectRef, empty files, binary or
-unsupported content, and preparation/extraction gaps. A no-head card has the source identity, name, memberships
-and explicit status, but no fabricated Source/Prepared ObjectRef. Each saved prepared unit gets a separate `unit`
-point. A source card has no fabricated body text, passage vector or excerpt; a metadata-only name hit returns only
-the location(s) of memberships that matched the request and the source status. Units route to evidence through
-the exact pinned `(source_namespace_id, source_id, point_id)` row. Never merge equal content across independent
-namespaces as one source.
+A logical SourceCard is one source's paged catalogue metadata/status in CONTROL; it is not one unbounded Qdrant
+payload and needs no separate remote navigation-only point. Allocate SourceId at catalogue admission, before
+retention succeeds. Every source, including empty, binary, unavailable and unsupported content, gets its logical
+card and searchable name input from available metadata. Do not fabricate a Source/Prepared ObjectRef.
+
+Publish bounded `name_unit` points for the actual global basename, title, authors, identifiers and later
+heading/symbol names. The name producer streams fields into bounded UTF-8 work partitions with exact
+field/range/version bindings; it does not concatenate every name into a giant card or truncate a metadata tail.
+Keep lexical partitioning independent of model windows. A name point resolves through pinned NameEvidence to
+that source's immutable metadata snapshot and, when genuinely available, its source-mapped heading/symbol.
+A name hit is a location/status result; metadata bytes never become invented body evidence. A verified body
+excerpt requires an independently nominated body unit.
+
+Body `unit` points retain their exact Source/Prepared/unit/range bindings. Both kinds use the same existing
+physical-generation point-ID allocator, validity intervals and sealed source-current-point root. Name-only edits
+replace name points; body-only edits replace body points; a shared scope/locator change replaces all affected
+points. Publication owns the fixed complete closure, not the bridge. Logical card count equals catalogued source
+count; name-point, body-point and total remote counts are separate.
 
 ```text
-retrieval_text                      # unit only
-name_text                           # source-global basename/title/authors/identifiers; never membership paths
-kind                                # source_card | unit
-source_namespace_id
-source_id
+retrieval_text                      # body unit only
+name_text                           # bounded name unit only; never membership paths
+kind                                # name_unit | unit
+source_namespace_id / source_id
 source_key                          # canonical hex of namespace bytes || source bytes
-candidate_bucket                    # u32(BLAKE3(stable 16-byte point ID)[0..4]) as Qdrant integer
-memberships: [
-  { collection_id, relative_path, source_class }
-]
+scope_set_id                        # immutable CONTROL set of (CollectionId, source_class)
+source_locator_key                  # lossless native component key, not display text
+candidate_bucket                    # u32(BLAKE3(stable 16-byte point ID)[0..4])
 valid_from / valid_to                # same published-view semantics on every lane
-source_status / source metadata     # source card only, source-specific
-prepared routing fields             # unit only
-passages(profile_slot)                # one named multivector per profile, unit only
+binding routing                     # exact NameEvidence or TextEvidence, not latest metadata
+passages(profile_slot)              # named MaxSim vectors for this bounded body/name unit
 ```
 
-Use the stable `CollectionId`, not the mutable collection label, in each membership. Because path and class
-belong to a particular collection membership, represent them together inside each membership object. Qdrant's
-`NestedCondition` must correlate every requested `collection_id`, `relative_path` and `source_class` predicate
-against one object in the `memberships` array. Separate conditions on parallel arrays can match collection A
-with path/class from collection B and leak a source outside the requested scope; see Qdrant's
-[nested-filter correlation example](https://qdrant.tech/documentation/tutorials-search-engineering/index-dynamic-payloads/#tie-key-to-value-with-a-nested-filter).
-Create the exact integer/keyword/nested payload indexes used by the selected scope and verify their readback.
-Do not clone body points per collection membership. The source card and each unit carry the membership payload
-needed to filter that point; identity remains one namespace/source pair.
+`source_key` is collision-free fixed-width namespace bytes plus source bytes. Never dedupe by content or by
+SourceId without its namespace. A point carries a scalar set ID, not an unbounded array of every collection,
+relative path and class. Authoritative memberships and interned sets are paged in CONTROL. The
+[scope compiler](../../search-query/search-access/FUNCTIONS.md#bounded-scope-compilation) produces bounded exact
+set/locator predicates or source-key pages, preserving collection/path/class correlation. It never clones body
+points per membership or assumes Qdrant can join another collection/table.
 
-`source_key` is a fixed-width, collision-free encoding of the two 16-byte identity values; grouping or deduping
-by `source_id` alone can merge unrelated roots. Within one namespace, attach every matching membership to the
-same source/card/unit identity. Paths/classes are per-membership values, not properties of the content cache.
-`candidate_bucket` hashes the immutable generation-bound point ID (not its raw prefix: current point IDs share
-the generation sequence in their leading bytes). The full 32-bit space is exactly representable by Qdrant's
-signed 64-bit integer payload type.
+Create/read back the W4 text and keyword/integer indexes with explicit Cached residency, including `scope_set_id`, `source_key`, `kind`, validity
+and `candidate_bucket`. In the W4 physical profile, enable payload-aware HNSW for `scope_set_id` and `kind`
+so W5 can use those existing filter indexes; other filter indexes keep it explicitly disabled. The Stage-2
+profile is replaced normally when these fields arrive. `source_locator_key` uses a keyword index with prefix support enabled at creation;
+component-delimited encoding and proof of relative-root translation belong to the scope owner. A raw string
+prefix or a filter on an unindexed field is not the selected path implementation. The full candidate-bucket
+u32 range is exactly representable by Qdrant's integer payload type.
 
 Qdrant 1.20 gRPC requires the vectors container to be present even for a vectorless point. Use the official
 `PointStruct::new(id, NamedVectors { vectors: Default::default() }, payload)` constructor. It sets the outer
@@ -246,24 +258,16 @@ b=0.75
 Client validates finite `k >= 0` and finite `0 <= b <= 1` before building `TextQuery`. Changing only k/b does not
 rebuild the collection; capture the query profile in `RequestContext`. Do not set a baseline score threshold.
 
-The legacy classified layout adds a scalar `source_class` index. W4 makes class a field of each nested
-membership, because a source can be present at different paths/classes in overlapping collections. Classify the
-path relative to that membership's collection root; an ancestor outside the root cannot make the source vendored.
-Index the nested class field used by the candidate filter and validate that each returned source matches the
-same membership object that matched the request.
+The legacy classified layout has a scalar `source_class`; W4 replaces it with the immutable set binding and
+pinned per-membership facts. Class comes from paths relative to the corresponding collection root. Every lane
+uses the same compiled exact selector and validity, and only matching memberships supply the post-fusion class
+preference. Keep the old physical profile readable until normal replacement completes.
 
-The post-fusion class preference does not create a separate physical corpus or redefine source identity. Each
-candidate lane filters the requested nested membership before nomination and uses the same base population in
-`idf.corpus`. A query bucket or caller path prefix narrows candidates only; it never changes the BM25 population.
-Keep the current legacy scalar profile readable until its normal publication replacement completes.
-
-The shipped `MAX_HITS_PER_SOURCE` prefix and Query Groups refill path are legacy. W4's document result is the
-independent source card; body and semantic nominations remain unit results until the result owner maps them to
-their exact source identity. Passage mode may use a per-page/batch diversity target (default two) to show other
-sources first, but every deferred nomination remains on the continuation spool and becomes visible later; it is
-not a window-wide cap. Document mode counts one card per source identity. Qdrant Query Groups has no offset
-pagination, so it does not back the continuing document stream. The adaptive bucket frontier and ID-keyset
-singleton Scroll live in the [window owner](../../search-query/search-continuation/FUNCTIONS.md#selected-w3w4-continuation-contract).
+The shipped `MAX_HITS_PER_SOURCE` prefix is removed. Document nomination groups by source before the bounded
+result limit; passage diversity only defers entries on the continuing spool. The
+[window owner](../../search-query/search-continuation/FUNCTIONS.md#ranked-nominations-and-document-diversity)
+owns group-underfill probing, bucket splitting and ID-keyset singleton Scroll. QueryGroups itself has no
+continuation offset and has finite internal rounds; it is not the total document stream.
 
 `TextQuery` ranks documents containing any query token. A full-text `MatchText` filter requires all filter-query
 subwords in any order. With Code tokenizer, ranking queries also receive joined camel/snake tokens while filters
@@ -272,51 +276,38 @@ receive subwords only. Therefore typed required/excluded text filters are not ex
 <a id="document-discovery-cutover"></a>
 ## Document grouping
 
-Selected in [W4](../../../docs/implementation/README.md#w4), name/document discovery searches the independent
-`source_card` points through the `name_text` BM25 lane. A known full path resolves through the catalogue; a name
-hit on a card with no prepared body returns metadata/status only, never a fake excerpt or read range. Body and
-semantic lanes search `unit` points. Each lane applies the same view and selected nested-membership filter before
-its bounded nomination call. A source card is one result per `(source_namespace_id, source_id)`, not one result
-per collection membership or content digest.
+W4 searches bounded name units through `name_text` and body units through `retrieval_text`. W5 adds separate
+name/body semantic lanes using the captured compatible named slot. All lanes apply the same compiled selector,
+pinned validity and their exact kind before nomination. Names from a source without body text remain searchable
+by words or available metadata meaning; they do not claim a body excerpt. Exact full path/basename and directory
+component/prefix lookup use the pinned catalogue first and preserve every ambiguity. Near spelling is not a
+capability guaranteed by either Code tokenization or E5.
 
-Resolve an exact full path, exact basename or path-prefix request through the pinned catalogue and selected
-membership before ranked discovery. Preserve every ambiguous match as an explicit candidate; do not choose by
-BM25 score, and preserve catalogue-path provenance separately from a `name_text` lane match. The fuzzy `name_text`
-lane contains source-global basename/title/authors/identifier text, not membership-relative paths. In document
-mode, reduce each body/semantic ranked list to its first point per
-`source_key` before RRF; its first/best unit is the optional passage evidence for that source card. Fuse
-name/body/semantic lane ranks by `source_key`, never by their different Qdrant point IDs. Extra high-ranked units
-from one source must not increase that source's RRF score. In passage mode, fuse body and semantic lanes by unit
-point ID; the name lane is a document/navigation result and does not enter the passage RRF score.
+For document mode, call `QueryPointGroups` independently for each active lane with `group_by=source_key`,
+`group_size=1`, `limit=B`; return independent ranked groups and their nominated point IDs. This prevents B units
+of one large file from exhausting the initial candidate list. The query result owner fuses by source key at the
+original group ranks with donor-default RRF (`sum(1/(2+rank0))`, unit weights), then applies the matching class
+preference once. It owns the only combiner. Extra units cannot add votes within a lane.
 
-Use bounded query-text windows for arbitrarily long input; record each exact UTF-8 byte range and, for the E5
-lane, split with the selected tokenizer so prefix, special tokens and text fit within 512 input tokens. Run one
-bounded batch for each query window and continue through all windows before claiming query coverage. `QueryPoints`
-RRF exposes a fused score, not the identity of each contributing prefetch lane. Use the official
-[QueryBatchPoints API](https://api.qdrant.tech/api-reference/search/query-batch-points) to fetch the bounded
-name/body/semantic lists independently in one request. The bridge returns those lists and the query result owner uses
-Qdrant's default RRF exactly (`sum(1 / (2 + rank0))`, zero-based rank), with unit lane weights and stable
-result-identity tie-breaking (source key for documents, point ID for passages). In document mode, reduce each lane to the first point per `source_key` at its original
-returned rank before fusion; passage mode fuses body/semantic lanes by unit point ID and treats name cards as
-separate navigation results. Apply the matching-membership source-class factor once after fusion and then use a
-stable ID tie-break. Keep one private combiner in that result owner; the bridge does not repeat fusion or class
-weighting. This combiner does not implement lexical or semantic scoring. Preserve lane
-membership/rank as provenance; never infer a lane from the fused score or words in the displayed excerpt. Scores
-are comparable only inside one batch. The result owner preserves final rank/page order and truthful signal
-provenance.
+For passage mode, `QueryBatchPoints` supplies independent bounded point lists and fusion uses body-unit IDs;
+name-unit results are separate navigation. Preserve lane/rank provenance and query-window/selector/batch
+identity. Never infer a contributing signal from Qdrant's already-fused score. An all-short group batch triggers
+the window owner's same-filter raw-point saturation probe before an interval can end; that probe has its own
+ranks/batch, because [the pinned group driver](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/shard/src/grouping/driver.rs)
+spends only finite collect/fill rounds. Neither short groups nor short ANN nominations prove corpus absence.
 
 ## Scope and IDF
 
-For each lexical lane, the IDF base is the selected collection union and pinned validity view intersected with
-that lane's relevant point kind (`unit` for body, `source_card` for name). Candidate filtering adds the exact
-selected correlated membership and request-only path/class/kind/bucket narrowing. Thus a bucket partition or
-caller path scope never shrinks the base statistics population. If the base is the entire physical collection,
-omit redundant base clauses, not request-only filters. Explicit empty returns without RPC; unknown/incomplete
-selection never widens. The
-[scope owner](../../search-query/search-access/FUNCTIONS.md) defines selection, not grants or restricted users.
-Every actual filter field is indexed. One ordinary shard keeps one BM25 statistics population. Qdrant's
-`IdfParams.corpus` takes a `Filter` defining the points used for IDF; keep the bucket out of it
-([current generated Rust API](https://docs.rs/qdrant-client/latest/src/qdrant_client/qdrant.rs.html)).
+Each lexical lane's `IdfParams.corpus` is the same generation-wide visible population for that kind: body units
+for body BM25, name units for name BM25, with the pinned validity filter. Selected collections, relative paths,
+class, selector pages and candidate buckets affect candidates only. State this statistics scope explicitly; it
+is a selected ranking tradeoff, not selected-union IDF. One ordinary shard keeps one statistics population.
+
+The [pinned Rust API](https://github.com/qdrant/rust-client/blob/v1.20.0/src/qdrant.rs) accepts one corpus Filter;
+QueryBatch does not page the filter input, and lookup APIs do not provide a CONTROL membership join. Therefore
+large unions use the scope owner's bounded selector cursor with fixed statistics, not a giant repeated MatchAny,
+per-page IDF or a silent whole-corpus candidate query. Unknown/empty selection never widens. Fields need their
+actual indexed producers; bounded response size alone does not bound all server search/statistics work.
 
 ## Stage 2/3A immutable generation
 
@@ -349,10 +340,22 @@ the pinned Rust client's [`CreateVectorNameRequest` and dense creation config](h
 and [`create_vector_name`](https://github.com/qdrant/rust-client/blob/v1.20.0/src/qdrant_client/points.rs).
 
 For the selected E5 profile, create a 384-dimensional `Cosine` named multivector with the `MaxSim` comparator;
-a later model slot uses its own profile's declared dimensions and distance. The dense
-creation config carries dimension, distance and multivector config, but not scalar quantization. Configure that
-named vector's int8 scalar quantization through the vector-specific `UpdateCollection` parameter diff, then read
-back and verify the exact slot schema and quantization. Treat slot creation/configuration as a publisher-owned
+a later slot uses its profile's dimensions/distance. Dense creation carries dimension/distance/multivector
+config, not quantization or HNSW settings. Before filling the slot, set its vector-specific `UpdateCollection`
+parameters and verify readback: scalar int8 (quantile 1.0, Cached), original vectors Cold, HNSW
+`m=16`, `ef_construct=100`, `full_scan_threshold=10000`, `max_indexing_threads=0`, `payload_m=16`,
+`inline_storage=false`, graph memory Cached. These are initial engineering settings, not measured optimal values
+or data quotas; the donor chooses its documented thread count when zero is selected. Do not use deprecated
+on_disk/always_ram fields. Multivectors do not support inline vector storage.
+
+Pinned Qdrant 1.20 has [filtered multivector HNSW](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/segment/tests/integration/multivector_filtrable_hnsw_test.rs)
+and [quantized multivector HNSW](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/segment/tests/integration/multivector_quantization_test.rs).
+Do not disable the main graph (`m=0`) based on the course's broader ColBERT advice or claim MaxSim always scans.
+Conversely, [dispatch](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/segment/src/index/hnsw_index/hnsw/read_view/dispatch.rs)
+can choose a plain scan for small cardinality, absent indexes or exact search; `limit=B` is no upper bound on
+comparisons. Query with explicit `exact=false`, `indexed_only=false` (newly filled vectors remain eligible) and
+`hnsw_ef=128`; use quantization with rescoring enabled and oversampling 1.0 initially. Record settings and actual
+index readiness with latency/recall later; these source facts are not an ELIOT scale result. Treat slot creation/configuration as a publisher-owned
 pending external effect: resolve any uncertain outcome and verify exact readback before a publication metadata
 view selects the profile. Do not add a bridge mutation ledger. Once selected, populate or refresh vector values
 with `update_vectors`; it changes vector values only, leaving payload and validity intervals unchanged. Missing
@@ -387,8 +390,8 @@ inferred from an empty response. Text with alphanumeric characters but no known 
 readiness-unproven. A true zero-point generation instead requires exact zero count plus complete saved
 inventory/evidence/schema validation, without a sentinel or readiness RPC. User query_text belongs to search.
 
-Qdrant text statistics can include stale updated/deleted data until segment optimization. Stage 3B deletes closed
-points after each publication, so that window stays short, and checks mutation readback.
+Qdrant text statistics and optimization can change observed ranking. Stage 3B reclaims closed points only below
+the safe live-view floor; long views may retain them. Do not promise immediate cleanup or frozen BM25 scores.
 
 ## Cleanup and process boundary
 
@@ -396,8 +399,9 @@ Delete a retired collection only after publication proves no durable/current/pen
 unresolved attempt can use it. Delete terminally, verify exact absence, never reuse name and retain cleanup row on
 uncertainty. Logical absence is not physical erase proof.
 
-An explicitly configured local endpoint is used when it answers; otherwise the server ELIOT starts on demand
-([W2](../../../docs/implementation/README.md#w2)). Do not require the legacy supervisor. Qdrant Edge is not selected.
+An explicit local endpoint is connect-or-error; never adopt, start a replacement for, or stop that external
+server. Without an override, [W2](../../../docs/implementation/README.md#w2) starts the packaged owned server.
+Do not require the legacy supervisor. Qdrant Edge is not selected.
 
 ## Verification
 

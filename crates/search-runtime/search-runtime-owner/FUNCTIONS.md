@@ -113,6 +113,13 @@ does not create a second owner-epoch or lease system; it is a stop signal for th
 Remove the matching incarnation file as the worker exits. Clear only the exact stop marker after the worker has
 exited and maintenance completes. Unknown marker bytes fail closed.
 
+For W2 `stop-backend`, the same exclusive root boundary also drains all request-owner RPC tasks/channels before
+stopping the **current** verified owned Qdrant process. Observe its actual OS creation-bound exit; no readiness
+failure, bare PID or pre-dispatch incarnation is enough. While admission remains excluded, the publication owner
+records exact existing obligations under its [managed-server fence](../../search-index-qdrant/search-publication/FUNCTIONS.md#managed-server-dispatch-fence).
+Stop does not restart; next-start WAL recovery and exact readback resolve data state. The root owner owns neither
+that publication state nor a separate barrier/lease ledger. An explicit external endpoint is never stopped here.
+
 Explicit initialization accepts only an absent/empty directory or a recognized empty incomplete layout. It
 creates/acquires the stable lock, reclassifies while holding it, publishes the exact init marker, creates the
 empty object directory and, as their selected stages land, stable writer.lock, empty views/ and worker/

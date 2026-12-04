@@ -23,18 +23,20 @@ a fresh physical generation instead of wrapping or rounding. A view/file key alw
 and sequence.
 
 The saved point binding is tagged by kind. A text point row binds exact PhysicalGenerationId, source revision,
-real Source/Prepared ObjectRefs, unit identity/ranges, and publication validity interval. A metadata-only
-SourceCard row binds SourceId, locator/name, membership and processing status; it has no body ObjectRef. Both
-kinds use the same point-ordinal high-water and exact point ID, but card rows never masquerade as text evidence.
-Collision/identity validation checks the full ID and saved tagged binding. In Stage 3B, total/text/card live
+real Source/Prepared ObjectRefs, unit identity/ranges, and publication validity interval. A NameEvidence row binds
+a name-unit point to SourceId and exact immutable metadata field/range/revision, with optional genuine source
+mapping and no fabricated body ObjectRef. Both point kinds use the same ordinal allocator. The logical SourceCard
+is a separate paged catalogue row, not an additional remote point or an unbounded string/vector payload.
+Collision/identity validation checks the full ID and saved tagged binding. In Stage 3B, total/body/name live
 point counts are inventory counts, not ID bounds: removed points leave gaps, and point resolution must not
 reject an ID because its ordinal is greater than or equal to a live count. An ID is resolvable only while its
 exact tagged evidence row is retained for the pinned view; a missing row is corruption, not absence. Full graph
-validation likewise checks exact persisted IDs and separate text/card inventories without requiring live
+validation likewise checks exact persisted IDs and separate body/name inventories without requiring live
 ordinals to be contiguous.
 
-Stage 2/3A may keep its deterministic generation-wide ordinal assignment. Stage 3B replaces every point for a
-changed source with newly allocated IDs, even when content-derived preparation/vectors are reused. Equal text in
+Stage 2/3A may keep its deterministic generation-wide ordinal assignment. Stage 3B replaces the complete changed projection of a
+source with newly allocated IDs: body points for a body change, name points for a metadata change, both when a
+shared scope/locator binding changes. Content-derived preparation/vectors may still be reused. Equal text in
 distinct occurrences does not merge evidence; no cross-source or cross-revision point reuse is required. No
 mutable global point registry, occurrence-incarnation platform, dual minting or compatibility identity crate is
 needed. Updating vector data in the selected compatible named slot does not change point ID, source evidence,

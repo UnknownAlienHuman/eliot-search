@@ -4,8 +4,9 @@ Read [FUNCTIONS.md](FUNCTIONS.md) and the affected [publication recipe](../searc
 Use one daemon-owned pinned client/runtime; vendor types and credentials remain private.
 
 Implement only operations used by the current stage. Stage 2/3A builds complete vectorless scoring-text
-generations and queries them through TextQuery. W3 adds point closure by filter, validity filters and filtered
-deletion; W4 a name field, keyword filters and grouping; W5 a passage multivector fused with BM25 by RRF. No
+generations and queries them through TextQuery. W3 closes exact sealed point IDs, adds validity filters and safe
+deletion; W4 adds bounded name units, compiled scope selectors and distinct-source nominations; W5 adds body/name
+multivectors fused with BM25 by RRF. No
 sparse inference or local BM25.
 
 Use the same fixed inputs and absolute execution context for an attempt. An ambiguous external effect is not

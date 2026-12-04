@@ -34,6 +34,15 @@ control schemas, and stale CAS outcomes are errors. W3 removes the source/count 
 inventory and segmented immutable objects; keep the same-handle identity and verified-byte contract, without
 replacing the current constants with another corpus ceiling. The transport's 8 MiB frame remains a page size.
 
+For W3 acquisition, open each selected file once and keep that handle through EOF. Capture native file identity,
+length and change metadata from the handle before reading; stream bounded chunks from that handle into the
+segmented object writer, then compare identity, length and change metadata from the same handle after EOF. A
+short read, growth beyond the observed length, read error or changed observation leaves a typed changed or
+unavailable outcome. Only after the final same-handle check and immutable object verification may the daemon
+install the Source head in CONTROL. A failed check may leave unreferenced immutable segments, but cannot publish
+them as current source evidence. These observations detect reported changes; they do not provide an atomic
+filesystem snapshot or promise snapshot isolation against concurrent writers.
+
 Index exclusion resolves data-root/candidate filesystem paths for containment. This does not canonicalize or
 replace stored native locator identity/SourceId. Catalogue writes/preflight and publication reads enforce the
 current count/byte bounds, including locator bytes; bounded legacy reconciliation is not a live query repair.
@@ -51,15 +60,21 @@ assigned at registration; its display name can change without changing that ID. 
 root-relative locator and source class for that collection. Collections may overlap: within one data root's
 source namespace, resolve a selected source once and attach its one declared SourceId to each matching
 collection membership. Bodies and Qdrant points are not cloned merely to represent several memberships. A
-shared physical Qdrant collection indexes the selected union; candidate filtering must apply the exact requested
-membership predicates, while corpus statistics keep their declared base-corpus scope. The source namespace is
-data-root-scoped, not newly minted for each collection directory: a matching path or content digest in an
-independently registered namespace is not the same SourceId and is
-not globally deduplicated by path, native key or content.
+shared physical Qdrant collection indexes the selected union. Compile scope through the scalar `scope_set_id` and
+authoritative paged membership catalogue described in
+[bounded scope compilation](../search-query/search-access/FUNCTIONS.md#bounded-scope-compilation): use bounded
+source selectors for the selected union, and translate a precise path prefix into a backend path predicate only
+when the filesystem-root plus collection-relative locator equality is proven. IDF remains fixed to all visible
+points of each point kind; collection selection narrows source candidates without changing that population. The
+source namespace is data-root-scoped, not newly minted for each collection directory: a matching path or content
+digest in an independently registered namespace is not the same SourceId and is not globally deduplicated by
+path, native key or content.
 
-Resolve scoped exact paths, basenames and path prefixes against the selected pinned membership rows. A shared
-source card's name text contains only source-global names/title/identifiers, not the union of collection-relative
-paths. A source's membership in A cannot make a B-only path token an A path match; preserve which catalogue
+Resolve scoped exact paths, basenames and directory components/prefixes against the selected published
+membership indexes, never draft current rows. A logical SourceCard remains in CONTROL with paged discovery
+metadata; bounded Qdrant name units contain source-global basename/title/identifier fields, not the union of
+collection-relative paths. Each binds the exact metadata revision/field/range; no whole-card payload or fake
+body reference is needed. A source's membership in A cannot make a B-only path token an A path match; preserve which catalogue
 membership supplied a location separately from the global name signal.
 
 The catalogue must also preserve every selected source and its membership when there is no retained body: for
@@ -83,6 +98,10 @@ plan](../../docs/implementation/README.md#w3), not this value/acquisition owner.
 - ObjectRef uses format version, source kind, exact byte length, and the maintained BLAKE3 digest.
 - The current row and registration revisions guard stale completion atomically. Replacing a head never deletes its old immutable object.
 - The original acquired buffer supplies the object writer through a byte slice. No mutable source path is reopened for retention.
+
+The byte-slice handoff above describes the current bounded reader. W3 replaces it with the same opened-handle
+stream described above; it must preserve the final stability check before the guarded CONTROL update and must
+not claim an atomic snapshot.
 
 Import preserves served Source/preparation revisions, refs/settings/outcomes, including a valid older input binding.
 Imported NativeFileKey is historical evidence, not proof of a live destination file; no File/Tree admission is

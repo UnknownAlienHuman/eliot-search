@@ -40,11 +40,11 @@ ranking-quality or large-corpus behavior. The mechanisms below still require imp
 
 | Area | Today | Extension | Item |
 |---|---|---|---|
-| Server | Operator starts Qdrant by hand; Search fails when it is not running | ELIOT starts the packaged Qdrant when its endpoint does not answer | [W2](#w2) |
+| Server | Operator starts Qdrant by hand; Search fails when it is not running | ELIOT starts its verified owned packaged server; an explicit external endpoint is connect-or-error | [W2](#w2) |
 | Concurrency | One exclusive root lock and redb `ExclusiveWriter`: every operation waits for every other | Readers share the root; one writer; redb `SingleWriter` lets reader processes open the database during a write | [W3](#w3) |
 | Publication | A fresh collection and a full upload for every Index run (Stage 3A) | Per-source update with validity intervals and delta validation; fresh generations for initial build, incompatible schema, recovery or internal sequence rollover | [W3](#w3) |
 | Size | 4096 sources, 8 MiB per file, 64 results, fixed timeouts | No ceilings: paged catalogue, segmented objects, paged results | [W3](#w3) |
-| Discovery | BM25 over unit text only | Scoped catalogue paths, a global name field, document grouping, then passage vectors fused with BM25 | [W4](#w4), [W5](#w5) |
+| Discovery | BM25 over unit text only | Scoped catalogue paths, bounded name units, distinct-source nominations, then name/body vectors fused with BM25 | [W4](#w4), [W5](#w5) |
 | Representations | UTF-8 identity text | Markdown structure, extracted documents, code outlines, relations, history | [W6](#w6)–[W11](#w11) |
 
 ## Next product work
@@ -88,7 +88,10 @@ not a crate, a DTO family or a placeholder handler. Read only the current item's
 The first complete agent task is catalogue → name/topic discovery → relevant excerpt → Inspect container → Read
 → Follow. Join W4/W5/W6 through that task; do not stop at DTOs or wait for every later producer. W12a does not wait
 for SCIP or history. Update the packaged Skill only with its real tool/schema. Later depth, unordered: OCR,
-reranking, query expansion, more formats/languages and unsaved-editor overlays; these extend the same result path.
+reranking, query expansion, measured typo tolerance, language-aware lexical morphology, more formats/languages and
+unsaved-editor overlays. These extend the same result path; E5 does not by itself establish typo correction, and
+the selected Code index has stemming disabled. Add a concrete donor/profile and connected relevance evidence
+before claiming those lexical capabilities, without changing identifier semantics globally.
 
 <a id="w1"></a>
 ### W1 — Direct Read
@@ -106,10 +109,13 @@ and transport paging behave as the recipe's table says; schemas, examples and th
 
 - **Package.** The agent package carries `qdrant.exe` (Apache-2.0; release assets include
   `qdrant-x86_64-pc-windows-msvc.zip`) next to the ELIOT binaries, at a version the bridge accepts (1.20 or later).
-- **Start on demand.** When a ranked operation finds that the configured endpoint does not answer `readyz`, it
+- **Start on demand.** Without an explicit endpoint override, when a ranked operation finds that the saved owned
+  endpoint does not answer `readyz`, it
   takes an exclusive `qdrant/start.lock` in the data root, checks again, and otherwise starts the packaged binary
   with a configuration it writes to `qdrant/config.yaml`: loopback listeners on ports chosen at first start,
-  storage in the directory below, telemetry off. The ports, the storage directory and the server identity are
+  storage in the directory below, telemetry off, `cluster.enabled=false`. Every created physical collection
+  explicitly pins and reads back `optimizer_config.prevent_unoptimized=false`, so startup recovery completes
+  WAL replay before requests are served. The ports, the storage directory and the server identity are
   saved in `qdrant/endpoint`. It waits for `readyz`, releases the lock and proceeds. Every ELIOT process for that
   root reads the same endpoint file, so they share one server. W2 itself adds `qdrant/` to the root layout
   classifier before writing it; this cannot wait for W3.
@@ -141,9 +147,13 @@ and transport paging behave as the recipe's table says; schemas, examples and th
   the client's whole process tree ends the server too; the next call starts it again.
 - **Existing servers.** An explicit `--qdrant-url` is operator-owned: connect or report its failure; do not start,
   adopt or stop another server for that override.
-- **Stop.** The server keeps running for later calls. `stop-backend` and stopped-root maintenance exclude root
-  operations, stop the background worker first, and stop only the verified owned server. Confirm its exit before
-  reusing storage. Never infer exit from an unavailable endpoint.
+- **Stop and recovery.** The server keeps running for later calls. `stop-backend` and stopped-root maintenance
+  hold exclusive root ownership, drain request tasks/channels, stop the idle worker, then stop the current
+  verified owned server and observe actual process death. Record that outcome in exact pending/retirement
+  obligations before reopening admission. On next startup, full WAL recovery and exact readback can settle
+  lost-response uncertainty; the [publisher](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md#managed-server-dispatch-fence)
+  owns the predicates and remaining source/view guards. Stop does not restart. An unavailable endpoint or an
+  incarnation captured before a reconnect is not a sufficient fence. External endpoints are excluded.
 - **No old machinery.** No supervisor leases, receipts, key generation or mode selector: a lock, a config file, a
   process start, a readiness check and the identity check.
 
@@ -183,6 +193,11 @@ stops it.
   (ELIOT's patch), used by the empty-control probe and the object-mark build, returns `Unsupported` in the
   multi-process modes. All of this was observed on Windows with the vendored redb 4.5.0, including reads through
   `open_read_only_with_backend`.
+  Keep pre-lock probing layout-only; authoritative CONTROL classification runs after the root guard. Thread
+  the explicit mode through classification, `pin_published`, standalone Retain/Prepare,
+  staging and the reopened final publication CAS; none may retain an implicit default-mode open. Keep the same
+  writer.lock across staging, terminal effects and final short SingleWriter CAS. The CONTROL recipe lists actual
+  call sites. A fresh read transaction, not a second read inside the old snapshot, observes external commits.
 - MCP. One MCP process accepts parallel calls: replace the single admission permit that returns `MCP_ROOT_BUSY`
   (`one_shot` and window open in `bins/eliot-search-mcp/src/server.rs`) with concurrent query children or a
   concurrent session worker. `MCP_ROOT_BUSY` remains only for a second writer and for maintenance.
@@ -204,23 +219,32 @@ stops it.
   Establishing a new content digest can require streaming the live body; unchanged metadata is only a discovery
   hint. The first W3 implementation replaces **all text points of a changed source projection**, reusing unchanged
   sources and content-derived preparation/vectors. Do not match retained units inside a changed source in this
-  first cut. A metadata-only card update can preserve prior text when refresh failed.
+  first cut. An indexed name-metadata or source-mapping change replaces the complete name projection, not
+  individual matched name occurrences; a processing-status-only card update with unchanged discovery metadata
+  leaves both point projections intact. Keep that status revision distinct from name metadata.
 - Persist the paged exact `close_ids` and operation-fixed `insert_ids`, payloads and evidence bindings before
   Qdrant effects. Reserve the next unused sequence `h > g` from its durable high-water; abandoned reservations
   are never reused, so `h` need not equal `g+1`. Close only those IDs at `h`; insert replacements born at `h`. No source-wide closure filter
   and no full-corpus rebuild for an ordinary edit. After confirmed effects, commit the matching catalogue/evidence
-  and publication `h` atomically. No-op and unaffected sources produce no Qdrant writes.
+  and publication `h` atomically. Published membership/path/component/selector index changes are also staged
+  with explicit g/h visibility in bounded pages, so current-g readers cannot observe a partially rewritten index;
+  the final short CAS selects the sealed new version rather than writing an unbounded membership set at once.
+  No-op and unaffected sources produce no Qdrant writes.
 - Separate physical collection identity, logical publication sequence and immutable point identity. Update
   `resolve_point`, evidence row keys, staged counts, wire validators and query filters together; a surviving
   point's birth publication need not equal the current publication. IDs are never reused or reopened.
 - A lost response is not cancellation. Recovery preserves the fixed pending operation, resolves outstanding
   writes before another mutation or cleanup of that target, and prevents conflicting publication while unresolved. Use the publication owner's
-  recovery path; do not issue compensation while an old request can still execute.
+  recovery path; do not issue compensation while an old request can still execute. An irrevocably abandoned
+  target can compact unreachable local staging to its ownership/dispatch/fence obligation only after all
+  current/pending/pinned/evidence dependencies retire. That alone does not authorize remote deletion. W2's
+  controlled stop plus next-start WAL recovery and exact readback provides the selected managed-server fence;
+  unproved external-server attempts remain unresolved.
 - Acquisition/preparation failures are per source/subtree. Publish successful changes with coverage status;
   preserve affected prior state on incomplete observation. Only complete authoritative observation can remove
   unseen members. The catalogue still describes an unsupported or unavailable source.
 - Validate a healthy delta against its already-validated, guarded predecessor: exact changed-source closure,
-  sealed close/insert/card pages and checked count/index deltas. Do not run a complete corpus/evidence scan for
+  sealed body/name close/insert pages, logical metadata and checked count/index deltas. Do not run a complete corpus/evidence scan for
   each one-file publication. Complete graph validation belongs to initial/full-generation builds, import and
   recovery where the predecessor proof cannot be reused.
 - Live views. A reader holds a shared lock on `views/<physical-generation>/<g>.lock` while it uses view `g`; windows hold it for their
@@ -253,12 +277,13 @@ stops it.
 | 2 units per source | `MAX_HITS_PER_SOURCE` in the bridge's [query.rs](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/query.rs) | Per-page diversity preference, default 2; deferred passage hits remain available on later pages. Document mode counts one entry per source |
 | 120 s request and window lifetime | `MAX_REMAINING_MS`, `MAX_WINDOW_TTL_MS` in provider-protocol | A caller-chosen deadline with no fixed maximum; long work pages and continues |
 | 64 KiB expansion and unit text | `MAX_EXPANSION_BYTES`, `MAX_UNIT_TEXT_BYTES` in provider-protocol | Read of any requested range, paged by the transport frame |
-| 4096-byte query and Exact literal | `MAX_QUERY_BYTES` in provider-protocol/bridge; derived `MAX_CLIENT_FRAME_BYTES` | Paged request input for oversized literals/scopes; a frame is a chunk, not a maximum query or selection |
+| 4096-byte query and Exact literal | `MAX_QUERY_BYTES` in provider-protocol/bridge; derived `MAX_CLIENT_FRAME_BYTES` | Paged request input plus paged pattern/prefix matcher state and bounded scope selectors; a frame is a chunk, not a maximum query or selection |
 | 8 MiB frame | `MAX_FRAME_BYTES` in [bounds.rs](../../crates/search-contracts/src/bounds.rs) | Stays as the transport page size: a full frame pages the response and never drops requested work |
 
 W3b also moves [prepared_source.rs](../../bins/eliot-searchd/src/prepared_source.rs), unit descriptors, outline/link
 records, delta staging, object manifests and archive/GC closure to paged readers/writers. Source-local replacement
-needs no whole-source matching array. Object v2 uses paged segment descriptors; range verification, marking and
+needs no whole-source matching array. Exact stages both the pattern and its KMP prefix table in temporary paged
+state; streaming the literal transport must not leave a whole-literal Vec allocation in the matcher. Object v2 uses paged segment descriptors; range verification, marking and
 archive traversal visit their full dependency closure. Merely deleting constants is not completion.
 
 Transport/working pages, admission queues and parser/model batches bound simultaneous work, not admitted data.
@@ -275,52 +300,53 @@ searched and read. The two sizes are test inputs, not limits.
 <a id="w4"></a>
 ### W4 — Names, paths and scope
 
-- **Catalogue and collections.** Register a stable CollectionId with an editable name and selected root/view.
-  Allocate/persist SourceId in its namespace at catalogue admission, before successful retention; current code's
-  first-success identity allocation must move with CONTROL/source-registry consumers. A member may have no
-  retained body/prepared head yet; do not fabricate an ObjectRef or introduce another provisional identity.
-  Membership binds collection + existing SourceNamespace/SourceId + relative path/class. Overlapping selections
-  inside one source namespace reuse that source and attach memberships; independently registered namespaces
-  remain distinct. Equal bytes can share transforms, not identity or independent evidential support. The
-  [source owner](../../crates/search-source/README.md) owns registration and paged membership.
-- **Source cards.** Publish a name/metadata point for every catalogued source, including empty files, binary
-  data, scanned PDFs and failed extraction. Body units are separate. A source card returns a location and
-  processing status; it never fabricates a text excerpt or Read range. A known full path resolves directly in
-  the catalogue, without a text search.
-- **Name field.** Shared source cards index source-global basename, titles and identifier fields once; the native
-  Code tokenizer supplies components (`framed_search.rs` yields `framed`, `search`, `rs`) without appended local
-  aliases. Never index a union of membership-relative paths. Resolve
-  exact scoped paths/basenames and path prefixes through the selected pinned catalogue membership; a path in
-  collection B must not nominate a card as a path match in collection A. Keep catalogue-path and global-name
-  provenance separate; the first cut does not claim fuzzy membership-path ranking. W6/W9 add section/definition names with their own locations. The
-  [lexical owner](../../crates/search-lexical/FUNCTIONS.md) composes these fields. Request bounded name and body
-  lists with `QueryBatchPoints`, then apply one private fixed RRF over their returned ranks;
-  an explicit exact path/basename request takes scoped catalogue matches first, preserving ambiguous basenames
-  as multiple candidates. This prefers the actual source over texts that merely mention it without guessing a
-  magic weight. General discovery uses fixed, initially untuned donor-default RRF (`k=2`, zero-based ranks).
-  Lane weights start equal; existing documented source-class preferences apply once after RRF within the batch.
-  For overlapping memberships, use the most-preferred class among those actually satisfying the request, never
-  a class from an unrelated collection. Class preference does not make scores comparable across later batches.
-- **Scope.** Use one physical Qdrant collection for the source union. Membership payload is a nested record:
-  collection/path/class conditions must match the **same membership**, not unrelated elements of parallel
-  arrays. Apply the selected scope and validity to every lane before nomination. Exact gains the same collection
-  membership and paged inventory. Unknown/empty scope never widens. Classify relative to the membership root;
-  a repository under a parent directory called `vendor` is not itself entirely vendored.
-- **Statistics.** Each lexical lane passes the base collection union, validity and relevant point kind to
-  `idf.corpus`. Candidate-only path/class/bucket narrowing is separate. Do not claim frozen scores from a pinned
-  source view: backend optimization and vector coverage may change ranking inputs.
-- **Document results and continuation.** Count distinct source identities and keep one document card per source.
-  Map each lane to `(SourceNamespaceId, SourceId)` before document RRF, keeping only its first/best contribution
-  at the returned rank; many units of one file must not sum into an artificial boost. A card gets a verified
-  excerpt only from an actual nominated unit. Passage results retain unit identity and deferred diversity hits.
-  Use bounded lane nominations and the [continuation recipe](../../crates/search-query/search-continuation/FUNCTIONS.md),
-  not `query_groups` or progressively deeper offset/prefetch. A stable hash bucket payload permits adaptive range
-  subdivision; saturated singleton buckets use ID-keyset Scroll. Disk frontier/seen/results state preserves the
-  emitted prefix. Later batches are further discovery, not a frozen global sort; approximate exhaustion is not
-  full inventory coverage. Catalogue/Exact retain their separate complete enumeration paths.
+- **Catalogue and collections.** Register stable CollectionId and SourceNamespace/SourceId before successful
+  acquisition. A source's retained head is optional; no provisional second identity or fake ObjectRef. Overlapping
+  collections share that source inside one namespace; each membership keeps its own relative path/class.
+  Equal bytes share computation, not source identity. Registration also records whether a filesystem root plus
+  relative path is an exact native locator translation.
+- **Logical cards and bounded names.** Keep one paged SourceCard per source in CONTROL, including failed/empty/
+  binary/unsupported sources. Publish bounded `name_unit` points from available source-global basename, title,
+  authors and identifiers, with exact metadata field/range/revision bindings. There is no extra remote card point
+  and no giant text/vector for a whole source's names. Body `unit` points stay separate; both use the existing ID
+  allocator and sealed per-source point root. W6/W9 add bounded heading/definition name units with actual locations.
+  Never insert all membership paths into a shared name field. Metadata-only hits return location/status, not
+  invented excerpts. Stream long fields and repeated metadata values; neither their count nor total bytes is capped.
+- **Name/path discovery.** Native Code tokenization supplies basename/identifier components without local alias
+  inflation. Exact scoped full paths/basenames take catalogue lookup first, preserving ambiguous matches. A paged
+  directory-component/prefix index finds a component inside a path and returns navigable matches. Global-name
+  lexical ranking and scoped catalogue-path matches retain distinct provenance; neither claims typo correction.
+- **Scope storage and compilation.** One physical Qdrant collection holds the source union. Each point carries
+  scalar `scope_set_id` for a paged immutable set of `(CollectionId, source_class)`, plus a lossless native locator
+  key. CONTROL interns shared sets and indexes collection/class → set IDs. Compile large unions into bounded
+  selector pages, never an enormous membership array on every point or MatchAny in every RPC. An indexed locator
+  prefix is used only with the catalogue's exact root/path translation proof; other logical paths compile to
+  exact paged source keys. Match collection/path/class together in each clause. Both forms narrow before ranking
+  and never widen unknown/empty scope. The [scope recipe](../../crates/search-query/search-access/FUNCTIONS.md#bounded-scope-compilation)
+  owns native-byte/component boundaries, selector progress and validation.
+- **Statistics.** Each lexical lane uses all visible points of its kind in the physical generation as
+  `idf.corpus`, independent of the selected collections/path/class/bucket/selector page. This is deliberately
+  generation-wide IDF. Qdrant has no paged arbitrary-union statistics/join API; changing the corpus per selector
+  page or repeating an unbounded union would violate the chosen contract. Expose that ranking tradeoff honestly.
+- **Distinct documents and fusion.** In document mode, `QueryPointGroups(group_by=source_key, group_size=1,
+  limit=B)` nominates distinct sources separately for each lane before truncation. Deduplicating a bounded unit
+  prefix afterwards is insufficient when one large file dominates it. One private donor-default RRF combines
+  original group ranks (`k=2`, zero-based, equal lane weights), then applies the existing source-class factor once
+  from memberships actually matching the request. Passage mode uses point QueryBatch lists and unit identity.
+  One source cannot gain multiple contributions from the same lane. A logical card gets body evidence only from
+  an actual verified body nomination.
+- **Continuation.** The [window recipe](../../crates/search-query/search-continuation/FUNCTIONS.md) interleaves
+  query windows, selector pages and hash-bucket discovery with bounded disk state. QueryGroups has finite internal
+  rounds: all-short groups require a same-filter ordinary-point saturation probe; a full raw lane splits even
+  when every ID was already seen. Group and probe ranks remain separate batches. Saturated singleton buckets use
+  ID-keyset Scroll. No growing exclusion set, deep offset or total-result ceiling. Expose input/selector and
+  cross-product nomination coverage separately; an unvisited scope tail is not ranked coverage of that scope.
+  Preserve the emitted prefix; later batches are further approximate discovery, not a global sorted list or
+  proof of absence. Catalogue/Exact retain complete inventory traversal.
 
-Done when "open `framed_search.rs`" returns that file first, unsupported/empty sources are found by name, correlated
-scope never leaks a different membership, and document continuation reaches further sources without a total cap.
+Done when asking for a file returns that source, unsupported/empty sources are found by name, a dominant large
+file does not hide all other first-page documents, and long metadata/overlapping scopes continue without caps
+or cross-membership leakage. The selected body/name evidence bindings must remain usable after publication.
 
 <a id="w5"></a>
 ### W5 — Semantic discovery
@@ -337,12 +363,16 @@ scope never leaks a different membership, and document continuation reaches furt
 - **Passages.** Store exact UTF-8 representation ranges for every model input. The tokenizer's total input budget
   includes prefix and special tokens. Prefer line boundaries; split an overlong single line at token-safe UTF-8
   boundaries and cover its full tail. Silent tokenizer truncation is forbidden. A point
-  stores all its passage vectors in one named multivector `passages` with the `max_sim` comparator and int8 scalar
+  stores all its passage vectors for that bounded unit in one named multivector `passages` with the `max_sim` comparator and int8 scalar
   quantization, so a unit matches by its best passage. Retrieval units remain bounded work partitions covering
-  the source; a large source or structure element never becomes one unbounded point/vector RPC. Read cached full-precision passage vectors/ranges for a
+  the source; a large source, metadata field or structure element never becomes one unbounded point/vector RPC.
+  The same producer embeds bounded name units, including metadata of sources without a usable body. Their
+  winning ranges bind the exact metadata snapshot and yield navigation, not body evidence. Read cached full-precision passage vectors/ranges for a
   nominated unit and choose its winning passage locally for the excerpt; this local selection is not claimed
   to reproduce the backend's quantized score exactly. Preserve the lexical/name/semantic provenance of nominations.
   The displayed passage, its verified bytes and the Inspect container must agree even without literal overlap.
+  Query windows and source passages preserve full byte coverage but do not promise whole-input semantic
+  equivalence across boundaries; measure cross-boundary questions before changing the explicit overlap profile.
 - **Incremental.** Points are published first without vectors and are searchable lexically at once. A background
   step embeds units and writes each point's vectors with `update_vectors`, which changes only that vector: through
   the bridge's gRPC client, Qdrant 1.20.0 accepted multivectors of one, two and three passages and kept the
@@ -357,8 +387,11 @@ scope never leaks a different membership, and document continuation reaches furt
   distinct named vector slot/profile and cut over explicitly. For the first slot on the existing vectorless
   collection and later profiles, use Qdrant 1.20's `create_vector_name` / `CreateVectorNameRequest`, not an unknown
   name in `UpdateCollection.vectors_config`. The server's empty vector configuration is an empty named-vector
-  map. Set/read back the dense/multivector schema and the slot's int8 parameters before use; the
-  [bridge recipe](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md) owns exact SDK mapping.
+  map. Set/read back the dense/multivector schema and the slot's int8/HNSW parameters before use; the
+  [bridge recipe](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#w5-named-vector-slots) owns
+  exact SDK mapping and initial resource/search settings. Pinned 1.20 supports quantized MaxSim HNSW; do not
+  disable it because a course describes ColBERT reranking. The server can still choose a plain scan for small,
+  unindexed or exact requests, so a bounded response does not prove bounded server work.
   Persist the staged profile/effect through existing pending publication, resolve uncertain creation and verify
   readiness before selecting it. Old view validation accepts extra registered compatible slots without changing
   its own selected schema. Never mix query-model A with
@@ -369,12 +402,13 @@ scope never leaks a different membership, and document continuation reaches furt
   Responses distinguish lexical-only, partial hybrid and covered hybrid for the selected scope; missing vectors
   do not silently claim semantic coverage. A newly changed file must not disable existing semantic discovery for
   the rest of a large collection. Counts must be measured/maintained or marked unknown, not inferred from returned hits.
-- **Query.** Three bounded lane requests (BM25 body, BM25 name, passage vectors) in `QueryBatchPoints`, with scope
-  and validity on each; one private fixed RRF merges their returned ranks. Qdrant's already-fused result does not
-  carry contributing lane ranks, so do not infer signal tags from its score. The separate lists supply genuine
-  provenance without a local BM25 implementation or ranking framework. A full result in any lane splits the
-  continuation interval, even if all its IDs were already seen. Freeze emitted rows and selected profile in a window;
-  continuation's newly discovered batches may observe more vectors in that profile and report that fact.
+- **Query.** Four real signal lanes: lexical body, lexical name, semantic body and semantic name. Each applies
+  its kind, exact selector and pinned validity. Passage mode uses QueryBatch for independent point lists;
+  document mode uses the W4 grouped nominations and underfill probe. One private fixed RRF merges matching result
+  identities at the returned lane ranks. Do not infer signal tags from a fused score. The winning body passage
+  uses its nominating query-window vector; name meaning never fabricates a body range. Freeze emitted rows and
+  selected profile while later batches may observe more vectors. Coverage separates body/name producer state,
+  input/selector progress and approximate candidate exhaustion.
 
 Done when a query without the source's words (S4) and a Russian query over English sources (S8) reach their
 evidence in the first five results, and the lexical acceptance tasks still pass.
@@ -388,7 +422,7 @@ Current Prepared v1 has only text and unit ranges: structure needs a versioned c
 selection/regeneration, preserved old reads and the inspected parser dependency. Inspect composes path, outline
 and cue lookup in one operation and connects a known fragment to its named container with ready-to-use Read
 arguments. Purpose passages and descriptive link text come through ordinary verified reads, not an intent
-extractor. A missing guide falls back to available structure and discovery. Headings join the name field of W4.
+extractor. A missing guide falls back to available structure and discovery. Headings produce bounded name units with their exact structural locations in W4's projection.
 This route supports document links into code, not compiler-resolved callers.
 
 Done when purpose and why-to-read cues lead to the right section and source for the explanation task (S6), and old
@@ -400,7 +434,8 @@ waiting for every language or history producer.
 ### W7 — Research documents: PDF first
 
 - **Extracted representation.** Retained original bytes → extracted UTF-8 text, a coordinate map (page → text
-  range) and per-page gaps → an ordinary Prepared artifact of representation Extracted. The same reader, units,
+  range), explicit synthetic page separators outside evidence ranges and per-page gaps → an ordinary Prepared
+  artifact of representation Extracted. The same reader, units,
   vectors and Qdrant points serve it; citations carry the page; Exact gains an Extracted mode. No query-time
   extraction.
 - **Donor.** pdfium-render 0.9.6 (MIT OR Apache-2.0) over PDFium, with the PDFium library from
@@ -456,7 +491,9 @@ background embedding resumes after exit, maintenance can stop the idle worker, a
 Start with the [Rust outline recipe](../../crates/search-prep/search-code-enricher/FUNCTIONS.md) and add the
 narrow capture that gives a method its owning `impl` type. Then Python, TypeScript/JavaScript, Go, C/C++ and
 Java: each is a grammar and its tags query under its own structural profile, through the same Prepared artifact,
-Inspect and Read. Definition names join the name field of W4. Unsupported languages keep text navigation.
+Inspect and Read. The donor's u32 byte/point coordinates cannot represent an arbitrarily large syntax tree;
+preflight that boundary and report an outline-only gap while retaining full text Search/Read. Never wrap offsets
+or label a partial parse complete. Definition names produce bounded W4 name units with their exact structural locations. Unsupported languages keep text navigation.
 
 Done when the duplicate-name task (S10) reaches the right definition with its owner.
 
@@ -501,14 +538,17 @@ Done when "why was this changed" (S11) reaches the commit message that explains 
   the sole copy of a binding absent from the source file. No new note RPC or sidecar service is required.
   Capture this binding when the note is written/imported; an ordinary mutable Markdown link is navigation, not
   proof of which revision the author used. Compare each cited revision with current state and show changed,
-  deleted, unavailable or unchecked. Do not rebind an old note to today's target at reindex time. Retention remains
+  deleted, unavailable or unchecked. A citation to the same namespace/SourceId, including an older revision, is
+  self-history and contributes no independent support. Do not rebind an old note to today's target at reindex time. Retention remains
   the ordinary evidence policy; a note alone does not promise perpetual storage.
 - **W12a initial map / W12b enrichment.** Start from W6 catalogue/outline/link facts; enrich when W9/W10/W11 exist.
   Per collection: entry guides, directory and
   module responsibilities quoted from authored text, and the files, definitions and documents with the most
   incoming links and references. Maintain reverse links and affected aggregates: A adding a link to unchanged B
   changes B's incoming count; a target move/removal changes resolution for unchanged origins. Update affected
-  neighbours at Index time without a query-time whole-corpus map build; Inspect returns it scoped.
+  neighbours at Index time without a query-time whole-corpus map build; Inspect returns it scoped. Reverse
+  resolution keys include collection/view, origin membership and normalized target path, including unresolved
+  targets; moves/removals/recreation and fragment changes must re-resolve affected unchanged origins.
 
 Done when orientation works on a collection without guides and a returning session sees its note marked stale
 after an edit.
@@ -521,7 +561,8 @@ after an edit.
 | PlainRootGuard | Current root-owner type retaining the root path and process-lock handle |
 | ObjectRef | Format version, kind, content address and exact length; no crypto profile |
 | SourceRecord | Source identity, non-reset row/registration guard, retained reference and selection facts |
-| Collection membership | Stable collection identity and source identity with correlated relative path/class; not content identity |
+| Collection membership | Stable collection/source identity with correlated relative path/class; immutable scope-set IDs compact shared collection/class predicates |
+| NameEvidence | Exact metadata snapshot/field/range and source identity; optional real source mapping, never synthetic body evidence |
 | PreparedRef | Exact input ObjectRef, transform identity and artifact/outcome |
 | Transform/vector profile | Exact reusable input and output-affecting producer/model settings, separate from source provenance |
 | PhysicalTextIndexProfile | Actual Qdrant schema/resource settings and retrieval-text composition |

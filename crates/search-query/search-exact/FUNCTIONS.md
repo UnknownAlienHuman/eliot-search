@@ -92,11 +92,22 @@ A no-match concerns the selected retained revisions, not the unobserved live fil
 
 ## One execution
 
-Use one pinned source inventory and predicate. Validate finite pattern/input/output bounds even for
-empty selection, compile the private matcher once, and read one retained object at a time.
-Preserve overlapping matches and matcher state across byte blocks; reset at each source boundary.
-Byte blocks need not be independently valid UTF-8. Check the original deadline/cancellation between
-bounded blocks and before more reads/output. Charge actual consumed input and integrity work.
+Use one pinned source inventory and predicate. Validate request shape and a nonempty literal even for empty
+selection, but impose no literal, source, collection or total-match size limit. Stream the literal bytes into a
+private, owner-only temporary scratch directory outside the ELIOT data root; do not first build a pattern-sized
+`Vec` or `String`. Keep both pattern bytes and the KMP prefix table in paged scratch files, with fixed-width
+`u64` byte offsets/prefix lengths and bounded byte-sized page caches. Build the prefix table by bounded paged
+reads/writes too; preprocessing must not allocate a table proportional to literal length in memory. Check the
+original deadline/cancellation while receiving the literal and building the table. The owning query/window
+retains the pattern, table and preprocessing/scan cursors while work is paused for Continue. Remove scratch when
+that query finishes or is abandoned/closed, not merely when one operation pauses. Report actual scratch I/O/space
+failures without converting them to a size refusal.
+
+Compile the private matcher once and read one retained object at a time through a bounded input buffer. Keep
+only the current matched-prefix offset in memory; preserve it across input byte blocks and use the saved prefix
+table after a match to retain overlapping occurrences. Reset matcher state at each source boundary. Byte blocks
+need not be independently valid UTF-8. Check the original deadline/cancellation between bounded blocks and
+before more reads/output. Charge actual consumed input and integrity work.
 
 ## Integrity, memory and output
 
