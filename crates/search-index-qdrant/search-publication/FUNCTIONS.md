@@ -26,19 +26,22 @@ canonical Code tokenizer facts; an empty RPC result never establishes this. If t
 known candidate, readiness is unproven. A genuine zero-point generation instead verifies complete
 inventory/evidence/schema and count zero, with no sentinel.
 
-Full graph validation checks every source/page/evidence binding in one RO snapshot for initial/full-generation
-publication, restart/recovery acceptance, and archive/import validation. Missing/malformed unqueried evidence
-refuses those acceptance paths too. A healthy Stage 3B source delta does not repeat that corpus scan: it checks
+Full graph validation checks every source/page/evidence binding in one RO snapshot during each active
+initial/full-generation publication, restart/recovery acceptance, or archive/import validation pass. Drop that
+transaction when the pass ends; it is not an idle query/window pin. Missing/malformed unqueried evidence refuses
+those acceptance paths too. A healthy Stage 3B source delta does not repeat that corpus scan: it checks
 the already-validated committed predecessor and the complete exact changed-source body/name close/insert/index
 closure before effects, verifies every changed Qdrant ID after terminal acknowledgment, then applies guarded
 count deltas and swaps the source root in the commit CAS. Versioned path/component and selector index rows are
 staged and validated at `h` in bounded transactions; the current-sequence switch makes them visible. CONTROL's
 per-source point root and inductive checks are defined in the
-[owner recipe](../../search-control-redb/FUNCTIONS.md#restartable-generation-input-capture). Ordinary
-read-only search pins the committed snapshot and verifies returned-hit evidence and retained objects; it
-performs no full graph scan. Unknown mutations keep their targets unserved. A full pending header may move
-atomically to an unresolved retired obligation, releasing only the active slot for a fresh never-reused
-successor. Once irrevocably non-resumable and no current, pending, pinned-view or evidence edge reaches the
+[owner recipe](../../search-control-redb/FUNCTIONS.md#restartable-generation-input-capture). The current query
+path, retained by W3a, pins its committed read snapshot and verifies returned-hit evidence and retained objects; it performs
+no full graph scan. Keep that behavior until the complete W3c published-row read audit and cutover. After W3c,
+ordinary queries use the captured `(p,g)` header and short CONTROL transactions per lookup page, with each read
+closed before RPC, retained-object I/O, output or waiting. Unknown mutations keep their targets unserved. A full
+pending header may move atomically to an unresolved retired obligation, releasing only the active slot for a
+fresh never-reused successor. Once irrevocably non-resumable and no current, pending, pinned-view or evidence edge reaches the
 staged pages or objects, the local obligation may be compacted to its target/ownership, operation revision,
 dispatched effect kinds and fence. It never releases served predecessor evidence or the unique remote target.
 Cleanup skips that obligation even if an old worker later creates/inserts into its target; readback never settles it. The current synchronous root owner has no concurrent
@@ -144,9 +147,11 @@ Retain the complete local pending pages while restart can still resume an undisp
 known-terminal effects forward. Once an attempt is irrevocably marked unresolved/non-resumable, release only its
 uncommitted staging pages and object refs after no current, pending, pinned-view or evidence edge can reach them.
 Keep a compact durable obligation with the never-reused physical target, remote ownership, operation revision,
-exact possibly dispatched effect kinds/target facts and the no-mutation/no-cleanup fence. A read snapshot pins the
-redb pages it already sees until it closes; compaction cannot reclaim those physical pages early. Never compact
-the committed predecessor's source/evidence/object refs while a current or old view needs them.
+exact possibly dispatched effect kinds/target facts and the no-mutation/no-cleanup fence. A live redb snapshot
+pins the pages it observed until it closes, so W3a views and active full-validation passes can delay physical
+page reclamation. After the W3c read cutover, an idle window holds no read transaction; its view lock still
+preserves the exact published rows and referenced objects. Never compact the committed predecessor's
+source/evidence/object refs while a current or old view needs them.
 
 <a id="small-conservative-recovery-boundary"></a>
 When terminality cannot be established, keep the uncertain target unserved (except for the last committed `g`
@@ -217,16 +222,23 @@ This internal collection rollover is not a
 user-data quota. View identity and view-lock paths include PhysicalGenerationId, so sequence reset cannot alias
 an old pin.
 
-Every physical Qdrant point is a bounded `unit` or `name_unit`; a logical SourceCard is one CONTROL row per
-SourceId, not a remote card point. Its unbounded basename, title, author, identifier and other searchable fields
-are saved in immutable paged metadata revisions and split into fixed-work UTF-8 lexical `name_unit` byte ranges,
-independent of E5 token windows. Stream every field range; split only at UTF-8 boundaries, cover the full tail,
-and impose no unit-count ceiling. A NameEvidence row binds each name point ID to the exact SourceId, metadata
-revision, field and byte range; derived headings may additionally bind a real Prepared mapping. NameEvidence
-returns a metadata location and never fabricates a body quote, body line or body Source/Prepared ref.
-The published source root uses the same point-ID allocator and one ordered current-point root for body and name
-unit IDs. Checked counters distinguish catalogue sources, logical cards, name units, body units and total physical
-points; a logical card is not counted as a Qdrant point.
+Every physical Qdrant point is a bounded `unit` or `name_unit`. The versioned `generation_sources` row is the
+published source/document row and the source of the `SourceCard` output projection; there is no
+`generation_source_cards` table, card identity or `logical_card_count`. A source row exists even without a
+retained body and binds status, exact locator, membership/page roots and metadata references. `source_count` is
+the document count, including bodyless members. Keep `name_unit_count` and
+`body_unit_count`; derive the checked remote point total as their sum rather than storing another total.
+
+Catalogue-owned basename and other discovery fields live in immutable paged catalogue metadata revisions and
+split into fixed-work UTF-8 lexical `name_unit` ranges, independent of E5 token windows. Extracted titles/authors
+and structure names point to the exact Prepared metadata or structure record and range; do not copy Prepared
+name strings into CONTROL. Stream every field range, split only at UTF-8 boundaries, cover the full tail, and
+impose no unit-count ceiling. The shared `generation_evidence` table has one row keyed by the shared point ID,
+with `SourceNamespaceId`, `SourceId` and publication validity stored once, followed by a tagged `Body` or `Name`
+location; there is no second name-evidence table. Body evidence binds exact Source/Prepared refs, unit, and
+byte/line range. Name evidence binds either the catalogue metadata revision/page/field/range or the exact
+Prepared record/range, and never fabricates a body quote, body line or body Source/Prepared ref. The published
+source row keeps one ordered current-point root for both point kinds.
 
 Every body/name point carries scalar `source_key`, `scope_set_id` and `source_locator_key` fields. `source_key`
 is the exact stable source identity used for point grouping and paged exact-source selectors. ScopeSetId interns the exact
@@ -243,14 +255,14 @@ owner owns prefix proof, exact-key fallback, selector paging and continuation; t
 encoding.
 
 For each source, replace the complete body-unit set when its body binding or unit payload changes; do not retain
-occurrences inside a changed binding. Any indexed discovery-metadata or source-mapped binding change updates the
-logical SourceCard metadata revision/pages and closes/replaces that source's complete `name_unit` projection; do
-not match name occurrences within it. The status revision is separate: a status-only card change with unchanged
-metadata revision updates the CONTROL row and sends zero name points. A body change that invalidates any
+occurrences inside a changed binding. Any indexed catalogue-metadata or Prepared-record/range binding change
+updates the published source row's name-input revision and closes/replaces that source's complete `name_unit`
+projection; do not match name occurrences within it. The status revision is separate: a status-only source-row
+change with unchanged name-input revision updates no name points. A body change that invalidates any
 source-mapped heading binding refreshes the complete name projection too. A membership change that alters
 ScopeSetId replaces the affected body and name-unit sets, because the selector payload changes. Additions/removals
-and Empty/Gap transitions seal the logical card and corresponding body/name changes. A failed refresh of a
-previously retained source updates card status but leaves the prior served body binding intact. Preparation and
+and Empty/Gap transitions seal the source row and corresponding body/name changes. A failed refresh of a
+previously retained source updates source status but leaves the prior served body binding intact. Preparation and
 vector computation may reuse content-derived work only
 when its key binds every output-affecting input, settings, tokenizer/model identity and parameter; new source
 revisions still get new body point IDs and evidence bindings.
@@ -258,8 +270,8 @@ revisions still get new body point IDs and evidence bindings.
 Before any Qdrant request, CONTROL seals the complete fixed delta: expected current `(PhysicalGenerationId,
 PublicationSeq = g)` and source binding; its durably reserved unused `PublicationSeq = h`, where `h > g`; exact
 ordered `close_ids`; exact bounded `insert_pages` for `unit`/`name_unit` points with IDs, payload, ScopeSetId,
-source locator key, body or metadata evidence, and optional vector-input binding; the logical SourceCard revision
-and metadata-page root; operation
+source locator key, tagged body or name evidence, and optional vector-input binding; the expected published source
+binding, its status/name-input revisions and catalogue metadata-page root; operation
 revision; and bounded page/request-byte facts. Never reassign a reserved sequence after abandoning a delta;
 new work reserves the next unused `h`, which can be greater than `g+1`, while retry of that same pending
 operation keeps its original `h`. Stream old IDs from
@@ -284,7 +296,10 @@ Unchanged source roots
 and evidence remain valid by that predecessor proof; do not rescan the whole catalogue for each healthy edit.
 Initial/full-generation builds, import and recovery retain complete graph validation.
 Every query applies the pinned view interval `valid_from <= g` and (`valid_to` absent or `valid_to > g`) to
-candidate points and the matching `idf.corpus`. Body ranking uses `kind=unit`; name discovery uses
+candidate points and the matching `idf.corpus`. The same captured `g` selects CONTROL's versioned source,
+membership, path/component, selector and evidence rows. Keep those intervals: a fresh redb transaction opened
+after a bounded staging commit can see `h` rows while the current pointer is still `g`; redb MVCC protects only
+transactions already open before that commit. Body ranking uses `kind=unit`; name discovery uses
 `kind=name_unit`. For each lane, the fixed IDF corpus is the complete published view's visible points of that
 kind. Collection, class, path and exact-source selection narrow candidate filters only; they are not folded into
 `idf.corpus`. This gives every selector page one defined statistic over the same full body/name corpus, rather
@@ -301,8 +316,11 @@ When a filesystem collection-prefix has the proof above, compile it directly to 
 `source_locator_key` prefix without enumerating every source first. Otherwise, exact path, basename and
 directory-component lookup pages the matching published CONTROL path/component index to exact source keys; it
 never consults current desired memberships or scans the whole catalogue. Mixed or arbitrary logical views also
-use paged exact `source_key` selectors. The scope-set,
-membership, path/component and locator bindings are read from the same pinned CONTROL snapshot as the evidence.
+use paged exact `source_key` selectors. The scope-set, membership, path/component and locator bindings are read
+from the same pinned CONTROL snapshot as the evidence until W3c cutover. After cutover, read those same
+g-versioned bindings in a page-scoped CONTROL transaction and close it before another query page or external
+work. Never substitute current desired-state rows. See the
+[published-view read lifetime](../../search-control-redb/FUNCTIONS.md#published-view-read-lifetime).
 Qdrant may retain stale full-text statistics through
 segment updates/optimization, so a pinned view fixes evidence eligibility, not exact scores or fresh-query order.
 Continue uses the window's saved result order; no recipe promises immutable backend ranking.
@@ -334,15 +352,20 @@ that automatic stop/recovery path.
 
 A committed view uses a persistent lock file
 `views/<PhysicalGenerationId>/<PublicationSeq>.lock`, created and file/directory-flushed before the CONTROL
-current-pointer commit. Readers never create view files. To pin `(p,g)`, a reader takes a short
-CONTROL read snapshot and reads the exact current physical generation and `g`; it opens the existing view file,
-takes a shared OS lock, then opens a fresh CONTROL read transaction to reread the cleanup floor. It may serve only
-if the lock succeeded, the fresh snapshot still names physical generation `p`, and `g >= floor[p]`; otherwise it
-drops the lock and first snapshot and retries the current view. The original read transaction—not a second read
-of “current”—backs the pinned evidence snapshot. The shared lock and snapshot remain with the request/window for
-as long as either may need old evidence or unseen candidate lookup. A sequence reset is permitted only when
-current has switched to a different never-reused physical generation; an old-generation pin that began before
-the switch but rechecks after it retries, while already-pinned windows remain valid.
+current-pointer commit. Readers never create view files. To pin `(p,g)`, a reader takes a short CONTROL read
+transaction and captures the exact current pair plus bounded immutable header: physical/vector profiles,
+publication counts and requested as-of-open summary observations. It opens the existing view file and takes a
+shared OS lock, then uses a fresh CONTROL transaction to verify that `p` remains current and `g >= floor[p]`.
+Otherwise it drops the lock and retries from the current pointer. The header is captured in the existing view
+object; no durable header table or pin registry is added. A sequence reset is permitted only when current has
+switched to a different never-reused physical generation; an old-generation pin that began before the switch
+but rechecks after it retries, while already-pinned windows remain valid.
+
+W3a retains its original read transaction with the view until the complete W3c published-row audit and cutover.
+After cutover, drop both pinning transactions once the header and floor/current check are complete. Read each
+lookup page in a fresh transaction at the captured `(p,g)`, and close it before Qdrant RPC, waits, retained-object
+I/O or output. Never reread current or desired-source rows to continue an old view. See [CONTROL's published-view
+read lifetime](../../search-control-redb/FUNCTIONS.md#published-view-read-lifetime).
 
 After commit of current `(p,c)`, first commit monotone `floor[p]=c`; only then enumerate older view files for
 `p` and attempt nonblocking exclusive locks. Never unlink a file that is locked shared, and never recreate/reuse
@@ -355,10 +378,11 @@ oldest`. On a physical-generation switch, the old collection is retired as a who
 the new generation starts with its own floor 0 and sequence 0. This conservative floor is correct but may retain
 versions hidden from both the oldest and current
 views; that is storage amplification, not a snapshot-correctness failure. Do not claim exact live-set pruning.
-Cleanup failure retains points and retries later. A long-lived window intentionally retains its CONTROL read
-snapshot, view lock, Qdrant rows needed by that sequence, and source objects it can still expand. It has no
-hidden TTL ceiling; closing the window releases those pins. Report/observe the resulting retained-page/object
-cost rather than claiming bounded disk use under arbitrarily long windows.
+Cleanup failure retains points and retries later. A long-lived window intentionally retains its root/view locks,
+Qdrant rows needed by that sequence, and source objects it can still expand. W3a and an active full-validation
+pass can also retain a CONTROL read snapshot; after W3c cutover, an idle window does not pin redb pages. There is
+no hidden TTL ceiling; closing the window releases its real view/object references. Report/observe the retained
+object/Qdrant cost rather than claiming bounded disk use under arbitrarily long windows.
 
 Vectors (W5) are written with `update_vectors`, which leaves the point payload and therefore its ScopeSetId,
 source_locator_key and `valid_to` unchanged; never re-upsert a whole point to add vectors. It applies to both
@@ -374,9 +398,10 @@ view likewise waits for slot readiness; existing lexical views remain served. A 
 publication metadata: reserve unused `h > g` and commit `(PhysicalGenerationId, h)` even when no body/name points
 change. The new view binds one profile and slot; old views continue selecting their saved profile/slot. Additive
 slot registration leaves prior slots intact. Keep old model artifacts/slot data while current, pending work, or
-any live view-lock row references them. The existing paired view lock/snapshot is the profile lifetime guard;
-do not add a separate model-pin service. Retire old slot data only after those references drain. Adding vectors
-inside the selected profile can change hybrid coverage/order without changing point validity or PublicationSeq;
+any live view-lock row references them. The captured profile header plus the existing view lock is the profile
+lifetime guard; do not add a separate model-pin service. Retire old slot data only after those references drain.
+Adding vectors inside the selected profile can change hybrid coverage/order without changing point validity or
+PublicationSeq;
 the view does not freeze ranking, and lexical discovery remains available during coverage growth. An
 incompatible vector schema or any other physical profile change still requires a fresh physical generation.
 
@@ -384,8 +409,10 @@ incompatible vector schema or any other physical profile change still requires a
 
 Durable current precedes publication/recovery acceptance. That boundary verifies the exact current
 collection/profile and the applicable evidence proof: full graph for complete builds/recovery, or the guarded
-predecessor plus exact changed-source closure for a healthy delta. It opens the matching snapshot and reports visibility. Ordinary one-shot
-search pins that committed snapshot with bounded metadata checks, then validates returned bindings/objects.
+predecessor plus exact changed-source closure for a healthy delta. It opens the matching snapshot for acceptance
+and reports visibility. Ordinary one-shot search keeps its current long snapshot through W3a until W3c
+cutover; afterward it captures a bounded view header and validates each returned binding/object through short
+transactions at that fixed view.
 Missing/corrupt/conflicting returned bindings refuse a result, not empty success. A valid empty generation was
 accepted with explicit schema and complete inventory; a fresh unpublished root is a different state.
 
@@ -396,10 +423,11 @@ operation. Copied pending records must not mutate the original installation's ba
 ## View lifetime and whole-generation cleanup
 
 One strong current Arc and weak retired views suffice for process-local ownership. Queries clone current under a
-short manager lock; windows inherit that guard and the cross-process shared
-`views/<PhysicalGenerationId>/<PublicationSeq>.lock` plus the matching CONTROL read snapshot. Last drop wakes
-cleanup and does no I/O. Long windows may pin old redb pages and object references as described above; there is
-no fixed TTL.
+short manager lock; windows inherit that guard, the cross-process shared
+`views/<PhysicalGenerationId>/<PublicationSeq>.lock` and its captured header. W3a keeps the matching CONTROL
+read snapshot until cutover; after W3c, page-scoped read transactions are dropped before external work. Last
+drop wakes cleanup and does no I/O. Long windows may retain old Qdrant rows and object references as described
+above; there is no fixed TTL.
 
 RetiredCleanup names one exact whole collection. Delete only when it is not durable current, no pending/future
 build can target it, no live view/window uses it and no unresolved targetable attempt remains. All guards matter,

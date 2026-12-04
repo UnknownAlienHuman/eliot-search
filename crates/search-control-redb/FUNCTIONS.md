@@ -41,8 +41,8 @@ read-only database handle uses an independently opened file, never a cloned or d
 may issue several `begin_read` calls after another process commits: a new transaction sees the latest committed
 snapshot while an existing transaction retains its old snapshot. Keep each `ReadOnlyDatabase` alive until its
 dependent transactions are dropped; `close` releases locks immediately and later reads through surviving
-transactions fail. `PublishedView` therefore owns both the pinned transaction and its database, dropping the
-transaction before closing the database.
+transactions fail. W3a therefore keeps the current snapshot/database ownership until the W3c published-row cutover below.
+Do not shorten the snapshot while any query read still depends on unversioned mutable state.
 
 This is the selected W3 ownership boundary, not a claim that all current entrypoints already follow it. Move
 the Index-owned `ControlWriter`, `inspect_plain_control` and `pin_published`, `commit_generation`'s post-staging
@@ -70,7 +70,7 @@ rows; the never-reused ScopeSetId allocator high-water survives so an old ID is 
 retain all historical sets solely to preserve the intern table.
 
 Each versioned `generation_sources` row binds its exact membership-page root/count, interned ScopeSetId,
-lossless component-delimited `source_locator_key`, logical SourceCard metadata revision/page root, current-point
+lossless component-delimited `source_locator_key`, catalogue metadata revision/page root and exact Prepared name bindings, current-point
 root and checked counts to the captured source/registration/wanted guards. The same generation snapshots each
 CollectionId's exact native root/path binding and revision; membership pages keep the exact relative path and
 class. The source version also retains the exact native locator bytes, while `source_locator_key` is derived from
@@ -101,21 +101,33 @@ its actual recovery boundary. Closed path/component/selector versions remain whi
 a pinned view can name them, so this history can grow under long-lived views and is reclaimed only through the
 existing floor/lock order.
 
-SourceCard is one logical CONTROL record per SourceId, not a Qdrant point. Its available discovery metadata is
-written in immutable pages at admission and extended by later immutable revisions as acquisition/preparation
-provides more fields: global basename, title, author, identifier and other searchable fields
-preserve their field boundaries; W6/W9 headings and symbols become separate location-bound name units rather than
-extra fields on a large card. Fixed-byte-work UTF-8 `name_unit` partitions refer to those pages through
-NameEvidence; `unit` partitions continue to refer to body evidence. NameEvidence binds a name point to its exact
-metadata revision, field and byte range, with an optional exact Source/Prepared mapping for derived headings.
-The logical card's status revision is independent of its immutable discovery-metadata revision. A status-only
-change leaves that metadata revision and all name units unchanged. Name-unit and body-unit IDs share the existing
-point-ID allocator and the same per-source current-point root. Any indexed discovery-metadata or source-mapped
-binding change replaces that source's complete name projection with exact close/insert IDs; do not match name
-occurrences within it. A body change that invalidates any source-mapped heading binding refreshes the complete
-name projection too.
-Body or membership edits replace each affected body set with exact close/insert IDs. No tail or metadata field is
-dropped to fit one point or RPC, and no second point-identity domain is introduced.
+### One source row and one point-binding table
+
+`SourceCard` is the output projection of `generation_sources`, not another durable entity. The versioned source
+row owns locator/status, optional retained/preparation heads, membership/page roots and discovery-field bindings.
+Keep only fixed-size roots/references in that row; field directories and name-binding lists are paged, never a
+per-source Vec of all headings/authors/fields.
+There is no `generation_source_cards`, card ID or `logical_card_count`: document count is `source_count`.
+`status_revision` stays distinct from the name-input revision, so a status-only update leaves points unchanged.
+Bodyless Pending/Unavailable sources still have this row and searchable available names.
+
+Keep name bytes with their existing owner. Catalogue-only fields such as a basename use immutable paged
+catalogue metadata; extracted titles/authors and structure names use the exact retained Prepared metadata or
+structure record. CONTROL binds those records to the source; it does not copy their text into another metadata
+store. A normalized label can differ from its raw source spelling. Preserve an optional genuine source mapping
+separately, never interpreting the label's offsets as body offsets.
+
+`generation_evidence` is the single point-ID lookup. Common source identity and publication validity precede a
+small tagged location: **Body** carries the real Source/Prepared/unit/range binding; **Name** carries an immutable
+catalogue-field or Prepared-field/structure binding and byte range. The tag selects validation and reading; it
+is not an all-optional generic record. Name evidence cannot manufacture a body excerpt or body ReadRef.
+Both kinds use one ordinal allocator and one per-source current-point root. Fixed-work name partitions cover
+every field without joining unrelated fields or imposing a unit-count ceiling.
+
+An indexed name-input or source-mapping change replaces that source's complete name projection. A body change
+refreshes names only where their source mapping/input changes; status-only changes send no points. A changed
+body/selector payload replaces its complete affected point set. Reuse content-derived work, not occurrences
+inside a changed projection. The publisher owns exact close/insert IDs.
 
 Registration/admission persists SourceNamespaceId, the stable SourceId, locator mapping and membership edge before reading source bytes. Repeating the same membership/locator registration is idempotent; it does not mint a second pre-body ID. A row with no retained head is a real `Pending`/`Unavailable` catalogue member, not Empty, not a preparation gap, and not an ObjectRef placeholder. A failed body acquisition preserves that member and its memberships. Later successful retention attaches the immutable Source ObjectRef to the same SourceId under the captured locator/row/membership revision CAS.
 
@@ -155,7 +167,7 @@ compare guards and projected totals in the same transaction; inserts/replacement
 catalogue. Current readers and publication paths enforce the same accounting even when publication's own
 capture-byte charge is below its separate cap. Publication `source_count` is the number of deduplicated
 catalogue SourceIds, including Pending/Unavailable members and Empty/Gap retained outcomes; it is not a Qdrant
-point count. Keep logical-card, name-unit, body-unit and total-point counts distinct. Mismatched v2 totals are corruption,
+point count. Keep source, name-unit and body-unit counts; derive total points with checked addition. Mismatched v2 totals are corruption,
 not silently rebuilt counters.
 
 Index completes a stable ordered observation and preflight before row mutations. Its projected union includes
@@ -207,8 +219,8 @@ control.redb; this list is the target schema, not a claim that every row/table b
 | Table | Selected responsibility |
 |---|---|
 | publication_state | Persisted random publication namespace, non-reset PhysicalGenerationId allocator, current pair and one pending publication. |
-| physical_generations | Exact collection/base-profile identity, current and reserved generation-local safe PublicationSeq, cleanup floor, next shared point-ID ordinal, checked source/logical-card/name-unit/body-unit/total-point counts, publication role and unresolved-writer fence. |
-| generation_sources | Versioned published catalogue members and processing state with `valid_from/valid_to`; retained Source/Prepared heads are optional. Each row binds exact membership pages/count, ScopeSetId, source_locator_key, logical SourceCard metadata revision/page root and a sealed ordered current-point root, with checked source/logical-card/name-unit/body-unit/total-point counts; genuine Empty/Gap outcomes remain explicit. |
+| physical_generations | Exact collection/base-profile identity, current and reserved generation-local safe PublicationSeq, cleanup floor, next shared point-ID ordinal, checked source/name-unit/body-unit counts (total points is their checked name/body sum), publication role and unresolved-writer fence. |
+| generation_sources | Versioned published catalogue members and processing state with `valid_from/valid_to`; retained Source/Prepared heads are optional. Each row binds exact membership pages/count, ScopeSetId, source_locator_key, catalogue metadata revision/page root and exact Prepared name bindings and a sealed ordered current-point root, with checked source/name-unit/body-unit counts (total points is their checked name/body sum); genuine Empty/Gap outcomes remain explicit. |
 | generation_pages | Stage 2/3A fixed body/name-point descriptors and body ObjectRef/unit/range bindings. |
 | generation_delta_pages | Stage 3B bounded exact close-ID, body/name-unit insert, replacement current-point-index pages and checked count deltas, sealed before effects. Pages referenced by committed source roots remain reachable until that source/version retires. |
 | generation_membership_pages | Exact versioned `(CollectionId, relative_path, source_class)` rows for each published source; paged independently of canonical ScopeSetId membership. They feed the exact published lookup indexes, not current desired-state queries. |
@@ -216,14 +228,12 @@ control.redb; this list is the target schema, not a claim that every row/table b
 | generation_member_paths | Ordered published `(CollectionId, component-delimited relative path, SourceKey, source_class, membership binding)` lookup rows with `valid_from/valid_to`; supports exact path and directory-prefix lookup without scanning the source catalogue. |
 | generation_member_components | Ordered published `(CollectionId, component kind/value, SourceKey, exact membership binding)` rows with `valid_from/valid_to`; supports basename and directory-component lookup. |
 | scope_sets, scope_set_members, scope_set_selectors | Immutable interned ScopeSetId metadata and canonical sorted `(CollectionId, source_class)` member pages, plus ordered `valid_from/valid_to` selector rows carrying active source/point counts. Exact comparison follows a streamed hash lookup. Staged rows at `h` are invisible to current `g`; old `g` rows close at `h`. Reclaim member pages/index rows when published, pending, pinned-view and retained-point references drain; the separate non-reset allocator high-water prevents ID reuse. |
-| generation_evidence | Body-unit point ID to exact source/input/Prepared/unit/byte-line evidence and publication validity interval; body evidence always has real ObjectRefs. |
-| generation_source_cards | One logical SourceCard row per SourceId and published version, with `valid_from/valid_to`, locator, processing status/status revision, independent immutable metadata revision/page root and exact membership-page root; it has no Qdrant point ID. |
-| generation_name_metadata_pages | Immutable fixed-work pages of every source-bound discovery field at one exact metadata revision and published interval; old pages remain reachable while a pinned view or name evidence needs them. |
-| generation_name_evidence | Name-unit point ID to exact SourceId, metadata revision, field, byte range, matching publication validity and optional genuine Prepared binding; it is separate from body evidence. |
+| generation_evidence | Shared point ID, source binding and publication validity plus tagged Body or Name location. Body binds real Source/Prepared/unit ranges; Name binds catalogue metadata pages or exact Prepared field/structure ranges. One lookup validates the kind before reading. |
+| generation_name_metadata_pages | Immutable fixed-work pages of catalogue-owned discovery fields only. Prepared metadata/structure is referenced at its existing owner, not copied here. Keep pages while a source version, point binding or retained read needs them. |
 | published_view_profiles | One compatible embedding profile/named-vector slot and required model-artifact refs per `(PhysicalGenerationId, PublicationSeq)`. |
 | retired_generations | Exact predecessor/abandoned target and ownership state. An unresolved effect keeps its never-reused physical target, operation revision, effect kinds and no-mutation/no-cleanup fence until actual terminality or the selected managed-server recovery boundary is proved. |
 
-ControlWriter's W3 capture streams the catalogue in deterministic bounded pages from one consistent source snapshot; it does not build a full `Vec<CapturedSource>`. Every member participates in catalogue/card state. Each SourceId has one logical SourceCard row and complete paged discovery metadata; it does not allocate a Qdrant card point. A member with no retained body gets `Pending`/`Unavailable` status and may still have bounded searchable `name_unit` points, with no synthetic body reference. Each retained head needs a matching successful preparation or a genuine terminal Gap outcome. If refresh fails for a source with prior retained content, keep that served body binding and attach the latest observation status to its card; only successful new retention/preparation replaces body evidence. Source registration/membership, retained-head, settings, name metadata and outcome changes advance `wanted_corpus_revision` in their existing transactions; idempotent no-ops do not. An old missing counter is baseline zero without capture writes. Publication's own staging writes do not advance this guard.
+ControlWriter's W3 capture streams the catalogue in deterministic bounded pages from one consistent source snapshot; it does not build a full `Vec<CapturedSource>`. Every member has one published source row, projected as a SourceCard, with complete discovery-field bindings; no separate card row/point is allocated. A member with no retained body gets `Pending`/`Unavailable` status and may still have bounded searchable `name_unit` points, with no synthetic body reference. Each retained head needs a matching successful preparation or a genuine terminal Gap outcome. If refresh fails for a source with prior retained content, keep that served body binding and attach the latest observation status to its card; only successful new retention/preparation replaces body evidence. Source registration/membership, retained-head, settings, name metadata and outcome changes advance `wanted_corpus_revision` in their existing transactions; idempotent no-ops do not. An old missing counter is baseline zero without capture writes. Publication's own staging writes do not advance this guard.
 
 The current Stage 2/3A `start_build` compares captured namespace/wanted revision, current value/revision, pending absence and its non-reset generation sequence; it reserves one never-reused complete-generation target. W3 splits that identity: a complete build reserves a fresh never-reused PhysicalGenerationId and starts at PublicationSeq 0, while a source delta advances the checked sequence within that physical generation. Captured metadata and reference pages/evidence are staged in bounded transactions before remote mutations; complete_capture seals all inputs. New ELSUPG02 pages encode 20 header bytes plus 176 bytes per point. Legacy ELSUPG01 pages remain read-only compatible: redundant text is framing-checked and discarded, never used as upload truth or rewritten during a read. Per-dispatch operation_revision rejects late callbacks for a newer attempt. Unknown pending effects remain unserved; an existing committed `(PhysicalGenerationId, PublicationSeq)` stays readable while its unresolved-writer fence blocks later mutation and cleanup. `supersede_unknown_build` atomically checks exact pending/current/source guards and durably fences the never-reused target before releasing the active pending slot for a never-reused successor. It does not settle the effect. A compact local obligation may replace unreachable staging pages only after the attempt is irrevocably non-resumable and no current, pending, pinned-view or evidence edge can reach those pages or their object refs. Retain the target and ownership, operation revision, exact possibly dispatched effect kinds and cleanup fence. Never delete or reuse the target while an old request could still execute. Served predecessor evidence and source/object refs remain reachable for their existing views.
 
@@ -239,10 +249,9 @@ commit_generation compares the full expected pending record, current predecessor
 `validate_generation` runs the complete graph validator in one native RO snapshot for initial/full-generation
 publication, restart/recovery acceptance, and archive/import validation. It streams every catalogue membership,
 canonical ScopeSet member and inverted selector, optional retained/preparation head, source page-root and its
-body/name point IDs, logical SourceCard/name-metadata row, body/name evidence row and generation page; checks
+body/name point IDs, published source/name-field bindings, tagged evidence row and generation page; checks
 that each published source's exact membership pairs equal its interned ScopeSet, and that every point payload's
-source_key, ScopeSetId and source_locator_key match that versioned binding. It also checks separate source/logical-card/
-name-unit/body-unit/total-point counts, exact IDs/ObjectRefs, source/Prepared bindings, ordinal high-water and
+source_key, ScopeSetId and source_locator_key match that versioned binding. It also checks source/name-unit/body-unit counts and their checked point total, exact IDs/ObjectRefs, source/Prepared bindings, ordinal high-water and
 complete byte coverage; and rejects missing/orphan/malformed mappings. This
 full pass is not part of every healthy source edit or ordinary `open_published`.
 
@@ -254,23 +263,20 @@ body/name insert and replacement index pages; stream the changed source's predec
 listed ID has exactly one open matching body or name evidence row and the expected source/input/metadata binding.
 Verify new IDs are unique, disjoint from the old closure, match the fixed new evidence, and have complete
 page/range coverage. Compare source row, membership pages, ScopeSetId, source_locator_key, wanted-corpus and
-current-pair guards. Derive checked source/logical-card/name-unit/body-unit/total-point count deltas from the
+current-pair guards. Derive checked source/name-unit/body-unit count deltas from the
 verified old counts and complete new pages. After terminal Qdrant effects, read back every exact close/insert ID
 and its required payload/validity. The short CONTROL
 commit CAS replaces that source's page-root and counts and applies checked aggregate count deltas with the new
 PublicationSeq. This inductive predecessor plus exact changed-source closure preserves integrity without
 scanning unrelated sources/evidence on every edit.
 
-`open_published`/`pin_published` on the healthy read path performs bounded header/pair/profile checks and opens
-the committed RO snapshot; it does not invoke the full graph validator. Startup recovery must run full validation
-before exposing/reconciling recovered publication state. W3's point resolver returns a tagged
-`TextEvidence | NameEvidence` binding from the pinned snapshot. TextEvidence requires an exact saved Source/Prepared
-binding, body-unit/range facts and retained-object verification. NameEvidence requires the exact SourceId,
-immutable metadata revision, field and byte range; a derived heading may also bind a genuine Prepared artifact.
-The resolver joins to the logical SourceCard row for locator/name, exact versioned membership pages and
-Pending/Unavailable/Ready status. SourceCard itself has no Qdrant point ID, body text or Source/Prepared
-ObjectRef and is never passed to Expand/raw-text reads. It never looks up latest preparation. An
-unrelated unreturned source body is not read; this does not certify the whole catalogue afresh.
+`open_published`/`pin_published` checks bounded headers/pair/profile and acquires the published-view guard;
+it does not run the full graph validator. Recovery runs full validation before exposing recovered state.
+The one point resolver looks up `generation_evidence`, validates its Body/Name tag against the returned point,
+and reads the exact versioned source row and field binding. Body reads verify retained Source/Prepared bytes;
+Name reads verify its actual catalogue or Prepared field owner. Project the source's locator/status/matching
+memberships directly from that source row. Never join a second card identity or substitute latest preparation.
+Only selected evidence is read; this is not fresh certification of the entire catalogue.
 
 read_generation_source supplies the fixed decoder binding for publication page hydration, not a current-row substitution. The daemon keeps one verified Prepared buffer and borrowed decoded view across adjacent pages of the same source in each upload/readback pass, dropping it at the source boundary or pass end. ControlWriter closes before native read-only acceptance/final CAS/view creation; no write transaction spans object/backend I/O.
 
@@ -303,8 +309,8 @@ metadata revision sends zero remote name points. A body change that invalidates 
 refreshes the complete name projection. Membership changes that alter ScopeSetId replace the affected body and
 name sets because their Qdrant selector payload changes.
 Additions/removals and Empty/Gap transitions seal the corresponding logical card and body/name-unit changes.
-Every delta carries exact close IDs, body/name insert pages, old/new source-point roots and checked source/logical-
-card/name-unit/body-unit/total-point count deltas. The logical card count is not a Qdrant point count. First count
+Every delta carries exact close IDs, body/name insert pages, old/new source-point roots and checked
+source/name-unit/body-unit count deltas; the remote point total is the checked body/name sum. First count
 each new body or name-unit projection with a bounded descriptor pass. A short allocation
 transaction advances the physical generation's durable `next_point_ordinal` high-water and reserves that
 checked range. Stream exact IDs, close IDs, and insert descriptors into fixed pages in short transactions, then
@@ -324,8 +330,7 @@ mutate it.
 
 The source/page/evidence inventory is read and written incrementally in bounded redb transactions. No query
 copies the full catalogue, and no write transaction remains open across file, object, transform or Qdrant I/O.
-Query point resolution checks the full persisted ID and its exact evidence/source binding in the pinned RO
-snapshot; it does not require a contiguous ordinal or compare the ordinal with current live count. Complete
+Query point resolution checks the full persisted ID and its exact evidence/source binding at captured `(p,g)`; it does not require a contiguous ordinal or compare the ordinal with current live count. Complete
 build/recovery acceptance validates the full graph; healthy deltas use the predecessor and changed-source proof
 above. An ordinary query only reads bounded headers and returned-point evidence.
 
@@ -353,23 +358,45 @@ invalidate old views. An incompatible vector schema, text/filter/index profile, 
 change still requires a fresh physical generation.
 
 A vector-profile change reserves and commits an unused PublicationSeq `h > g` even when no name/body points change.
-The new published-view profile row selects one compatible model/profile and named slot. Existing windows read
-their profile from the pinned snapshot; new queries use only the selected slot, never mix vectors from
+The new published-view profile row selects one compatible model/profile and named slot. Existing windows keep
+their captured profile; new queries use only the selected slot, never mix vectors from
 incompatible models. Old slots and model artifacts remain while current, pending work or a live paired view
 still references them. Cleanup uses the same per-view metadata and lock rows, not a second profile-pin service.
 Vector backfill within one selected profile may change coverage/ranking before/after completion, without
 changing point validity. It is not an immutable-ranking promise.
 
-The window retains its read transaction as long as unseen candidate lookup still needs the pinned
-catalogue/evidence. It need not keep it solely for
-already-captured results once every retained result has independent verified refs/bindings. Open never clones
-the full catalogue; long-lived snapshots may pin redb pages until window close, which is an explicit storage
-cost rather than a hidden TTL cap.
+<a id="published-view-read-lifetime"></a>
+### Published-view reads after W3c
+
+Keep the root guard and `(PhysicalGenerationId, g)` view lock for every active window; hold a read transaction
+only for the current lookup page. Pinning captures one bounded header from a consistent transaction: pair,
+physical/vector profiles, publication counts and requested as-of-open summary observations. Validate the
+current-generation/floor race under the view lock as the publisher specifies, then drop that transaction.
+This header is in the existing view object, not another durable table or snapshot registry.
+
+Every subsequent read uses that captured pair, never current publication or desired-source rows. Before enabling
+short transactions, move the complete query closure together:
+
+| Read | Fixed-view source |
+|---|---|
+| Source/status/card, membership paths/components, collection roots, scope selectors; later reverse relations/target resolution/map counts | Rows eligible at captured `g` in physical generation `p` |
+| Point location and field/page roots | Tagged evidence and exact source-version binding eligible at `g` |
+| Canonical scope members, metadata pages, Prepared structure and retained objects | Immutable referenced content retained by the source/view dependency closure |
+| Counts, selected profile and as-of-open freshness summary | Bounded captured header; later observations are separately labelled |
+
+A page's read transaction is closed before waiting on input, Qdrant, retained-object I/O or output; copy only the
+bounded exact bindings needed for that work. Continue reopens a short transaction at the same logical view.
+View locks/floors protect the referenced rows/objects from cleanup even when no redb transaction is open.
+Application intervals remain necessary: a new transaction can see staged `h` rows while `g` is still current.
+Full graph validation may hold a snapshot for its active pass; it does not pin one during idle session time.
+W3a keeps the legacy long snapshot until this complete W3c conversion; no partially converted query may use
+short transactions. This removes incidental old database-page retention, not the real storage cost of old views.
 
 ## Query summary observation
 
-PublishedView::current_wanted_revision reads the current source schema/wanted guard in the SAME native RO
-transaction as the pinned generation. It is O(1) metadata observation, not a SourceRow, filesystem or current
+The current `PublishedView::current_wanted_revision` reads the source schema/wanted guard in the SAME native RO
+transaction as the pinned generation. After W3c, capture this observation and publication counts during pinning;
+Continue retains those as-of-open values rather than resampling current state. It is O(1) metadata observation, not a SourceRow, filesystem or current
 inventory audit. A value below the published wanted revision is corruption. No writes, new table or repair occur.
 The daemon combines this with existing generation counts/revision and the query's selected published counts.
 
@@ -380,10 +407,10 @@ objects still fail. Known CONTROL lag is not a live-filesystem freshness guarant
 
 ## Raw Exact inventory
 
-PublishedView's ordered inventory cursor reads the complete committed catalogue-card state from the same pinned
-native RO transaction, including Pending/Unavailable members with no retained head, Empty and PreparationGap
-sources. It validates exact membership pages, statuses, optional retained Source/Prepared bindings, logical
-SourceCard rows, body/name evidence counts and total point counts; current unpublished rows never replace the pinned inventory. The raw consumer
+PublishedView's ordered inventory cursor reads the complete published source inventory at captured `(p,g)`
+in short lookup transactions after W3c, including Pending/Unavailable members with no retained head, Empty and PreparationGap
+sources. It validates exact membership pages, statuses, optional retained Source/Prepared bindings, source
+metadata bindings, body/name evidence counts and their checked point total; current unpublished rows never replace the pinned inventory. The raw consumer
 reads bytes only for a selected member with a real retained Source ObjectRef. A Pending/Unavailable card returns
 metadata/status and no body; it is never represented as an empty file. An unknown requested SourceId fails; it
 does not widen selection. No source/preparation/publication write, live-file fallback or Qdrant request is
@@ -400,8 +427,7 @@ evidence, not authority to mutate the original backend. The copy helpers do not 
 
 [publication/restore.rs](src/publication/restore.rs) exposes validate_served_corpus and
 ControlWriter::install_served_corpus to the marked destination owner. Current validation enforces Source/
-publication caps; W3 removes those quotas and validates the complete streamed membership, logical-card/name-metadata/
-body/name-evidence graph, optional retained heads and exact input/settings/outcome bindings. An outcome bound to an older retained
+publication caps; W3 removes those quotas and validates the complete streamed membership, source/name-field/tagged-evidence graph, optional retained heads and exact input/settings/outcome bindings. An outcome bound to an older retained
 Source revision remains valid when its saved input/settings match; a bound revision newer than captured Source
 is corruption, even if a different desired head exists in the archive.
 

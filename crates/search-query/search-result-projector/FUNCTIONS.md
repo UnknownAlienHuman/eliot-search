@@ -7,10 +7,9 @@
 ## Current consumer
 
 The former crate/manifest/source and exclusive fixtures are removed. Current ranked evidence metadata is
-formatted in [verified_query::metadata](../../../bins/eliot-searchd/src/verified_query.rs); the current query
-worker verifies retained body bytes/ranges before building text-bearing items, and gaps preserve their actual
-causes. W4/W5 add exact source-bound metadata evidence for `name_unit` results. Protocol/CLI encoding preserves
-the final order. The policy below does not expose or require the retired projector API.
+formatted in [verified_query::metadata](../../../bins/eliot-searchd/src/verified_query.rs); the query worker
+verifies retained body bytes/ranges before building text-bearing items, and gaps preserve their actual causes.
+Protocol/CLI encoding preserves final order. The policy below does not expose or require the retired projector API.
 
 ## Retired API description (historical)
 
@@ -27,35 +26,19 @@ planner/executor/validator and handle systems. That size/API description is hist
 
 ## Replacement
 
-The following semantic sketch describes the projection boundary, not an implemented public API.
-Final ranking belongs to retrieval/fusion. Body evidence lookup belongs to the pinned manifest and immutable
-reader; name evidence lookup resolves a pinned `NameEvidence` binding. Query-window lifetime belongs to one
-`QueryWindow`. Projection receives only final-order verified items and remaining output limits:
+The following semantic sketch describes the projection boundary, not an implemented public API. Final ranking
+belongs to retrieval/fusion. Evidence resolution belongs to the pinned view and immutable reader; query-window
+lifetime belongs to one `QueryWindow`. Projection receives only final-order verified items and remaining output
+limits:
+
+Use the [evidence owner's tagged item and name origin](../search-candidate-validator/FUNCTIONS.md#shared-point-evidence-and-name-origins-w4w5)
+directly. The Body variant adds its verified excerpt; the Name variant retains its canonical field range and
+any separately verified body/container navigation mapping. Formatting creates no second evidence schema.
 
 ```text
-VerifiedEvidenceItem = VerifiedBodyEvidence | VerifiedNameEvidence
-
-VerifiedBodyEvidence {
-  stable unit/evidence identity
-  source/revision/representation/body location
-  excerpt copied from the verified retained source range
-  final rank and optional branch contributions
-}
-
-VerifiedNameEvidence {
-  stable name_unit/evidence identity
-  logical source-card identity and source locator/status
-  exact metadata snapshot revision, field and field range
-  optional exact source/Prepared mapping when one exists
-  final rank and optional branch contributions
-}
-
-format_cards(
-  items: &[VerifiedEvidenceItem],
-  gaps: GapSummary,
-  window_items: Option<&[WindowItemRef]>,
-  context: &mut RequestContext,
-) -> BoundedResponse
+format_cards(items: &[VerifiedEvidenceItem], gaps: GapSummary,
+             window_items: Option<&[WindowItemRef]>, context: &mut RequestContext)
+    -> BoundedResponse
 ```
 
 Rules:
@@ -63,18 +46,23 @@ Rules:
 1. never reorder `items`;
 2. reserve/charge item and encoded-byte budget before copying body excerpts;
 3. include body source/revision/representation/location and actual verified excerpt directly;
-4. format name evidence as metadata location/field evidence, clearly marked as metadata;
+4. format name evidence at its typed origin; its derived label is not a body quote;
 5. keep rank/contribution metadata separate from evidence identity;
 6. sample finite gap details and retain aggregate counts;
 7. ordinary ranked top-k remains explicitly non-exhaustive;
 8. output failure does not advance the query-window cursor.
 
-The logical SourceCard is stored in CONTROL, not as a duplicate Qdrant point. Bounded `name_unit` points map to
-that card through exact source-bound metadata evidence. A name-only result remains useful for a binary, empty or
-unsupported source: it reports the source locator/status and metadata field/range that matched. If an exact
-source/Prepared mapping exists, expose it as a separate optional location; do not substitute it for the
-metadata evidence that nominated the card. A metadata field range must never become a body quote, source byte
-range or line range.
+The versioned source row is the SourceCard output projection; there is no separate card row, ID or count. Each
+body or `name_unit` point has one shared generation-evidence row with common point/source/view identity and a
+tagged `EvidenceLocation`. A name origin is either catalogue-owned metadata, a Prepared metadata field, or an
+exact Prepared structure record. Content-derived Prepared labels are not copied into CONTROL; a derived display
+label is not itself a body quote. Only a separate genuine retained body/container mapping can supply a body
+Read location; the canonical name-field range never doubles as that mapping.
+
+A name-only result remains useful for a binary, empty or unsupported source: the source row supplies status and
+catalogue fields, while membership lookup supplies the matching path location. It has no fabricated body excerpt,
+Source/Prepared body reference or line range. The emitted point's NameOrigin remains the authority for the matched
+name; a source mapping is a separate navigation location, not a replacement for that origin.
 
 This boundary builds structured evidence, not terminal-ready strings. Preserve exact excerpt values and source
 coordinates; the [CLI presentation boundary](../../../bins/eliot-search/FUNCTIONS.md#read-only-search) owns safe display

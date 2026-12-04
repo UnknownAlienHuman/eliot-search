@@ -7,8 +7,10 @@
 This owner defines the concrete lexical meaning consumed by preparation, publication and query. It does not own
 source identity, publication state, scope, evidence or Exact. R052 removes hidden Qdrant defaults and separates
 physical index schema from query-time BM25 scoring. The [bridge](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md)
-owns `unit`/`name_unit` payload mapping and selected-scope filtering; the logical SourceCard and source-bound
-metadata snapshot remain in CONTROL.
+owns `unit`/`name_unit` payload mapping and selected-scope filtering. The logical SourceCard is a view of the
+versioned source row and its paged catalogue metadata. Point evidence uses the existing tagged `Body | Name`
+mapping: a name entry points to an exact catalogue page/field/range or a real Prepared source mapping, without
+copying Prepared text into another evidence record.
 
 The former lexical Rust package is physically retired with its local analyzers, aliases, frozen profiles, sparse
 encoders, numerical scoring and exclusive fixtures. This recipe remains canonical. The first publication caller
@@ -92,15 +94,16 @@ Qdrant's 1.20 Code tokenizer:
 Therefore local aliases duplicate index terms, alter TF/document length and can degrade ranking. A measured
 alternative text composition is a new physical retrieval profile and fresh generation.
 
-W4 stores the logical SourceCard in CONTROL. At admission, capture a paged, source-bound metadata snapshot for
-the basename, available extracted titles/authors and actual identifier fields. Keep fields distinct; do not
-concatenate them without field boundaries. Split every complete field value into fixed-byte-work UTF-8 windows
-and publish each as a `name_unit` with its exact metadata revision, field and range binding. This partition is
-independent of the embedding model: a later E5 input window may subdivide a name unit for vector preparation,
-but it must not redefine the lexical chunks. Page metadata and point publication; do not drop a long field or
-cap the number of name units. An empty, binary or unsupported body still has a logical card and can produce
-name units. Later W6/W9 heading and symbol names use their own location-bound name units rather than enlarging
-the logical card.
+W4 exposes a logical SourceCard from the versioned CONTROL source row and its metadata-page root. At admission,
+capture paged, source-bound fields for the basename, available extracted titles/authors and actual identifier
+values. Keep fields distinct; do not concatenate them without field boundaries. Split every complete field value
+into fixed-byte-work UTF-8 windows and publish each as a `name_unit` with its exact catalogue revision, field and
+range binding. The tagged name-evidence entry points to those immutable pages or, for a genuinely source-mapped
+heading, to the exact Prepared reference/range; it does not duplicate the text. This partition is independent of
+the embedding model: a later E5 input window may subdivide a name unit for vector preparation, but it must not
+redefine the lexical chunks. Page metadata and point publication; do not drop a long field or cap the number of
+name units. An empty, binary or unsupported body still has a logical card and can produce name units. Later W6/W9
+heading and symbol names use their own location-bound name units rather than enlarging the logical card.
 
 Native Code tokenization supplies basename/title/identifier components; do not append locally generated aliases
 that duplicate terms. Do not put membership-relative paths in `name_text`: one logical card may appear at
@@ -154,28 +157,11 @@ subwords in any order**. With Code tokenizer they do not use joined identifier t
 or phrase predicates. Phrase filters require a separately selected positional profile; exact identifiers remain
 Exact or an explicit exact keyword producer.
 
-Keep four active lanes independent when W5 is available: body BM25 on `unit`, name BM25 on `name_unit`, body
-semantics on `unit`, and name semantics on `name_unit`. In document mode, group each active lane by `source_key`
-with `group_size=1` before fusion so a source with many points cannot occupy the whole first page. Use each
-lane's returned group order as its rank; group ranks and point ranks are different and must not be mixed in one
-RRF batch. The continuation owner uses a point-query saturation probe under the same query window, selector page
-and bucket after grouped nominations; a short grouped page does not prove that its interval is exhausted. In
-passage mode, use bounded independent point lists for body BM25/semantics and keep name-unit hits as separate
-source-navigation results. Fuse the selected
-per-lane ranks with Qdrant's default Reciprocal Rank Fusion formula: `sum(1 / (2 + rank0))`, where each rank is
-zero-based; ties use the stable result identity (source key in document mode, point ID in passage mode).
-Preserve each nominated point's lane membership/rank when output names a contributing signal. The fused score
-alone does not reveal which lane supplied a point. Never infer signal provenance from excerpt words or a final
-fused score, and do not compare fused scores from different continuation batches.
-
-The window owner sends bounded UTF-8 query windows through every active lexical lane and records each exact byte
-range. It must continue through the entire query input instead of truncating it. Each E5 lane additionally uses
-the selected tokenizer to keep `query: `, special tokens and query text within 512 input tokens per window.
-Document mode ranks source groups before RRF; it does not take a point prefix and deduplicate it. The query
-result owner applies the existing source-class preference once after unit-weight RRF, deriving class only from
-memberships that satisfy the request; class preference is not another lane weight. See the
-[window owner](../search-query/search-continuation/FUNCTIONS.md#ranked-nominations-and-document-diversity) for
-group-underfill probing, bucket continuation and point-list rank provenance.
+The [continuation owner](../search-query/search-continuation/FUNCTIONS.md) is canonical for the active lane set,
+document grouping before truncation, passage nominations, same-filter saturation probes, query-window and
+selector-page progress, hash-bucket continuation, RRF/rank provenance and the source-class preference. This
+recipe supplies only the lexical text-field, tokenizer and BM25 meanings used by those lanes; do not implement a
+second ranking or progress policy here.
 
 ## Scope and IDF
 
@@ -226,6 +212,6 @@ After code and minimal Rust 1.98 check/Clippy, verify exact schema readback incl
 HNSW enabled only for `scope_set_id`/`kind`, `Cached` text/filter memory, disabled stemmer/phrase, absent
 stopwords/length/nested and Code tokenizer subword/joined behavior. Verify bounded lossless `name_unit`
 partitioning with exact metadata bindings, all-token filter behavior, k/b validation, no score threshold, minimal
-payload/no vectors, kind-specific generation-wide IDF, source-distinct document nomination and its point-query
-saturation probe, punctuation Exact separation, canaries only for token-bearing kinds, exact tokenless/zero-kind
-readiness, and cold/warm resource cost. R052 changes docs only.
+payload/no vectors, kind-specific generation-wide IDF, punctuation Exact separation, canaries only for token-bearing
+kinds, exact tokenless/zero-kind readiness, and cold/warm resource cost. The continuation recipe owns ranking and
+progress integration checks. R052 changes docs only.

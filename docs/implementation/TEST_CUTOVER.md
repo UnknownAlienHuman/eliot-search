@@ -185,10 +185,10 @@ These are later behavior cases, not tests to write before implementation or evid
 |---|---|
 | Two-unit source with only one edited unit | Both new-view units remain visible; only that source is replaced; old view remains readable |
 | One file contributes more than B high-ranked units; another relevant source follows | First document nominations are source-distinct; short grouped output runs the raw-point saturation probe, so Qdrant's finite group rounds do not end discovery |
-| Huge metadata field/author list/heading set | Every name partition remains searchable and version-bound; one logical card is returned per source, without a whole-card allocation or fake body evidence |
+| Huge metadata field/author list/heading set; normalized title differs from source spelling | Every name partition resolves its retained catalogue or Prepared field; one card is projected per source, with no copied name authority or fabricated body range |
 | Many overlapping collections and an arbitrary large selected union | Point payload stays scalar; selector requests remain bounded; all selected pages continue; candidate membership is exact and IDF stays generation-wide |
 | Both query text and selector input span many pages | Fair input/pair/bucket progress; no materialized Cartesian product; full nomination coverage waits for every pair; prefix/rank semantics remain truthful |
-| Empty selected scope with huge query input; unknown selector after a long valid prefix | Known empty terminates without query-window work or backend call; unknown tail fails admission before ranked execution |
+| Empty/whole-view/configured-subset scope; unknown selector after a long valid prefix | Empty terminates without query work; proven All skips selector enumeration but keeps lane/view filters; a default subset never widens; unknown tail fails admission |
 | Directory src versus src-other; non-UTF8/native-case paths; logical view paths | Prefixes respect native component keys and exact translation proof; untranslatable paths use exact source pages; no scope widening |
 | Many continuation pages; all nominations in a full batch were already seen | Continue advances/splits the frontier, preserves emitted prefix, never ends merely because this batch added no unique source |
 | All point IDs have one generation prefix; deliberately colliding hash buckets | Buckets use the hash of the full ID; saturated singleton uses ID-keyset Scroll without deeper offset or expanding exclusions |
@@ -210,7 +210,7 @@ These are later behavior cases, not tests to write before implementation or evid
 | Abandoned unknown remote target after all local reachability retires | Compact local obligation retains ownership/dispatch fence; no old served/pinned evidence is collected early and no unproved remote deletion occurs |
 | Lost response, client reconnect, then managed stop/restart; crash before/after obligation marking | Drain request actors before stopping the current verified process; only marked exact obligations plus false-profile complete WAL recovery/readback may settle. No stale delta is committed and no old pin is collected. Stop returns stopped. |
 | External endpoint; prevent_unoptimized enabled; failed recovery; deletion returns before physical purge | No automatic external stop or false fence; failed predicates retain the obligation. API absence is not immediate disk erasure. |
-| Long reader across repeated edits, then Close | Old evidence survives; retained storage/pages are observed; cleanup follows release without a new arbitrary lifetime ceiling |
+| Long reader across repeated edits, then Close | After W3c, bounded read transactions close between pages while `(p,g)` and old evidence remain valid; draft/other-source writes need not retain incidental redb pages. Actual view-dependent cleanup waits for release, without a lifetime ceiling |
 
 ## Legacy-test disposition
 

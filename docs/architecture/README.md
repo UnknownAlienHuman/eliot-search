@@ -88,8 +88,9 @@ available meaning search across the rest of a large collection. Vectors from inc
 share one query. A document without a text layer or a file in an unsupported format is still found by its name
 and metadata, independently of whether it produced any body units.
 
-A logical document card does not require all of its names, authors, headings or symbols to fit one index point.
-Page its metadata and index bounded name units, then group by source before choosing document candidates. One
+A document card is a view of its source, not a second identity or catalogue. Keep names with their actual owner:
+catalogue fields or prepared metadata/structure. Index bounded name units from those facts, then group by source
+before choosing document candidates. One
 large document must not consume the whole initial candidate budget. Metadata meaning is useful navigation but
 is not a quotation from an unavailable body. Typo tolerance is a distinct direction: a semantic model may recover
 a spelling variant but does not guarantee edit-distance search. The selected Code profile does not stem; add a
@@ -153,11 +154,11 @@ documentation.
   Matching recorded inputs does not prove that a note covers
   every dependency or still explains the whole project. A note is derived assistance, never evidence for its
   own claims.
-- **Structural map.** For each collection the system keeps a compact map built from facts it already holds:
-  entry guides, directory and module responsibilities quoted from authored text where it exists, and the files,
-  definitions and documents that others reference most. Changed edges update affected incoming/outgoing
-  aggregates and target resolution even where a neighbour's body did not change. It is maintained incrementally with the corpus, scoped
-  on request and never recomputed over a whole collection for one query.
+- **Structural map.** Inspect presents the collection's existing catalogue, prepared structure and reverse
+  relations: entry guides, authored responsibility cues and frequently referenced files/definitions/documents.
+  Maintain affected relation indexes/counts as the corpus changes, including unchanged neighbours whose targets
+  moved. Render the requested scope from those facts; do not maintain a second map document or summary cache,
+  and never recompute a whole collection for one query.
 
 The product stores facts and notes; the consuming agent writes the explanation.
 

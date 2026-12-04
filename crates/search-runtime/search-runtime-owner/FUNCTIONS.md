@@ -85,6 +85,11 @@ stopped-root maintenance take the exclusive root lock. The lock file is never re
 existence, PID and lock-file contents do not establish ownership. This is cooperating-process exclusion in the
 selected private application directory, not a sandbox against malicious code running as the same account.
 
+After W3c's complete published-row audit and cutover, a window keeps those root/view guards while CONTROL read
+transactions are limited to one lookup page and closed before external work. W3a retains its existing long
+snapshot until that cutover; follow the
+[published-view read lifetime](../../search-control-redb/FUNCTIONS.md#published-view-read-lifetime).
+
 ## W5/W8 worker lifetime and stopped-root maintenance
 
 The one background worker owns `worker/owner.lock` exclusively for its process lifetime, including idle wait.

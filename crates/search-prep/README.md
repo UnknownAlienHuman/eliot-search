@@ -44,9 +44,11 @@ outcome no longer matches. Repeating the same input/profile reuses it. Ordinary 
 existing settings; no hidden upgrade or query-time parse. The existing materializer/current-preparation owners
 install the new outcome, and normal publication exposes it. Old exact refs read their old artifacts while retained.
 
-Parse the exact retained UTF-8 once per input/profile. Keep heading level/title/range/parent records and link
-use-site ranges with parsed destinations; reference-style links also retain the definition span from the donor's
-reference_definitions map. A parsed destination may be unescaped/normalized and is not its raw spelling; its
+Parse the exact retained UTF-8 once per input/profile. Keep heading level, normalized display label, source range,
+parent and section range in the Prepared structure; keep link use-site ranges with parsed destinations. A display
+label is a navigation name, not a body quotation, even when it maps to a source range. Reference-style links also
+retain the definition span from the donor's `reference_definitions` map. A parsed destination may be
+unescaped/normalized and is not its raw spelling; its
 definition can be outside the use-site range. A heading event spans the heading, not its whole section:
 derive the section end from the next same-or-shallower heading or EOF. Keep code fences, Unicode, duplicate
 headings and reference-style links correct through the donor, not regex-based Markdown parsing. Include an enclosing
@@ -77,6 +79,11 @@ and old readable evidence. Ordinary UTF-8 reads/search do not depend on structur
 query for named definition ranges. Precise references later consume a language indexer's data with
 revision/configuration and coverage. No generic parser registry, graph database or language-server farm is required.
 
+Prepared owns content-derived labels and structure once. W4's bounded Qdrant `name_text` and vectors are rebuildable
+search projections; CONTROL binds a name point to its origin rather than copying Prepared headings, symbols, titles
+or authors into catalogue pages. A catalogue field such as a basename remains catalogue-owned. A normalized label
+does not become a body quote: only an exact Prepared structure range is a Read location.
+
 ## Reuse without merging sources
 
 Key reusable transformation products by the exact retained input-content digest and every output-affecting
@@ -89,9 +96,11 @@ current source's Prepared binding before exposing an absolute citation.
 Keep source provenance in separate binding rows: `SourceNamespaceId`, `SourceId`, source revision/ObjectRef,
 registration revision, Prepared ObjectRef/settings, current membership paths/classes and source-specific status.
 Two registered roots with identical bytes may reuse a transformation/vector computation but remain distinct source
-cards, memberships and citations. A source path, class or failure state is not a body-cache key or a reason to
-reuse another source's binding. Content-extracted title/authors may be reused as derived metadata for identical
-bytes, but each source card still attaches them to its own namespace/ID and membership.
+bindings, memberships and citations. A source path, class or failure state is not a body-cache key or a reason to
+reuse another source's binding. Content-extracted title/authors and structural display labels stay in the reusable
+Prepared result; each source binds its own exact Prepared object/profile and membership. Do not copy those strings
+into CONTROL. The versioned source row supplies catalogue-owned fields and status, including when no Prepared body
+exists.
 
 ## W5 semantic passage preparation
 
@@ -100,11 +109,12 @@ Use the pinned `intfloat/multilingual-e5-small` files, tokenizer and checksum fr
 `query: ` prefixes, attention-mask-aware mean pooling and L2 normalization, and truncation at 512 input tokens.
 Never rely on truncation: count the prefix and special tokens in the same tokenizer budget, prefer line
 boundaries, and split an overlong line at a token-safe UTF-8 boundary so its tail is indexed too. Persist each
-passage's exact half-open UTF-8 range relative to its unit text. Apply this same bounded preparation to W4
-name units: the input is one version-bound metadata field/range, not an entire card or all names in a source.
-Do not join unrelated fields without explicit boundaries. Lexical name-unit partitions are independent of model
-windows; replacing an embedding model never silently rechunks the BM25 projection. Name passage ranges stay in
-the metadata domain and yield navigation, not synthetic body quotations. Keep name/body vector coverage separate.
+passage's exact half-open UTF-8 range relative to its unit text. Apply this same bounded preparation to W4 name
+units, each from one exact origin: a catalogue metadata field and revision, or a Prepared metadata/structure field
+and record. A name-vector winning range stays in that origin's coordinate domain and yields navigation, not a
+synthetic body quotation; a Prepared structure record may also carry its exact source-text range. Do not join
+unrelated fields without explicit boundaries. Lexical name-unit partitions are independent of model windows;
+replacing an embedding model never silently rechunks the BM25 projection. Keep name/body vector coverage separate.
 
 Byte coverage across query/source windows does not establish whole-input semantic equivalence; a relationship
 spanning boundaries can be missed. Keep boundary/overlap policy in the producer profile and assess cross-boundary
@@ -142,6 +152,15 @@ pending or pinned PublishedView/window can query that profile. Reuse vectors by 
 while retaining every source's separate Prepared/source binding.
 
 ## W7 PDF extraction memory and coordinates
+
+The versioned Prepared codec retains document metadata as well as extracted body text: title, author entries,
+abstract and bibliography fields have a paged field directory and exact UTF-8 field ranges. Reuse an exact
+retained range when the value is verbatim; otherwise append the producer's normalized value once to paged
+Prepared metadata. The field's coordinates stay distinct from body/page coordinates, with an optional genuine
+source/page mapping. Record missing/unsupported metadata explicitly. Name projection reads these retained fields;
+CONTROL stores only the source/Prepared binding. Never build a whole author/bibliography Vec or put transient
+extractor strings directly into Qdrant without a retained origin. This codec extension lands with the producer;
+current Prepared v1 does not already supply these fields.
 
 Read the retained segmented source through a `Read + Seek` adapter and use
 [`Pdfium::load_pdf_from_reader`](https://docs.rs/pdfium-render/0.9.6/pdfium_render/pdfium/struct.Pdfium.html).
