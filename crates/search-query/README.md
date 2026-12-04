@@ -51,32 +51,37 @@ the most-preferred class deterministically. Exact scoped paths/basenames take ca
 The request declares its result unit. The shipped handler ranks body units and currently returns at most two
 units per source. W3 replaces that window-wide behavior with a per-page diversity target (default two); deferred
 units stay in the spool and remain reachable on later pages. W4 document mode returns one source-card result per
-canonical source identity. For each lane, body/semantic points first reduce to the best-ranked point per source
-at its original returned rank; RRF then fuses lanes on that canonical identity, so repeated units cannot inflate
-one file's score. A matched
-unit may provide a verified passage for its card; a name-only hit has location/status only. Passage mode fuses
+canonical source identity. Each lane first nominates distinct source groups with QueryPointGroups and one point
+per group; RRF uses the original group ranks. Deduplicating a bounded point prefix afterwards can hide other
+documents. An all-short group batch receives the continuation owner's same-filter raw-point saturation probe;
+its ranks stay in a separate batch. Repeated units never add extra votes for one source within a lane. A matched
+body unit may provide a verified passage for its card; a name-only hit has location/status only. Passage mode fuses
 body/semantic lanes by unit point identity and can discover every nominated unit. Neither mode has a total result
 cap; a transport page and the caller's decision to stop are separate.
 
-W4 searches names on one shared `source_card` point per `(SourceNamespaceId, SourceId)`, separately from prepared
-body units. Its `name_text` contains source-global basename, available extracted title/authors and actual identifier
-fields once; native tokenization supplies components. It never contains membership-relative path strings. Cards exist for empty, binary, unsupported and
-failed-extraction inputs. A name/path result carries only the location(s) of membership(s) matching the request
-and the source's processing status; it has no
-fabricated quote, excerpt range or Read ref. Resolve exact full path, exact basename and path-prefix requests
+W4 keeps one logical SourceCard per `(SourceNamespaceId, SourceId)` in CONTROL for metadata and processing
+status. Search projects its metadata into bounded `name_unit` points, not one unbounded whole-card point; each
+unit shares the source ID and binds a field/range/profile-versioned `NameEvidence`. Its `name_text` comes from
+the metadata snapshot and never contains membership-relative path strings. Body units remain separate. W5
+vectorizes both unit kinds, but a name-unit hit returns name evidence and never a fabricated body excerpt. Cards
+exist for empty, binary, unsupported and failed-extraction inputs. A name/path result carries only the
+location(s) of membership(s) matching the request and the source's processing status; it has no fabricated body
+quote, body-excerpt range or Read ref into a body. Resolve exact full path, exact basename and path-prefix requests
 through the pinned catalogue and selected membership before ranking; preserve all ambiguous matches as explicit
-choices. Fuzzy name ranking uses only source-global name fields; it does not treat membership paths as fuzzy text.
-Keep provenance distinct between a direct catalogue path/membership match and a fuzzy `name_text` lane nomination.
+choices. Name-text nominations are lexical evidence from source-global fields; they do not absorb membership
+paths or claim typo tolerance. Keep provenance distinct between a direct catalogue path/membership match and a
+`name_text` lane nomination.
 For unknown names/keywords, a caller can start from collection
 orientation and authored guide cues or ask a natural-language meaning query; structure and links guide the next
 Read without requiring an invented keyword. Purpose/why passages are ordinary verified source text, not inferred
 intent metadata.
 
-Ranked responses carry an excerpt of up to 512 verified UTF-8 bytes with an absolute range inside the cited unit.
-For semantic nominations, the unit-level multivector score is not itself an excerpt location: use the cached
-full-precision passage vectors and their exact saved byte ranges to choose the local best passage, then verify and
-emit that same passage range. A no-literal-overlap semantic hit may not fall back to the unit start. The bridge
-preserves lane memberships/ranks for any emitted name/body/semantic signal tags; a fused score alone does not
+Ranked body responses carry an excerpt of up to 512 verified UTF-8 bytes with an absolute range inside the cited
+body unit. For semantic body nominations, the unit-level multivector score is not itself an excerpt location: use
+the cached full-precision passage vectors and their exact saved byte ranges to choose the local best passage, then
+verify and emit that same passage range. A no-literal-overlap semantic hit may not fall back to the unit start.
+Name-unit nominations attach their bound NameEvidence and do not run body-passage excerpt selection. The bridge
+preserves lane memberships/ranks for emitted name/body/semantic signal tags; a fused score alone does not
 establish which lane matched.
 
 One query/window selects exactly one compatible vector model profile. If no selected point has eligible vectors,
@@ -84,25 +89,35 @@ report `lexical_only`; when some sources lack vectors, report `partial_hybrid` w
 `full_hybrid` only when the selected scope is covered. New background vectors can affect nominations in later
 continuation batches, but they do not reorder the already returned prefix or create a frozen global ranking.
 Model A and B vectors never share one semantic lane merely because dimensions match.
+Report body and name coverage separately. Complete vectors for a binary source's name units do not establish
+body coverage: its absent/unsupported body remains an explicit producer gap. Counts refer to the pinned source
+view and chosen profile, with a stated observation; if that denominator cannot be measured or maintained,
+report unknown rather than deriving coverage from the returned hits.
 
 Long input queries use bounded UTF-8 windows and retain each window's exact query-byte range. For E5, tokenize
 each query window with the selected profile and include `query: ` plus special tokens in its 512-token budget;
 split at token-safe boundaries and continue through the remaining query tail instead of truncating. Each window
-gets its own bounded lane nominations and RRF batch. `query_coverage` becomes complete only when every input
-window has actually run its initial root nomination; this is separate from approximate candidate-frontier
+gets bounded lane nominations paired with bounded selector pages. Query/scope progress records actual root
+nominations, and joint nomination coverage becomes complete only after both inputs reach EOF and every
+window/selector pair has run. These are separate from vector coverage and approximate candidate-frontier
 exhaustion. Results retain the window range that nominated them, and scores across windows are not comparable or
 globally sorted.
 
 ## Scope and IDF
 
 Current SearchRequest has query/limit only; source IDs and saved path/class scope are implemented for Exact.
-W4 adds stable CollectionId membership selection to ranked Search, with path/class conditions correlated against
-the same nested membership object. The following rules govern that selected scope and the current scoped Exact
-path.
+W4 adds stable CollectionId membership selection to ranked Search. Compile it with exact path/class selectors
+through [bounded scope compilation](search-access/FUNCTIONS.md#bounded-scope-compilation), whose paged membership
+catalogue is authoritative and whose backend scope predicate is the scalar `scope_set_id`. Translate a precise
+path prefix into a backend path predicate only when the filesystem-root plus collection-relative locator
+equality is proven; otherwise use bounded source selectors. This selection contract also applies to the current
+scoped Exact path.
 
 [Selection](search-access/FUNCTIONS.md) owns base population versus request-only candidate narrowing.
-Default is not explicit empty. Unknown/incomplete selection never widens. The complete collection may need no
-base/IDF override, but request-only filters remain. Incompatible score populations are not sorted together.
+Default is not explicit empty. Unknown/incomplete selection never widens. Collection selection narrows candidate
+sources but never changes the fixed generation-wide IDF population; request-only filters remain. See
+[bounded scope compilation](search-access/FUNCTIONS.md#bounded-scope-compilation) for selector paging and
+statistics scope. Incompatible score populations are not sorted together.
 
 ## Evidence and coordinates
 
@@ -158,6 +173,22 @@ the stored range identifies the cited bytes. Compare that target source revision
 the note changed, deleted, unavailable or unchecked. Never retarget an old citation to the latest head. The saved
 inputs can be checked for staleness but do not prove that a note found every dependency or that its claims are
 supported. An ordinary mutable Markdown link without the block remains navigation, not proof of a cited revision.
+
+Treat a citation from a note to any revision of that same `(SourceNamespaceId, SourceId)` as self-history. Keep
+the original ref for history and staleness display, but exclude it from evidence or support counts for that
+note's claims across all revisions. A different namespace is a different source even when path and bytes match.
+
+Reverse links resolve from each origin membership path in its pinned collection/view; the origin's SourceId
+alone cannot choose among membership-relative bases. Store the origin source, collection membership/path,
+Prepared binding, link use-site, original destination and fragment. Key incoming lookup by
+`(PublishedView identity, CollectionId, normalized target path)` using that collection's native path semantics;
+carry the fragment on each link record and
+validate it only after resolving the target path. Preserve unresolved local destinations in the same path-keyed
+index so they can resolve when a target membership is created again. Keep resolved incoming counts separate from
+unresolved destination counts. In a new view, move an edge to the unresolved path bucket when its target moves or
+disappears, and resolve it again if that path is recreated; do not follow a moved target by SourceId alone.
+Recompute relative destinations when an origin membership moves. Keep old pinned-view results unchanged, and
+update only affected links through the catalogue/reverse index rather than rescanning every source.
 
 A future location-only projection may avoid body I/O when a task only needs locations; a useful verified excerpt
 may save another call. Choose by the complete task, not a universal metadata-only rule. Document grouping is an

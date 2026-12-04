@@ -76,9 +76,9 @@ fragment of a path, a topic, or only an idea in its own words or in a language o
 
 | Signal | What it finds | Requirement |
 |---|---|---|
-| Names | Files, directories, titles, headings and symbols | Names are searchable in their own right, with identifier-aware matching (path components, camelCase, snake_case); near spellings are reached through meaning matching. Asking for a file name returns that file, not only texts that mention it |
-| Words | Passages that use the query's terms | Lexical ranking with code-aware tokenization and stemming for the natural languages present |
-| Meaning | Passages that express the idea in other words or another language | Local multilingual semantic vectors over the same retrieval units |
+| Names | Files, directories, titles, headings and symbols | Names are searchable in their own right: scoped path-component navigation, identifier-aware lexical matching, and meaning over available name metadata. Asking for a file name returns that file, not only texts that mention it |
+| Words | Passages that use the query's terms | Lexical ranking preserves identifier distinctions; natural-language morphology is evaluated through the actual selected lexical/semantic producers, not assumed from a tokenizer's name |
+| Meaning | Passages and names that express the idea in other words or another language | Local multilingual vectors over bounded body/name units, with exact source or metadata bindings |
 | Place | Results inside the chosen collection, path, type or time | Scope narrows candidates before ranking; an unknown or empty scope never widens |
 
 One query combines the available signals, and a result says which signals matched it. Semantic retrieval is a
@@ -88,6 +88,13 @@ available meaning search across the rest of a large collection. Vectors from inc
 share one query. A document without a text layer or a file in an unsupported format is still found by its name
 and metadata, independently of whether it produced any body units.
 
+A logical document card does not require all of its names, authors, headings or symbols to fit one index point.
+Page its metadata and index bounded name units, then group by source before choosing document candidates. One
+large document must not consume the whole initial candidate budget. Metadata meaning is useful navigation but
+is not a quotation from an unavailable body. Typo tolerance is a distinct direction: a semantic model may recover
+a spelling variant but does not guarantee edit-distance search. The selected Code profile does not stem; add a
+language-aware or typo producer only with its explicit profile and demonstrated contribution to agent tasks.
+
 Retrieval models run on the user's machine and are identified like any other producer: model, revision and
 output-affecting options. Vectors are reused by content and model identity; changing the model re-embeds
 incrementally and never blocks lexical discovery. Queries and content never leave the machine.
@@ -96,6 +103,12 @@ Page size is a delivery choice, not a total discovery ceiling. Further discovery
 prefix and its exact evidence, but later approximate batches can contain newly found higher-scoring candidates.
 State this order honestly; a source snapshot does not freeze backend ranking or vector coverage. The selected
 continuation mechanism belongs to the [query owner](../../crates/search-query/search-continuation/FUNCTIONS.md).
+
+Large input and selection are also pageable work. A response states whether the whole query and selected scope
+have received nominations; returning from a partial selector must not masquerade as ranking over the whole
+selection. Candidate membership stays exact. The selected lexical statistics population is generation-wide and
+separate from candidate scope; it must not silently change with a work page. These distinctions preserve useful
+early answers without inventing a maximum query, source set or result count.
 
 Ranking is navigation, as the [result contract](#result-contract) states. Source type and location are facts a
 caller can filter or prefer; default preferences are documented, not hidden.

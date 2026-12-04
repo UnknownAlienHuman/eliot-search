@@ -12,107 +12,116 @@ existing window owner; it does not create a second search service or registry. S
 and a caller-chosen stopping point, not a product result ceiling. Backend candidate batches are a fixed private
 work unit, not a top-N cap on the result stream.
 
-At Open, pin the published view and resolved source/membership scope, capture one compatible model profile, and
-stage the query text through the window's segmented request reader. Do not impose a query-byte ceiling or forward
-an arbitrarily large query in one Qdrant RPC. Lazily split its UTF-8 bytes into bounded exact query windows,
-using a fixed internal byte work size, preferring line/word boundaries and splitting at scalar/token boundaries
-when needed. Use the selected tokenizer for every E5 window so `query: `, special tokens and text together fit
-at most 512 model tokens; shorten a window at a token-safe boundary if needed and never truncate its tail. The
-same bounded text windows feed lexical lanes. Each window records its exact query-byte range.
-`query_coverage` stays partial until the input reader reaches EOF and every resulting window has received its
-initial root nomination; reading/staging the bytes alone is not coverage.
+At Open, pin the published view and validated selection, capture one compatible model profile, and stage the
+query through the segmented request reader. Selection compilation belongs to the
+[scope owner](../search-access/FUNCTIONS.md#bounded-scope-compilation). Lazily split query UTF-8 into bounded
+windows, preferring line/word boundaries and splitting at scalar/token boundaries when needed. E5 counts
+`query: ` and special tokens inside its 512-token model input; never truncate the tail. The same text windows
+feed lexical lanes and record exact query-byte ranges. Covering every byte is not semantic equivalence to an
+unbounded whole-query embedding: relations across windows may be lost. Chunking/overlap changes are explicit
+profile changes, justified by the connected retrieval workload, not a hidden first-window shortcut.
 
-Run one bounded QueryBatchPoints request for one query window at a time, with the active name/body/semantic lanes
-(each lane has limit `B` and its truthful point-kind filter). The [Qdrant query-batch API](https://api.qdrant.tech/api-reference/search/query-batch-points)
-returns independent ranked lists in one request. For document mode, map each lane to canonical `source_key` and
-keep its first/best unit per source at that unit's original returned rank; do not compact ranks after dropping
-duplicate sources. Fuse name/body/semantic lanes by `source_key`. For passage mode, fuse body/semantic lists by
-unit point ID; a name-lane hit remains a separate source-card navigation result and does not enter passage RRF.
-Fuse each result key with Qdrant's default RRF exactly: `score(key) = Σ 1 / (2 + rank0)` over lanes containing
-it, using original zero-based lane ranks. In each bounded batch, apply the existing source-class preference once
-to the fused score, using the pinned catalogue memberships that match the exact request scope; for a source with
-several matching classes, use the highest-preference class deterministically. Sort by the adjusted score, then stable source/point
-ID, and retain each lane's membership/rank; do not infer signal tags from a fused score. This helper only fuses
-server-ranked lists and applies the existing class preference; it does not reimplement BM25 or semantic scoring.
-Different query windows append results in their own bounded order; scores from separate windows are not
-comparable or globally sorted.
+Known empty selection is a terminal special case after envelope/selection validation: return complete empty,
+`has_more=false`, query coverage not applicable and vacuously complete nomination coverage. Create no query
+window, pair or input-opener work and do not drain unused query bytes. The same applies when the authoritative
+compiled selector is empty; a short backend nomination never establishes this fact.
 
-The disk FIFO carries `(query_window, bucket_interval)` work plus one lazy `open_next_query_window` task. Open
-issues the first query window against the root range. If any lane returns `B`, enqueue its two bucket halves;
-enqueue the next query-window task behind current work so further query text is explored fairly without reading
-or querying the entire string on Open. Each later query-window task reads only its next bounded UTF-8 window,
-records its exact range and runs that window's bounded root nomination. A window becomes covered only after that
-nomination ran. If every active lane for a window returns fewer than `B`, only that window's approximate
-nominations are exhausted; the query reader may still have more windows. A short ANN response is not an
-empty-corpus or exhaustive-search claim.
+### Ranked nominations and document diversity
 
-Each continuation step removes one pending query-window opener or inclusive bucket task `[lo, hi]`, applies the
-same pinned view, selection and correlated membership filters to every active lane, adds
-`candidate_bucket ∈ [lo, hi]`, and requests at most `B` nominations per lane. RRF-fuse the bounded lane lists,
-recording their true per-lane ranks and query byte window, then append unseen result identities in that batch's
-final order. If any lane is full, split a non-singleton interval at
-`mid = lo + (hi - lo) / 2`, enqueue `[lo, mid]` then `[mid + 1, hi]`, even when every returned identity was
-already in the disk-backed seen set. If every active lane is short, end only approximate nominations for that
-interval. At a saturated singleton bucket, page Qdrant Scroll by point ID under the same view/membership and
-active kind filters; append unseen points as explicitly labelled frontier-exploration results in deterministic
-ID order with a display ordinal but no fabricated retrieval score until `next_page_offset` is null. Scroll handles hash collisions in that
-bucket; it is not a full-collection walk.
+For passage mode, one bounded `QueryBatchPoints` returns independent body lexical/semantic lists with limit `B`.
+Fuse by body-unit point ID. Name-unit lanes form separate source-navigation results, not fabricated passages.
+For document mode, request each active lane through `QueryPointGroups` with `group_by=source_key`, `group_size=1`
+and `limit=B`. This nominates distinct sources before truncation: taking B units and then deduplicating can let
+one large file hide every other document. Name units, body units and their semantic lanes all resolve to the
+same source identity. The bridge returns independent group lists and the winning point for each group; parallel
+lane RPCs have a fixed fan-out. The [group API](https://api.qdrant.tech/v-1-20-x/api-reference/search/query-points-groups)
+is a nomination primitive, not a pagination API.
 
-`candidate_bucket` is the unsigned big-endian integer from the first four bytes of BLAKE3 over the stable 16-byte
-point ID, stored as an indexed Qdrant integer payload value. It is independent of ID ordering and spreads IDs across the finite interval space.
-The ID is immutable in the published generation. Qdrant's integer range filter accepts the inclusive bounds
-above, and its ID-ordered Scroll API returns a `next_page_offset` for keyset continuation; see the
-[range-filter API](https://qdrant.tech/documentation/search/filtering/#range) and
-[Scroll paging contract](https://qdrant.tech/documentation/manage-data/points/). Keep the bucket restriction in
-the candidate filter only. `idf.corpus` remains the same selected source-union, validity and point-kind
-population for every interval; never recalculate BM25 statistics over a bucket.
+The one private result combiner uses `score(key) = Σ 1 / (2 + rank0)` with unit lane weights. Document ranks are
+the original group-list positions; passage ranks are original point-list positions. Preserve lane/rank/query
+window/selector page as provenance. Apply `primary=1`, `documentation=0.65`, `vendor=0.35` once after fusion,
+using the highest-preference membership that actually satisfies the full request. Sort within that batch by
+adjusted score and stable result identity. Do not compact ranks after validation or combine group ranks and
+point ranks into one lane. This only fuses donor-ranked lists; it does not implement BM25 or vector scoring.
 
-Persist the FIFO frontier, query-reader byte/window cursor, seen point IDs, seen document/unit result keys,
-append-only result/evidence spool and any Scroll offset in one private per-session temporary redb store outside
-the data root and source/object namespaces. The owning session creates and removes it; it is derived query state,
-not CONTROL history, a root-layout entry or cross-process continuation state. One work step holds at most its
-bounded lane lists in memory (active-lanes × `B`) plus one query window. Commit the new spool
-rows, seen keys, consumed interval/window and child intervals/Scroll offset atomically before advancing the
-visible page cursor, so a state-write failure cannot consume work without preserving its nominations. A
-caller deadline, cancellation or explicit work budget pauses with the pending frontier/cursor intact; subsequent
-Continue resumes it. Return `query_coverage=partial` with the next query byte/window while any input window still
-lacks its initial root nomination; set it complete only after every byte belongs to a window whose root request
-actually ran. Keep this separate from `candidate_coverage=approximate_frontier_exhausted`: all query text may be
-covered while bucket nominations remain, and a completed approximate frontier does not imply corpus absence.
-`has_more` means stored undelivered results, deferred diversity entries, or pending candidate/query-window work;
-pending work alone does not prove additional matches. Once all windows have an
-initial nomination and all their bucket intervals are resolved, report approximate nomination exhaustion, never
-collection absence; complete inventory traversal and Exact retain their independent exhaustive paths. Disk state
-provides bounded-memory paging during the live window, not continuation after a process/session exit.
+Qdrant 1.20's [group driver](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/shard/src/grouping/driver.rs)
+has finite internal collection/fill rounds. A short grouped response therefore cannot close a bucket. If any
+group lane returns B groups, split the bucket. If all group lanes are short, schedule a bounded ordinary
+point-query batch for every active lane under exactly the same query window, selector page and bucket. This
+saturation probe supplies a separate nomination batch, collapsed to first source contribution at its original
+point rank; never mix its ranks with the earlier group batch. Split if any raw lane returns B points, even if
+all were seen. Only all-short raw lanes end that interval's approximate nominations. Thus a donor's grouping
+round count cannot become ELIOT's total document ceiling.
 
-Keep backend-nominated units that are temporarily deferred by passage diversity in a separate disk queue; they
-are not consumed or dropped. A per-source diversity target (default two) is applied to each output page as a
-preference: show other eligible sources first when available, then release deferred units when the page would
-otherwise underfill. Document mode instead emits one independent source card per source identity. Neither mode
-has a total result cap, and a source with more than two useful passages remains reachable on later pages.
+### Query, selection and candidate progress
 
-The emitted sequence is append-only. Later intervals can expose a candidate with a score that would have ranked
-above earlier output; do not sort or retract the prefix and do not promise frozen global rank. RRF scores are
-meaningful only inside the one bounded lane batch whose ranks produced them; keep the batch and lane ranks with
-the result and never compare them with later batches. Preserve the selected model profile for a window, while
-reporting when background vector coverage changed for newly queried intervals.
+The private temporary store has ordered query-window and selector-page descriptors, pending root-pair tasks,
+bucket/probe tasks and lazy input openers. At most one bounded window, selector page and lane batch is held for
+a work step. A new query window schedules its pairs with already-open selector pages through a paged range
+cursor; a new selector page does the symmetric operation over already-open windows. Commit these descriptor
+counts and pair ranges atomically, so each pair is created once without materializing the Cartesian product.
+Round-robin the input openers, root-pair cursors and bucket/probe queue; a long query, huge selection or a full
+bucket cannot starve the other work. Root-pair tasks nominate over the full bucket interval for that pair.
+Open performs the first available root nomination and returns whatever caller time/work permits; an unvisited
+query/selector tail is explicit unfinished discovery, not a successful smaller request.
 
-The PublishedView captures the selected embedding-profile ID from its publication metadata. A model cutover uses
-the existing guarded publication path to commit the next reserved unused sequence `h > g` with a different profile ID; it does not need
-to rewrite source rows or every Qdrant payload. Keep the old named vector slot/model cache while any current,
-pending or pinned view/window can still query it. Reclaim it only after the existing publication cleanup can
-prove no such reference remains. Thus an old open window never queries B vectors using model-A's query embedding,
-and a profile switch cannot invalidate its continuation. The pinned PublishedView remains alive while the
-frontier can discover new candidates. After exhaustion, it may be released only once all returned evidence has
-exact durable binding rows. Keep the root shared guard through Close so captured page anchors remain safe for
-session Expand and stopped-root collection cannot reclaim their objects early; a standalone Read ref obtains its
-own request guard and remains usable after process exit while its retained binding is available. The temporary
-spool is not a reusable locator and does not promise cross-exit continuation. Spooling current hits alone never
-stands in for the rest of a live view.
+`query_coverage` and `scope_coverage` state which input windows and selector pages received any root nomination.
+`nomination_coverage` is complete only after both input cursors reached EOF and every query-window × selector-page
+pair received its root nomination. Merely staging bytes/IDs is not nomination coverage. Keep these facts
+separate from semantic vector coverage and approximate frontier exhaustion. Complete input nomination still
+does not mean all relevant candidates were found.
 
-Do not turn scoped discovery into a growing ID exclusion list, deep offset, enlarged global top-N, or hidden
-whole-corpus scan at Open. Qdrant range filters, bounded QueryPoints/RRF, and ID-keyset Scroll provide every
-backend primitive used here; `QueryGroups` has no offset and its short page is not proof of absence.
+A bucket task `(query_window, selector_page, [lo, hi])` applies that exact selector, pinned validity and lane kind
+plus `candidate_bucket ∈ [lo, hi]`. After a full lane, split at `mid = lo + (hi - lo) / 2`, enqueue `[lo, mid]`
+and `[mid + 1, hi]`, including when every returned result was already in the disk-backed seen set. At a saturated
+singleton, page Qdrant Scroll by point ID under the same filters until `next_page_offset` is null. Append unseen
+identities as explicitly unscored frontier exploration with a display ordinal. Scroll handles that bucket's hash
+collisions; it is not a mandatory whole-collection walk on Open. Neither grouping nor ANN underfill proves absence.
+
+`candidate_bucket` is the unsigned big-endian integer from the first four bytes of BLAKE3 over the full stable
+16-byte point ID, stored as an indexed Qdrant integer. Raw point-ID prefixes share a generation and are not a
+partition key. Qdrant's [range filter](https://qdrant.tech/documentation/search/filtering/#range) and
+[ID-keyset Scroll](https://qdrant.tech/documentation/manage-data/points/) supply these operations. Bucket and
+selector restrictions belong only in the candidate filter. Lexical `idf.corpus` always uses the same physical
+generation's pinned validity and lane-kind population, independent of selected collections or selector pages;
+report this generation-wide statistics scope honestly. Response limit B bounds nominations, not all server work:
+Qdrant can choose a plain scan for small/unindexed/exact vector requests, and filtered statistics/grouping have
+costs of their own. The selected semantic profile retains HNSW; no latency or constant-work guarantee follows
+from the API alone.
+
+Persist descriptor/opening cursors, pair ranges, bucket/probe FIFO, seen point and result keys, deferred diversity
+entries, append-only result/evidence spool and Scroll offsets in one private per-session temporary redb store
+outside the data root/source/object namespaces. Commit consumed work and its output/children atomically before
+advancing a visible page cursor. State-write failure must not consume undisclosed nominations. Deadline,
+cancellation or a caller work budget pauses with pending work intact; Continue resumes it. `has_more` means
+stored undelivered output or pending input/pair/bucket/probe work, not a promise of another match. Only when
+all input pairs and their frontier work finish is approximate nomination exhaustion reported. Exact/inventory
+traversal retain their independent exhaustive routes. The temporary state does not survive session/process exit.
+
+Keep passage nominations deferred by per-page diversity in a disk queue. The default target of two passages per
+source is a preference: show other sources first, then release deferred entries when the page would underfill.
+Later pages may return every requested passage. Document mode emits one logical SourceCard per source identity;
+multiple body/name units do not create duplicate documents or extra votes within a lane.
+
+The emitted sequence is append-only. A later selector/window/bucket can expose a candidate that would have
+ranked above the prefix; do not reorder old output or claim a globally sorted/frozen result list. Scores describe
+only their nomination batch. Each semantic body excerpt is selected with the query window that actually
+nominated it and binds its retained passage. Name-vector hits bind metadata ranges and return navigation, never
+a made-up body excerpt. New batches can observe changed vector coverage within the captured compatible profile;
+report that separately from source/view identity.
+
+### Profile and view lifetime
+
+The PublishedView captures the embedding-profile ID from publication metadata. A model cutover commits a new
+reserved `h > g` with the new profile through the existing publication path, even without source changes. Keep
+old named slots/model artifacts while any current, pending or pinned view can query them; cleanup requires proof
+that none can. An old window never embeds with model A and queries model B's slot.
+
+Keep the PublishedView alive while the frontier can discover new candidates. After exhaustion it may be released
+only once emitted evidence has exact durable binding rows. Keep the shared root guard through Close so session
+Expand's anchors remain safe; standalone Read acquires its own guard and works after exit while its retained
+binding exists. Spooling current hits does not replace the rest of a live view. No forced maximum window lifetime,
+new model-pin service, cross-process continuation registry, growing exclusion list or deep offset is selected.
 
 ## Current consumer and usage (legacy fixed-window wire)
 

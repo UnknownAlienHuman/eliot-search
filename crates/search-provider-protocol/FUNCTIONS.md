@@ -27,6 +27,9 @@ CLI/MCP/schema consumers together; do not introduce a hidden old-width validator
   mode still counts source identities in document mode and unit identities in passage mode.
   Passage hits bind their selected verified range; W5 records signal provenance and semantic coverage/profile.
   Names, paths and classes remain correlated to the same collection membership.
+  A logical SourceCard may have many bounded `name_unit` nominations; count its source once in document mode.
+  NameEvidence binds the exact metadata revision/field/range, with optional genuine source mapping. A semantic
+  name match does not turn metadata into a body excerpt or make Expand accept invented Source/Prepared refs.
 - Preserve a contiguous display ordinal separately from an optional score and its order provenance. Exact
   catalogue matches and ID-keyset Scroll exploration are unscored; do not invent a finite `f32` to satisfy the
   current hit DTO. RRF scores describe their one nomination batch, not a globally comparable rank across pages.
@@ -35,6 +38,11 @@ CLI/MCP/schema consumers together; do not introduce a hidden old-width validator
 - Use the existing complete-terminal-before-cursor-commit rule for disk-backed result/frontier state. No partial
   frame can advance discovery or hide a deferred passage. `has_more` means pending work or stored output, not a
   promise that unseen matches exist. Approximate frontier exhaustion is distinct from complete Exact coverage.
+  Carry query-window and selector-page progress plus joint nomination coverage: all input pairs must receive a
+  root nomination before that coverage is complete. Expose unfinished scope when a large union is still being
+  explored. Keep this distinct from body/name vector coverage, and identify lexical statistics as the physical
+  generation's visible lane-kind population rather than selected-collection IDF. Internal cursors stay opaque;
+  ordinary output explains what remains without exposing spool tables or backend filters.
 - Standalone W1 Read references remain usable outside a session; query continuation remains session-owned.
   Caller deadlines/lifetimes have no artificial fixed maximum. Expired/cancelled/unfinished state is explicit;
   direct retained reads never silently substitute a current revision.

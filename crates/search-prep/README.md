@@ -100,7 +100,15 @@ Use the pinned `intfloat/multilingual-e5-small` files, tokenizer and checksum fr
 `query: ` prefixes, attention-mask-aware mean pooling and L2 normalization, and truncation at 512 input tokens.
 Never rely on truncation: count the prefix and special tokens in the same tokenizer budget, prefer line
 boundaries, and split an overlong line at a token-safe UTF-8 boundary so its tail is indexed too. Persist each
-passage's exact half-open UTF-8 range relative to its unit text.
+passage's exact half-open UTF-8 range relative to its unit text. Apply this same bounded preparation to W4
+name units: the input is one version-bound metadata field/range, not an entire card or all names in a source.
+Do not join unrelated fields without explicit boundaries. Lexical name-unit partitions are independent of model
+windows; replacing an embedding model never silently rechunks the BM25 projection. Name passage ranges stay in
+the metadata domain and yield navigation, not synthetic body quotations. Keep name/body vector coverage separate.
+
+Byte coverage across query/source windows does not establish whole-input semantic equivalence; a relationship
+spanning boundaries can be missed. Keep boundary/overlap policy in the producer profile and assess cross-boundary
+agent tasks before selecting overlap, accounting for duplicate vector work.
 
 With fastembed 7.8.0's user-defined ONNX route, make pooling explicit for the selected graph: use
 `Pooling::Mean` only when the ONNX output is token-level, with the attention mask, and do not pool a graph that
@@ -126,7 +134,7 @@ slot must never mix outputs from two models with matching dimensions, and old re
 recorded slot while tolerating other compatible slots.
 
 Do not select a new profile through a guarded transition from `g` to the next reserved unused sequence `h > g`
-until its named slot's schema, declared dimensions/distance (384/Cosine for the selected E5 profile), MaxSim multivector comparator, int8 scalar quantization and exact
+until its named slot's schema, declared dimensions/distance (384/Cosine for the selected E5 profile), MaxSim multivector comparator, int8 scalar quantization, explicit HNSW/resource settings and exact
 Qdrant readback are settled through the existing publication/CONTROL pending-effect path. `update_vectors` writes
 point values only; embedding can continue after selection and missing values stay visible as partial coverage.
 Keep the prior selected profile usable during staging. Retain each old slot and its model artifacts until no current,
@@ -138,11 +146,19 @@ while retaining every source's separate Prepared/source binding.
 Read the retained segmented source through a `Read + Seek` adapter and use
 [`Pdfium::load_pdf_from_reader`](https://docs.rs/pdfium-render/0.9.6/pdfium_render/pdfium/struct.Pdfium.html).
 pdfium-render requires `Read + Seek` and documents that PDFium loads only portions it needs; this avoids an extra
-whole-PDF `Vec`. Iterate pages and their `PdfPageTextChars` (`iter()` is available) and append characters to the
-segmented Prepared writer as they are decoded. Do not call `PdfPageText::all()` or keep a second full extracted
-document string. The page text collection and PDFium's document/page state still consume memory proportional to
-the page and parser data; segmentation does not make PDFium O(1) in file or page size. Record that actual profile
-and allow real memory/I/O failures to leave extraction incomplete without imposing a PDF/page-size ceiling.
+whole-PDF `Vec`. Back the adapter with a bounded, byte-sized LRU of verified immutable source segments: a cache
+miss reads through `read_object_range`, while repeated small reads/seeks within a cached segment reuse its
+already-verified bytes. Key cached segments by the complete Source ObjectRef and segment offset; eviction only
+causes a later re-read/reverification. The cache bounds the working set, not the PDF size.
+
+Iterate pages and their `PdfPageTextChars` (`iter()` is available) and append characters to the segmented Prepared
+writer as they are decoded. Put an explicit synthetic form-feed separator between adjacent page outputs. Save
+each page's exact output range excluding that separator; the separator is a hard search boundary and is never
+page evidence, quoted text, or part of a page citation. Do not let an exact hit or retrieval passage bridge the
+boundary. Do not call `PdfPageText::all()` or keep a second full extracted document string. The page text
+collection and PDFium's document/page state still consume memory proportional to the page and parser data;
+segmentation does not make PDFium O(1) in file or page size. Record that actual profile and allow real memory/I/O
+failures to leave extraction incomplete without imposing a PDF/page-size ceiling.
 
 Save each page's exact output range and page number; preserve character positions/geometry where available.
 PDFium defines `all()` in PDF content order and warns that complex layouts may differ from visual reading order

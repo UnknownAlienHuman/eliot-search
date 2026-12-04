@@ -23,6 +23,14 @@ were inspected; dependencies are not installed and compatibility/runtime checks 
    over that tree. Read captured name bytes by their exact range; do not retain a whole-source `String` merely to
    make an outline record. ParseOptions and QueryCursorOptions progress callbacks check the original deadline and
    cancellation directly; no tree-sitter-tags cancellation bridge, parser subprocess or AST classifier is selected.
+   The Rust `parse_with_options` closure receives `usize`, but Tree-sitter's underlying input byte index and
+   syntax-node byte ranges are `u32` in the selected API, as shown in the
+   [pinned C API header](https://github.com/tree-sitter/tree-sitter/blob/3fb7be49145acfb07e33b61ed5689e2b6771b2e9/lib/include/tree_sitter/api.h).
+   Before parsing, check that the prepared UTF-8 byte length is representable by those node offsets. If it is not,
+   report an unavailable Rust outline with the offset-range cause; do not let offsets wrap or call the emitted
+   structure complete. Keep the entire retained text readable and searchable through the
+   ordinary Prepared path. This is a structure-coordinate boundary, not a source-size refusal. A complete
+   outline beyond it requires a parser whose public coordinates represent the input range.
 2. Pair the @name capture with @definition.* in each query match. Save the donor role, name byte range and full
    definition byte range. These are absolute half-open UTF-8 coordinates in the prepared text, independent of
    retrieval-unit boundaries. Collapse duplicate captures of the same definition/name ranges while retaining

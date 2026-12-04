@@ -184,17 +184,32 @@ These are later behavior cases, not tests to write before implementation or evid
 | Scenario | Required observation |
 |---|---|
 | Two-unit source with only one edited unit | Both new-view units remain visible; only that source is replaced; old view remains readable |
+| One file contributes more than B high-ranked units; another relevant source follows | First document nominations are source-distinct; short grouped output runs the raw-point saturation probe, so Qdrant's finite group rounds do not end discovery |
+| Huge metadata field/author list/heading set | Every name partition remains searchable and version-bound; one logical card is returned per source, without a whole-card allocation or fake body evidence |
+| Many overlapping collections and an arbitrary large selected union | Point payload stays scalar; selector requests remain bounded; all selected pages continue; candidate membership is exact and IDF stays generation-wide |
+| Both query text and selector input span many pages | Fair input/pair/bucket progress; no materialized Cartesian product; full nomination coverage waits for every pair; prefix/rank semantics remain truthful |
+| Empty selected scope with huge query input; unknown selector after a long valid prefix | Known empty terminates without query-window work or backend call; unknown tail fails admission before ranked execution |
+| Directory src versus src-other; non-UTF8/native-case paths; logical view paths | Prefixes respect native component keys and exact translation proof; untranslatable paths use exact source pages; no scope widening |
 | Many continuation pages; all nominations in a full batch were already seen | Continue advances/splits the frontier, preserves emitted prefix, never ends merely because this batch added no unique source |
 | All point IDs have one generation prefix; deliberately colliding hash buckets | Buckets use the hash of the full ID; saturated singleton uses ID-keyset Scroll without deeper offset or expanding exclusions |
 | Empty file, binary file, scanned PDF | Each remains discoverable by name with processing status and no fabricated excerpt |
 | One source in overlapping collections with different relative path/class | Collection and path/class match the same membership; results never cross-match unrelated memberships |
+| Meaningful title/name on a source without body text | Semantic name lane reaches its version-bound metadata and returns location/status only |
 | Semantic match late inside a unit, with no literal overlap | Displayed verified range contains the relevant passage and Inspect reaches its actual container |
+| Relevant relation crosses a query or passage boundary | Byte coverage and retrieval quality are reported separately; any overlap change is explicit in the profile and its work/storage cost |
+| One-passage and many-passage units mixed under narrow/wide scope filters | Measure ANN recall against the same profile's exact-vector nominations and record cold/warm latency, build cost and actual index readiness; donor support is not proof of ELIOT quality |
 | One line longer than the embedding input; same content at two source identities | Every passage is represented without silent truncation; computation is reused while provenance remains distinct |
 | Model replacement and background embedding during Continue | No mixed vector spaces; prior rows stay fixed; new batches report their discovery/coverage semantics |
 | Failed subtree scan beside successfully edited sources | Successful changes publish; incomplete observation does not delete unseen members; failures remain visible |
 | Two MCPs plus CLI and an idle worker during maintenance | One background owner across idle; no duplicate polling; verified stop does not deadlock on shared-root admission |
 | Stale SCIP without embedded text/manifest; Unicode before a reported range | No fabricated digest binding; coordinates follow declared encoding and unbound relations stay unverified |
+| A source beyond Tree-sitter's u32 coordinate range; PDF adjacent page end/start; very large Exact literal | Outline gap leaves text usable; synthetic page boundaries never fabricate text evidence; pattern and prefix-table memory stay paged |
+| Note cites its own prior revision; unresolved link becomes resolved after target recreation | Self-history adds no independent support; path/view-keyed reverse resolution and affected aggregates update |
 | Markdown navigation link versus version-bound note citation; target moved | Navigation resolves the selected view; citation preserves its original revision and note staleness; reverse aggregates update |
+| SingleWriter reader overlaps root classification, standalone Retain/Prepare and final publication CAS | Every actual handle uses the selected mode and writer guard; a fresh transaction observes the commit while the old one keeps its view |
+| Abandoned unknown remote target after all local reachability retires | Compact local obligation retains ownership/dispatch fence; no old served/pinned evidence is collected early and no unproved remote deletion occurs |
+| Lost response, client reconnect, then managed stop/restart; crash before/after obligation marking | Drain request actors before stopping the current verified process; only marked exact obligations plus false-profile complete WAL recovery/readback may settle. No stale delta is committed and no old pin is collected. Stop returns stopped. |
+| External endpoint; prevent_unoptimized enabled; failed recovery; deletion returns before physical purge | No automatic external stop or false fence; failed predicates retain the obligation. API absence is not immediate disk erasure. |
 | Long reader across repeated edits, then Close | Old evidence survives; retained storage/pages are observed; cleanup follows release without a new arbitrary lifetime ceiling |
 
 ## Legacy-test disposition

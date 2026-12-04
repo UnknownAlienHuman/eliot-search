@@ -4,7 +4,9 @@ The lexical Rust package and its local analyzer/alias/numerical/sparse encoders 
 constants-only or forwarding Rust crate. [FUNCTIONS.md](FUNCTIONS.md) and [AGENTS.md](AGENTS.md) remain the
 canonical lexical policy.
 
-Publication supplies actual prepared unit text once. The concrete [bridge](../search-index-qdrant/search-qdrant-bridge/README.md)
-privately applies the fixed Qdrant Code tokenizer, explicit BM25 text index and request-time k=1.2/b=0.75.
-Returned nominations contain only routing metadata; retained objects and matching CONTROL evidence supply text.
+Publication supplies body text as bounded `unit` points and source-global metadata as bounded `name_unit` points.
+The logical SourceCard and its source-bound metadata snapshot remain in CONTROL; Qdrant stores searchable name
+windows, not a duplicate card point. The concrete [bridge](../search-index-qdrant/search-qdrant-bridge/README.md)
+privately applies the fixed Qdrant Code tokenizer, explicit BM25 text indexes and request-time k=1.2/b=0.75.
+Returned nominations contain routing metadata; pinned evidence bindings supply body or metadata provenance.
 Punctuation-sensitive Exact remains a separate retained-source operation.

@@ -48,7 +48,13 @@ the new handlers are not covered by the earlier V1/AD1 runs.
 Implementation-readiness review, 2026-12-04: the plan selects full replacement of changed-source points with exact
 paged IDs, bounded discovery continuation, catalogue entries independent of text, correlated collection membership,
 passage-specific semantic evidence, compatible vector profiles, one background root owner and version-bound note
-citations. Owning recipes and active issue instructions must agree. This is a documentation correction: W1–W12
+citations. A second donor/counterexample pass replaces whole-card metadata payloads with bounded name units,
+normalizes membership sets with bounded scope selectors, chooses honest generation-wide lexical statistics and
+adds distinct-source nominations with group-underfill probing. It also specifies every shared-mode CONTROL open,
+paged Exact matcher state, parser/page boundaries, note self-history and membership-scoped reverse links.
+Owned-server stop plus next-start complete WAL recovery/readback provides a concrete dispatch fence, reusing
+existing ownership and publication records; external endpoints remain outside that automatic stop path.
+Pinned source disproves the proposed blanket MaxSim/HNSW objection; the existing multivector model stays. Owning recipes and active issue instructions must agree. This is a documentation correction: W1–W12
 remain unimplemented; no compiler, runtime or relevance PASS is implied. During implementation use narrow
 check/Clippy; the working-product qualification cases remain in the existing checklist.
 

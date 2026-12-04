@@ -9,8 +9,8 @@ Search uses the [lexical profile](../search-lexical/FUNCTIONS.md) through the pr
 sources independently. Continue/Expand use the [window owner](search-continuation/FUNCTIONS.md). Optional operations
 arrive only with source-backed producers; they do not block Search.
 
-[Scope](search-access/FUNCTIONS.md) owns base versus candidate filters. A whole-collection base omits only
-redundant base/IDF clauses: request-only narrowing remains. Empty never widens; unknown selection fails.
+[Scope](search-access/FUNCTIONS.md) owns exact candidate selectors and separate generation-wide lane statistics.
+Selector paging never widens candidates or changes the IDF population. Empty never widens; unknown selection fails.
 Preserve backend order and select the page before evidence reads. Top-k is not an absence/completeness claim.
 
 Use original execution deadlines/cancellation/counters throughout. Exact and startup do not need BM25 state.

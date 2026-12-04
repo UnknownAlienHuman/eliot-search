@@ -18,7 +18,7 @@ Exact needs no scoring. Continue/Expand keep the window's view. See [shared mean
 
 ## Platform finalization
 
-Root/object writers reuse the [standard lock and no-clobber helper](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#shared-no-clobber-publication).
+Root/object writers reuse the [standard lock and no-clobber helper](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#owned-metadata-stages).
 No crypto profile or bespoke Windows security finalizer joins this path.
 
 ## Publication and lifetime

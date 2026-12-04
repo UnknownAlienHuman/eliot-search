@@ -29,14 +29,19 @@ inventory/evidence/schema and count zero, with no sentinel.
 Full graph validation checks every source/page/evidence binding in one RO snapshot for initial/full-generation
 publication, restart/recovery acceptance, and archive/import validation. Missing/malformed unqueried evidence
 refuses those acceptance paths too. A healthy Stage 3B source delta does not repeat that corpus scan: it checks
-the already-validated committed predecessor and the complete exact changed-source close/insert/card/index
+the already-validated committed predecessor and the complete exact changed-source body/name close/insert/index
 closure before effects, verifies every changed Qdrant ID after terminal acknowledgment, then applies guarded
-count/index deltas in the commit CAS. CONTROL's per-source point root and inductive checks are defined in the
+count deltas and swaps the source root in the commit CAS. Versioned path/component and selector index rows are
+staged and validated at `h` in bounded transactions; the current-sequence switch makes them visible. CONTROL's
+per-source point root and inductive checks are defined in the
 [owner recipe](../../search-control-redb/FUNCTIONS.md#restartable-generation-input-capture). Ordinary
 read-only search pins the committed snapshot and verifies returned-hit evidence and retained objects; it
-performs no full graph scan. Unknown mutations keep their targets unserved. The full pending header and saved rows may move atomically to
-an unresolved retired obligation, releasing only the active slot for a fresh never-reused successor. Cleanup
-skips that obligation even if an old worker later creates/inserts into its target; readback never settles it. The current synchronous root owner has no concurrent
+performs no full graph scan. Unknown mutations keep their targets unserved. A full pending header may move
+atomically to an unresolved retired obligation, releasing only the active slot for a fresh never-reused
+successor. Once irrevocably non-resumable and no current, pending, pinned-view or evidence edge reaches the
+staged pages or objects, the local obligation may be compacted to its target/ownership, operation revision,
+dispatched effect kinds and fence. It never releases served predecessor evidence or the unique remote target.
+Cleanup skips that obligation even if an old worker later creates/inserts into its target; readback never settles it. The current synchronous root owner has no concurrent
 query windows; cleanup occurs before its view opens, with exact whole-collection ownership/absence checks.
 The broader convergence, retained-view and per-source incremental rules below remain obligations for their stages.
 
@@ -117,21 +122,75 @@ publication capture-byte allowance. Read-only Search does not repair a missing b
 ## Uncertain effects
 
 An attempt uses one absolute execution deadline/cancellation. A lost response, timeout, client drop or process
-restart is not rollback or remote termination. Exact readback observes state; it does not settle every earlier
-possibly dispatched writer. Preserve bounded unresolved progress with the pending build, not a separate ledger.
+restart is not rollback or remote termination. Qdrant 1.20's point-update API accepts `wait=true` and reports a
+terminal `Completed` status when that response arrives; the bridge receives `operation_id` but has no status-by-ID
+recovery call for it. The [v1.20 upsert endpoint](https://api.qdrant.tech/api-reference/points/upsert-points)
+defines `wait` as waiting for changes to happen. The bridge accepts `Completed` as terminal success, treats
+`ClockRejected` as definite refusal, and leaves `WaitTimeout` or other statuses/errors after possible dispatch as unknown
+([schema::completed](../search-qdrant-bridge/src/schema.rs),
+[backend::run](../search-qdrant-bridge/src/backend.rs)). A lost `Completed` response therefore leaves no
+local proof that the request finished. Exact readback observes state; it does not settle every earlier possibly
+dispatched writer.
 
-A completed mutation followed by failed readback retries observation first. Do not serve or clean the uncertain
-target while an unresolved attempt could still change it. The concrete supersede_unknown_build operation
-preserves the full old header/source/page/evidence and permits a different fresh successor under the existing
-guards; it neither settles the old writer nor authorizes cleanup of its target. Identical InsertOnly input does not authorize full
-upsert, changing pending pages or treating matching readback as universal completion proof.
+Do not serve, retry, reverse or clean an uncertain target while an earlier request could still mutate it. The
+concrete `supersede_unknown_build` transition durably fences the unique target and permits a fresh never-reused
+successor under the existing guards; it neither settles the old writer nor authorizes target cleanup. Identical
+InsertOnly input does not authorize full upsert, editing pending pages or treating matching readback as completion
+proof. An in-place delta keeps committed `(p,g)` readable because its uncertain closes use `valid_to=h>g` and its
+uncertain births use `valid_from=h`; it fences `p` against further mutation and deletion. If progress is needed,
+publish desired state in a fresh physical generation.
+
+Retain the complete local pending pages while restart can still resume an undispatched effect or roll a set of
+known-terminal effects forward. Once an attempt is irrevocably marked unresolved/non-resumable, release only its
+uncommitted staging pages and object refs after no current, pending, pinned-view or evidence edge can reach them.
+Keep a compact durable obligation with the never-reused physical target, remote ownership, operation revision,
+exact possibly dispatched effect kinds/target facts and the no-mutation/no-cleanup fence. A read snapshot pins the
+redb pages it already sees until it closes; compaction cannot reclaim those physical pages early. Never compact
+the committed predecessor's source/evidence/object refs while a current or old view needs them.
 
 <a id="small-conservative-recovery-boundary"></a>
-When terminality cannot be established, keep the uncertain target unserved and its obligation visible. A bounded
-replacement may use the same fixed input in another never-reused generation; never silently retarget the old
-attempt or reuse its collection name. Page replacement/cleanup work and report retained disk/backlog; W3 removes
-the legacy retired-generation count ceiling. Actual resource or I/O exhaustion pauses new work without deleting
-unresolved obligations or the committed view. The external server is not ours to kill merely to claim a fence.
+When terminality cannot be established, keep the uncertain target unserved (except for the last committed `g`
+when the target collection is also current) and its obligation visible. A replacement can use the same logical
+input in another never-reused generation; never silently retarget an attempt or reuse its collection name. There
+is no artificial user corpus, count, result or lifetime ceiling. Actual resource or I/O exhaustion pauses new work
+without deleting unresolved obligations or the committed view. The selected managed-server boundary below can
+settle old attempts without an installation-lifetime leak. An external endpoint with no equivalent proven
+fence remains conservative; do not claim bounded remote storage or stop an externally owned server.
+
+<a id="managed-server-dispatch-fence"></a>
+### Managed-server dispatch fence
+
+W2's owned standalone server has one concrete recovery boundary, reusing stopped-root maintenance and the
+existing pending/retirement record. It is not a new lease, epoch service or mutation journal.
+
+1. Acquire exclusive root ownership; drain all active root operations and their RPC tasks/channels, stop the
+   idle worker by its existing owner protocol, and exclude new launches. Dropping a caller while a detached
+   RPC task survives is insufficient. Drain request owners **before** stopping the current verified server:
+   a client may have reconnected since its original dispatch, so a previously recorded PID/incarnation alone
+   cannot identify every possible executor.
+2. Stop only the currently verified W2-owned process, with exact OS creation identity and server/storage
+   binding, and observe actual process death. The server must be standalone (`cluster.enabled=false`), with
+   no other direct writer or external replay path. An unavailable port/readiness probe is not proof. W2 already
+   excludes overlapping owners of the same storage.
+3. While exclusive ownership still excludes dispatch, page exact pending/retired obligations for that same
+   server/storage and record the controlled stop outcome using each target/operation-revision CAS. No new
+   global barrier counter is needed. Crash before a mark leaves that obligation conservative. The mark proves
+   old request actors are gone; it does **not** prove application, rollback, successful deletion or readback.
+   `stop-backend` may now return stopped; it must not restart the server just to finish recovery.
+4. On the next verified start, load the same owned storage with the selected, read-back collection profile
+   `optimizer_config.prevent_unoptimized=false`. Pinned Qdrant 1.20 then finishes synchronous WAL replay before
+   serving requests. Failed/incomplete recovery does not clear the obligation. Only after that recovery and
+   exact target/profile/effect readback may the publisher accept an already-complete fixed pending result if
+   every original guard still validates. An incomplete or stale result keeps committed `g` readable and uses a
+   fresh physical successor; do not add an in-place partial rollback/replay path. An abandoned target may retire
+   once all current/pending/pinned references have gone. Stopping does not authorize a stale delta or a partly
+   applied generation becoming visible.
+
+The startup/WAL and deletion evidence is in the [donor register](../../../docs/audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#continuation-scope-and-counterexample-review-2026-12-04).
+When the predicates cannot be proved, retain the fence and use a fresh physical successor for progress. Normal
+collection retirement still uses Qdrant's API. Its absence is logical removal; Qdrant purges `.deleted` storage
+asynchronously, so neither a terminal delete nor this process boundary proves immediate physical erasure.
+Never delete backend directories behind a running server.
 
 <a id="stage-3a-release-gate"></a>
 ## Stage 3A role
@@ -158,24 +217,49 @@ This internal collection rollover is not a
 user-data quota. View identity and view-lock paths include PhysicalGenerationId, so sequence reset cannot alias
 an old pin.
 
-Replace the complete text-unit set when the source text binding or unit payload changes. For an edit, addition,
-removal, transition to Empty/Gap, or preparation-binding change, persist the exact old unit IDs to close and the
-complete new unit pages to insert. There are no retained text-point occurrences inside a changed text binding.
-A card-only name, locator or status change closes/replaces only its SourceCard ID and preserves unchanged text
-unit IDs/evidence. A membership change that alters unit payload replaces the text-unit set too. An unchanged
-source keeps its text point set and intervals. Each published catalogue member also has a separately typed metadata-only SourceCard point
-for name/location discovery and processing status. Cards have no Source/Prepared body ObjectRef and never enter
-text evidence. Registration without retained bytes publishes a Pending/Unavailable card, not Empty/Gap; a
-failed refresh of a previously retained source changes the card status but leaves the prior served text points
-and binding in place. Update a card by exact old card ID plus one new card ID when name, locator, membership or
-status changes. Preparation and vector computation may reuse a content-derived result only when its key binds
-all output-affecting input bytes, settings, tokenizer/model identity and parameters; the new source revision still
-gets new text point IDs and evidence bindings. This removes occurrence matching without discarding valid
-derived work.
+Every physical Qdrant point is a bounded `unit` or `name_unit`; a logical SourceCard is one CONTROL row per
+SourceId, not a remote card point. Its unbounded basename, title, author, identifier and other searchable fields
+are saved in immutable paged metadata revisions and split into fixed-work UTF-8 lexical `name_unit` byte ranges,
+independent of E5 token windows. Stream every field range; split only at UTF-8 boundaries, cover the full tail,
+and impose no unit-count ceiling. A NameEvidence row binds each name point ID to the exact SourceId, metadata
+revision, field and byte range; derived headings may additionally bind a real Prepared mapping. NameEvidence
+returns a metadata location and never fabricates a body quote, body line or body Source/Prepared ref.
+The published source root uses the same point-ID allocator and one ordered current-point root for body and name
+unit IDs. Checked counters distinguish catalogue sources, logical cards, name units, body units and total physical
+points; a logical card is not counted as a Qdrant point.
+
+Every body/name point carries scalar `source_key`, `scope_set_id` and `source_locator_key` fields. `source_key`
+is the exact stable source identity used for point grouping and paged exact-source selectors. ScopeSetId interns the exact
+immutable sorted `(CollectionId, source_class)` pair set for the published source version; CONTROL streams the
+hash candidate and exact-compares members before reuse, never rebinding an assigned ID. Exact membership-relative
+paths stay in paged CONTROL catalogue rows. `source_locator_key` is a lossless component-delimited encoding of
+the exact native source locator. Create and verify Qdrant Keyword indexes for exact `source_key`/`scope_set_id`
+selection and a Keyword index with `prefix=true` for `source_locator_key` before
+publishing points. The query/scope owner may compile a filesystem collection-root plus relative-prefix request
+directly to a locator-key prefix only when persisted registration proves `root + relative_path == source locator`
+for every source binding in that pinned collection version; the component delimiter preserves path boundaries.
+Mixed or arbitrary logical views and unproved paths use paged exact `source_key` selectors. The query/scope
+owner owns prefix proof, exact-key fallback, selector paging and continuation; the bridge owns filter and index
+encoding.
+
+For each source, replace the complete body-unit set when its body binding or unit payload changes; do not retain
+occurrences inside a changed binding. Any indexed discovery-metadata or source-mapped binding change updates the
+logical SourceCard metadata revision/pages and closes/replaces that source's complete `name_unit` projection; do
+not match name occurrences within it. The status revision is separate: a status-only card change with unchanged
+metadata revision updates the CONTROL row and sends zero name points. A body change that invalidates any
+source-mapped heading binding refreshes the complete name projection too. A membership change that alters
+ScopeSetId replaces the affected body and name-unit sets, because the selector payload changes. Additions/removals
+and Empty/Gap transitions seal the logical card and corresponding body/name changes. A failed refresh of a
+previously retained source updates card status but leaves the prior served body binding intact. Preparation and
+vector computation may reuse content-derived work only
+when its key binds every output-affecting input, settings, tokenizer/model identity and parameter; new source
+revisions still get new body point IDs and evidence bindings.
 
 Before any Qdrant request, CONTROL seals the complete fixed delta: expected current `(PhysicalGenerationId,
-PublicationSeq = g)` and source binding; its durably reserved unused `PublicationSeq = h`, where `h > g`; exact ordered `close_ids`; exact `insert_pages` for text points and changed
-source cards with IDs, payload, retrieval-text/vector binding or metadata-card binding, and evidence; operation
+PublicationSeq = g)` and source binding; its durably reserved unused `PublicationSeq = h`, where `h > g`; exact
+ordered `close_ids`; exact bounded `insert_pages` for `unit`/`name_unit` points with IDs, payload, ScopeSetId,
+source locator key, body or metadata evidence, and optional vector-input binding; the logical SourceCard revision
+and metadata-page root; operation
 revision; and bounded page/request-byte facts. Never reassign a reserved sequence after abandoning a delta;
 new work reserves the next unused `h`, which can be greater than `g+1`, while retry of that same pending
 operation keeps its original `h`. Stream old IDs from
@@ -184,7 +268,7 @@ materialize a whole source/corpus delta in RAM, turn a large delta into a gap, o
 generation rebuild. An incompatible physical schema/profile change still requires a new physical generation;
 compatible additive named-slot registration is the named-slot/view-metadata transition described below.
 
-Close only the sealed old IDs, setting `valid_to = h` by ID; insert only the sealed new points with
+Close only the sealed old body/name-unit IDs, setting `valid_to = h` by ID; insert only the sealed new points with
 `valid_from = h` using InsertOnly. Before any `u64`→Qdrant-wire conversion, validate reserved `h` is within the
 exact safe-integer range; if no unused safe value remains above current `g`, roll over to a fresh physical
 generation instead of wrapping or rounding. Readback validates exact integral values in the same range. Never
@@ -192,19 +276,36 @@ close by `source_id`: new births carry that same source ID and must remain open.
 terminal, verify exact payload/IDs/counts, then atomically compare the source wanted guard and current pair and
 commit the new complete source metadata and `PublicationSeq = h`.
 Healthy acceptance uses the already-accepted guarded predecessor and the changed source's sealed current-point
-root, exact close/insert/card pages, bindings and checked count/index deltas, as the
+root, exact close/body/name insert pages, membership/ScopeSetId/locator bindings, bounded index-page deltas at
+`h` and checked fixed-size count/header deltas, as the
 [CONTROL owner](../../search-control-redb/FUNCTIONS.md#restartable-generation-input-capture) specifies. Verify
-all affected IDs and payloads, then atomically replace the source's current-point root. Unchanged source roots
+all affected IDs and payloads, then atomically replace the source's current-point root and guarded count header.
+Unchanged source roots
 and evidence remain valid by that predecessor proof; do not rescan the whole catalogue for each healthy edit.
 Initial/full-generation builds, import and recovery retain complete graph validation.
-Every query applies the view interval `valid_from <= g` and (`valid_to` absent or `valid_to > g`) to candidate
-points. Unit-text queries must also filter the payload `kind=unit` in both the candidate filter and `idf.corpus`;
-SourceCard name discovery uses payload `kind=source_card` in both. Apply the same interval and base source-selection
-predicate to `idf.corpus`; otherwise cards or ineligible old/new points change text-unit BM25 statistics. A
-pinned view fixes evidence eligibility, not numerical scores or a promise that
-a fresh query ranks identically: Qdrant may retain stale full-text statistics through update/delete/segment
-optimization. Continue therefore uses the window's saved result order; no recipe promises immutable backend
-ranking.
+Every query applies the pinned view interval `valid_from <= g` and (`valid_to` absent or `valid_to > g`) to
+candidate points and the matching `idf.corpus`. Body ranking uses `kind=unit`; name discovery uses
+`kind=name_unit`. For each lane, the fixed IDF corpus is the complete published view's visible points of that
+kind. Collection, class, path and exact-source selection narrow candidate filters only; they are not folded into
+`idf.corpus`. This gives every selector page one defined statistic over the same full body/name corpus, rather
+than page-specific scores or a huge selected-union filter. Scores are not described as collection-specific IDF.
+
+CONTROL's paged `(CollectionId, source_class) -> ScopeSetId` index feeds the query owner bounded, sorted selector
+pages. Deduplicate identical ScopeSetId postings while paging with the existing disk-backed scratch state; pages
+may return overlapping candidate points, which the existing result spool deduplicates by point/source identity.
+Never materialize the full selected union or send one unbounded `MatchAny`. Every query page uses the same pinned `(PhysicalGenerationId,g)`,
+kind, validity, profile and query scope. The continuation owner merges pages and groups name/body hits by
+`source_key` before RRF; a source matching through several selected collections contributes once per lane. Its displayed class
+comes from the actual matching membership pair in the pinned exact membership pages, not a source-wide class.
+When a filesystem collection-prefix has the proof above, compile it directly to the indexed
+`source_locator_key` prefix without enumerating every source first. Otherwise, exact path, basename and
+directory-component lookup pages the matching published CONTROL path/component index to exact source keys; it
+never consults current desired memberships or scans the whole catalogue. Mixed or arbitrary logical views also
+use paged exact `source_key` selectors. The scope-set,
+membership, path/component and locator bindings are read from the same pinned CONTROL snapshot as the evidence.
+Qdrant may retain stale full-text statistics through
+segment updates/optimization, so a pinned view fixes evidence eligibility, not exact scores or fresh-query order.
+Continue uses the window's saved result order; no recipe promises immutable backend ranking.
 
 ### Fixed-delta recovery and uncertain Qdrant effects
 
@@ -224,8 +325,10 @@ of the committed view. If progress is needed, build the latest fixed desired cor
 `PhysicalGenerationId`; preserve the old collection and its unresolved-writer obligation until terminality is
 established. A late old effect can then touch only its quarantined collection. Source/wanted guard changes after
 effect dispatch likewise prevent committing a stale delta; rebuild the current desired inventory in a fresh
-physical generation after the dispatched effect is terminal or isolated. Keep the existing bounded
-recovery/backpressure policy and never kill the externally owned Qdrant process merely to claim a fence.
+physical generation after the dispatched effect is terminal or isolated. Backpressure may pause work, but never
+discards the unresolved obligation or committed view. The [managed-server dispatch fence](#managed-server-dispatch-fence)
+can establish old-writer quiescence for the W2-owned standalone server; an external endpoint remains outside
+that automatic stop/recovery path.
 
 ### View pin and conservative cleanup order
 
@@ -257,12 +360,10 @@ snapshot, view lock, Qdrant rows needed by that sequence, and source objects it 
 hidden TTL ceiling; closing the window releases those pins. Report/observe the resulting retained-page/object
 cost rather than claiming bounded disk use under arbitrarily long windows.
 
-The view interval filter must also scope Qdrant `idf.corpus` along with the base source selection. Even then,
-BM25 numerical score/order is not immutable across segment updates/optimization; the view contract is exact
-eligibility and saved continuation order, not a fresh-query score snapshot.
-
-Vectors (W5) are written with `update_vectors`, which leaves the payload and therefore `valid_to` unchanged;
-never re-upsert a whole point to add vectors. Register the initial compatible named vector slot, and each later
+Vectors (W5) are written with `update_vectors`, which leaves the point payload and therefore its ScopeSetId,
+source_locator_key and `valid_to` unchanged; never re-upsert a whole point to add vectors. It applies to both
+`unit` and `name_unit` points: embed each exact saved body/name input range into the same named multivector slot,
+using the selected `MaxSim` comparator. Register the initial compatible named vector slot, and each later
 compatible slot, additively on the physical generation's Multi-vector collection with Qdrant `CreateVectorName`;
 the initial slot extends an empty vector-configuration map even when the lexical collection already has points. For
 a later profile, persist the exact slot/profile and pending publication operation before the request; require a
@@ -270,7 +371,7 @@ terminal response, exact named-slot schema readback and a slot-readiness probe b
 metadata. If that operation's effect is uncertain, keep the old `(PhysicalGenerationId, g)` profile selected
 and readable; do not publish the new slot/profile until its operation is resolved. The initial semantic-profile
 view likewise waits for slot readiness; existing lexical views remain served. A selected embedding profile/compatible named-vector slot is
-publication metadata: reserve unused `h > g` and commit `(PhysicalGenerationId, h)` even when no text points
+publication metadata: reserve unused `h > g` and commit `(PhysicalGenerationId, h)` even when no body/name points
 change. The new view binds one profile and slot; old views continue selecting their saved profile/slot. Additive
 slot registration leaves prior slots intact. Keep old model artifacts/slot data while current, pending work, or
 any live view-lock row references them. The existing paired view lock/snapshot is the profile lifetime guard;
@@ -305,8 +406,9 @@ build can target it, no live view/window uses it and no unresolved targetable at
 not only the immediate predecessor. Reader drain is not writer quiescence.
 
 The bridge performs terminal collection delete and exact logical-absence observation outside writer/view locks.
-Never reuse the name. Unknown/partial/foreign state retains the obligation and bounded backpressure; one absence
-observation does not settle an unresolved creator. Logical absence is not physical erasure. Remove obsolete
+Never reuse the name. Unknown/partial/foreign state retains its obligation; actual resource or I/O exhaustion
+pauses further work without discarding the target or committed view. One absence observation does not settle an
+unresolved creator. Logical absence is not physical erasure. Remove obsolete
 metadata only after its consumers are gone. Local object GC is separate stopped-root maintenance.
 
 ## Removal and verification

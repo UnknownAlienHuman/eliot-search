@@ -14,10 +14,20 @@ widens to all sources. No authentication, grant, revocation or security-generati
 
 ## Candidate and statistics scope
 
-Base population is the selected sources. Candidate-only path/kind/text narrowing intersects that base;
-IDF still uses the base. A whole-collection base omits only redundant base/IDF clauses, preserving
-request-only narrowing. Use a filter field only with its actual indexed producer.
-Incompatible score populations are not sorted together.
+Candidates are exactly the selected sources and matching memberships in the pinned view, intersected with
+request-only path/class/kind/text predicates. Statistics have a separate, explicit population: all visible
+points of the lexical lane's kind in that physical generation, across the registered collection union.
+Pass `valid_from <= g < valid_to` and the lane kind to `IdfParams.corpus`; selection pages, paths, classes and
+candidate buckets never enter that filter. Report this as generation-wide statistics, not selected-collection
+IDF. Qdrant accepts a corpus `Filter`, not a streamed set/join or externally supplied document-frequency counts
+([pinned API](https://github.com/qdrant/rust-client/blob/v1.20.0/src/qdrant.rs)). Repeating a huge union in every
+request or changing its statistics one selector page at a time is not an implementation of one selected corpus.
+The chosen statistics population avoids that unbounded filter. Incompatible batch ranks are not sorted together.
+
+After envelope and selection validation, an explicitly empty or authoritatively empty compiled scope returns
+complete empty immediately, with no backend call or query-window opener. Query coverage is not applicable and
+joint nomination coverage is vacuously complete; do not read a huge unused query merely to reach its EOF.
+Only the catalogue/selection can establish this case, not a short or empty approximate result.
 
 A current source edit affects new requests. An existing session window keeps its original view and
 selection. Exact and evidence reads use the same selected inventory.
@@ -28,18 +38,53 @@ and returns the binding before reading. Unknown names, ambiguous paths and unava
 silently select the latest source.
 
 Exact full-path, basename and path-prefix requests resolve against the pinned catalogue and the selected
-CollectionId memberships; preserve every ambiguous match. Fuzzy name ranking uses source-global name fields only,
-not membership-relative path text. Path and class filters still correlate against the same nested membership
-object on each backend lane.
+CollectionId memberships; preserve every ambiguous match. A directory-component lookup uses a paged
+`(CollectionId, component, membership path)` catalogue index, then offers the matching directories and their
+scoped descendants. It works for a component in the middle of a path without treating an absolute ancestor
+outside the collection as a relative-path match. Component/prefix navigation and lexical global-name ranking
+have distinct provenance; neither is typo correction.
 
-For a ranked-scope consumer, apply selected collection membership and validity to every name/body/semantic lane.
-When filtering relative path or class, correlate those fields with the matching CollectionId using one nested
-membership predicate; parallel arrays can cross-match one collection's ID with another membership's path/class.
-Keep path/class/bucket as candidate narrowing. Lexical IDF uses the selected collection union and the lane's
-point kind as its base population; narrower path/class/bucket values never alter it. Preserve the declared
-statistics population or report an unsupported scope rather than silently claiming scoped IDF.
+<a id="bounded-scope-compilation"></a>
+## Bounded scope compilation
 
-Do not put every selected source ID in a Qdrant filter or request frame. Source/path selection uses the saved
-catalogue and its indexed nested membership. Current Exact path selection materializes the published inventory;
-do not reuse that allocation strategy for an unbounded catalogue. Page metadata and send the backend its bounded
-supported predicate. Empty and unknown scope semantics apply before any lane request.
+Do not copy a source's complete membership list into every body/name point. Each point carries one immutable
+`scope_set_id`, referring to the exact sorted set of `(CollectionId, source_class)` pairs stored in paged CONTROL
+rows. An ordered inverted index from collection/class to set IDs supplies the compact candidate selectors.
+Sources with the same set share that ID; their different relative paths remain in their own membership rows.
+Interning, source binding, published versions and never-reused IDs belong to
+[CONTROL](../../search-control-redb/FUNCTIONS.md). This is normalized catalogue metadata, not another service.
+
+Compile the saved request into a keyset cursor of bounded selector pages. A page contains only as many exact
+set-ID/path clauses or source keys as fit the bridge's actual encoded request work size. Store selector pages
+and duplicate-elimination state in the existing temporary query store, not in a whole-request `Vec` or a growing
+`MatchAny`. There is no limit on their total count. Query each page with the same view and lane filters, and
+record which pages have actually received nominations. An explicit large source-ID selection uses this same
+route. Validate all explicit collection/source selectors as a streamed admission step before ranked execution;
+an unknown tail fails the selection instead of allowing a successful known-prefix query. Selector compilation
+and nominations can then be lazy over the validated request. Published indexes, not draft current memberships,
+supply active set presence and exact paths for the pinned publication. Explicit empty produces no backend request.
+
+For an ordinary filesystem collection, registration records and verifies that its native root plus a member's
+relative path equals that source's locator. Only that proof permits compiling a relative directory scope into
+`scope_set_id` plus a prefix of the scalar `source_locator_key`. Encode native path components losslessly with
+an unambiguous root/platform tag and component delimiters; preserve the catalogue's case/native-byte semantics.
+Directory prefix means a component boundary (`src/`), not a raw string prefix that also matches `src-other`.
+Create the Qdrant keyword index with `prefix=true` before publication and verify it; Qdrant prefix matching is
+byte-wise and case-sensitive, not OS path normalization
+([prefix index](https://qdrant.tech/documentation/manage-data/indexing/#prefix-matching)).
+The proof is an invariant of every eligible membership in the pinned collection/root version, not a check on
+one returned hit. A mixed logical view cannot use the compact predicate for its unproved members.
+
+A logical view or path mapping without that proof uses exact source-key pages from the indexed membership
+catalogue instead. These are two explicit compilation forms of the same predicate, never an error fallback or
+an approximate filter. Multiple selected collections/classes/paths stay correlated in each compiled clause.
+Before output, validate the point's source and set binding against the pinned catalogue and return only the
+membership paths that actually matched. The class preference comes from those matches alone.
+
+Common large collections can use one shared set ID and an indexed path predicate without enumerating every
+source. A highly overlapping or arbitrary selection may need many selector pages; expose partial
+`scope_coverage` and continue fairly with query-text windows and candidate buckets. Do not present the first
+page's ranking as ranking over an unvisited selector tail. The
+[continuation owner](../search-continuation/FUNCTIONS.md#selected-w3w4-continuation-contract) owns that progress.
+This bounds ELIOT's request working set, not Qdrant's total index memory or all possible filter evaluation work.
+Exact uses a paged complete inventory with its separate coverage semantics.
