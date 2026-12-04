@@ -64,9 +64,11 @@ requirements.
 <a id="stage-3b--only-when-needed"></a>
 ## Stage 3B — per-source publication
 
-Checks for [W3](README.md#w3): a one-file edit closes and inserts only that source's points; view `g` still
+Checks for [W3](README.md#w3): the first implementation replaces every point of only the changed source,
+reusing preparation/vectors by content where possible. View `g` still
 returns the old points and view `g+1` the new ones; a crash between the Qdrant effects and the CONTROL commit
-leaves view `g` intact and recovery completes or reverses the same fixed delta; cleanup deletes closed points only
+leaves view `g` intact and recovery rolls forward the same fixed delta after resolving outstanding writes;
+an unresolved late dispatch cannot race compensation or a later same-generation publication. Cleanup deletes closed points only
 below the oldest live view; a reader that read sequence `g` just before publication `g+1` and its cleanup either
 keeps all of view `g` or starts again with `g+1`, never a partial view; a removed source disappears from the new
 view only; vectors written to a point after a publication closed it leave it closed. Ordinary no-op/preparation
@@ -92,8 +94,8 @@ Application encryption and remote/restricted-client systems are outside [local s
 <a id="agent-navigation-comparison"></a>
 ## Acceptance tasks
 
-Each item of the [plan](README.md#next-product-work) is done when its tasks pass through the real binaries and the
-packaged MCP: the expected evidence, or evidence that supports the answer equally, is reached, and the
+After the connected product exists, qualify the [plan's](README.md#next-product-work) outcomes through the real
+binaries and packaged MCP: the expected evidence, or evidence that supports the answer equally, is reached, and the
 explanation built on it is correct. A shorter answer with a wrong causal explanation fails.
 
 | Task | Passes when |
@@ -174,6 +176,26 @@ requested byte. A gap cannot be hidden by later spans. A fitting partial page st
 no serialized clipping or false Complete. Check the actual new navigation/read result shapes through the real
 codec. Hard capacity errors and deadlines remain failures/unfinished work, not successful smaller queries. Do not
 introduce artificial context caps to make tests pass. Exact scanning keeps its separate coverage contract.
+
+### Cases that distinguish the selected mechanisms
+
+These are later behavior cases, not tests to write before implementation or evidence of runs in this plan update.
+
+| Scenario | Required observation |
+|---|---|
+| Two-unit source with only one edited unit | Both new-view units remain visible; only that source is replaced; old view remains readable |
+| Many continuation pages; all nominations in a full batch were already seen | Continue advances/splits the frontier, preserves emitted prefix, never ends merely because this batch added no unique source |
+| All point IDs have one generation prefix; deliberately colliding hash buckets | Buckets use the hash of the full ID; saturated singleton uses ID-keyset Scroll without deeper offset or expanding exclusions |
+| Empty file, binary file, scanned PDF | Each remains discoverable by name with processing status and no fabricated excerpt |
+| One source in overlapping collections with different relative path/class | Collection and path/class match the same membership; results never cross-match unrelated memberships |
+| Semantic match late inside a unit, with no literal overlap | Displayed verified range contains the relevant passage and Inspect reaches its actual container |
+| One line longer than the embedding input; same content at two source identities | Every passage is represented without silent truncation; computation is reused while provenance remains distinct |
+| Model replacement and background embedding during Continue | No mixed vector spaces; prior rows stay fixed; new batches report their discovery/coverage semantics |
+| Failed subtree scan beside successfully edited sources | Successful changes publish; incomplete observation does not delete unseen members; failures remain visible |
+| Two MCPs plus CLI and an idle worker during maintenance | One background owner across idle; no duplicate polling; verified stop does not deadlock on shared-root admission |
+| Stale SCIP without embedded text/manifest; Unicode before a reported range | No fabricated digest binding; coordinates follow declared encoding and unbound relations stay unverified |
+| Markdown navigation link versus version-bound note citation; target moved | Navigation resolves the selected view; citation preserves its original revision and note staleness; reverse aggregates update |
+| Long reader across repeated edits, then Close | Old evidence survives; retained storage/pages are observed; cleanup follows release without a new arbitrary lifetime ceiling |
 
 ## Legacy-test disposition
 

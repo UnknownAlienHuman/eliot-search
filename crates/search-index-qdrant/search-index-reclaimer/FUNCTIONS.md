@@ -59,8 +59,20 @@ safety.
 
 ## Stage 3B
 
-The publisher deletes closed points with one filtered delete (`valid_to` at or below the oldest live view) after
-each publication. There is still no point reclaimer, possible-writer ledger or per-point cleanup journal.
+The publisher owns point cleanup; there is no separate point reclaimer, possible-writer ledger or per-point
+cleanup journal. After publication current `(p,c)` commits, it durably advances `floor[p]` to `c`, then
+enumerates older `views/<p>/<seq>.lock` files and tries nonblocking exclusive locks. Readers take a shared lock
+before checking that floor and never create a missing lock file, so an old view is either visible as a locked
+file or rejected and retried. The publisher chooses the oldest sequence whose lock remains shared, or `c` if
+none do,
+and deletes closed points with `valid_to <= oldest`. It unlinks only files whose exclusive lock it still owns.
+
+This oldest-view floor is deliberately conservative: with views at `g` and `c`, it may keep versions born and
+closed strictly between those sequences even though neither view can see them. That is storage amplification,
+not a data-correctness failure. A later exact-live-set interval optimization is optional. When the last older view
+drops without another publication, it wakes the publisher cleanup path; Drop itself performs no backend I/O.
+Failures leave points in place for retry, and uncertain old Qdrant writers continue to block cleanup of their
+target physical generation.
 
 ## Local immutable-object GC is separate
 

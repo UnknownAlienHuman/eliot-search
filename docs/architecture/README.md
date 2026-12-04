@@ -28,7 +28,7 @@ change it. A file tree alone supplies names, not this understanding.
 | What is this project or collection? | Authored purpose and responsibilities, titles and abstracts, and a structural map of entry points and central parts |
 | Where is it? | A catalogue of paths and names, outlines of sections and definitions, discovery by name, words or meaning |
 | How does it work? | The right section or definition to read, with its container, neighbours and source-backed relations |
-| Why is it this way? | Rationale in guides, ADRs and comments, and the version history of the place in question |
+| Why is it this way? | Rationale in guides, ADRs, comments, history and locally imported discussions, with authorship and origin |
 | What should I read that I did not know to ask for? | Semantic discovery, related sources and the reading routes that authored guides already contain |
 
 Four kinds of information cooperate:
@@ -81,14 +81,21 @@ fragment of a path, a topic, or only an idea in its own words or in a language o
 | Meaning | Passages that express the idea in other words or another language | Local multilingual semantic vectors over the same retrieval units |
 | Place | Results inside the chosen collection, path, type or time | Scope narrows candidates before ranking; an unknown or empty scope never widens |
 
-One query combines the available signals into a single ranking, and a result says which signals matched it.
-Semantic retrieval is a required part of discovery, not an add-on: where its producer has not yet covered the
-selected sources, the response says that the ranking was lexical only. A document without a text layer or a
-file in an unsupported format is still found by its name and metadata.
+One query combines the available signals, and a result says which signals matched it. Semantic retrieval is a
+required part of discovery. State lexical-only, partial hybrid or covered hybrid for the selected scope;
+partial coverage must not appear to be semantic coverage of every source. A new unembedded file does not disable
+available meaning search across the rest of a large collection. Vectors from incompatible model profiles never
+share one query. A document without a text layer or a file in an unsupported format is still found by its name
+and metadata, independently of whether it produced any body units.
 
 Retrieval models run on the user's machine and are identified like any other producer: model, revision and
 output-affecting options. Vectors are reused by content and model identity; changing the model re-embeds
 incrementally and never blocks lexical discovery. Queries and content never leave the machine.
+
+Page size is a delivery choice, not a total discovery ceiling. Further discovery preserves the already emitted
+prefix and its exact evidence, but later approximate batches can contain newly found higher-scoring candidates.
+State this order honestly; a source snapshot does not freeze backend ranking or vector coverage. The selected
+continuation mechanism belongs to the [query owner](../../crates/search-query/search-continuation/FUNCTIONS.md).
 
 Ranking is navigation, as the [result contract](#result-contract) states. Source type and location are facts a
 caller can filter or prefer; default preferences are documented, not hidden.
@@ -128,12 +135,15 @@ documentation.
 
 - **Notes.** A note written by an agent or the user is an ordinary source in a collection designated for notes:
   readable, searchable and linked to the evidence it cites. The system records which source revisions a note
-  cites and marks the note stale when they change. Matching recorded inputs does not prove that a note covers
+  cites when the citation is created/imported; a mutable path link alone does not establish that binding. It
+  distinguishes changed/deleted/unavailable/unchecked inputs instead of rebinding old notes to current targets.
+  Matching recorded inputs does not prove that a note covers
   every dependency or still explains the whole project. A note is derived assistance, never evidence for its
   own claims.
 - **Structural map.** For each collection the system keeps a compact map built from facts it already holds:
   entry guides, directory and module responsibilities quoted from authored text where it exists, and the files,
-  definitions and documents that others reference most. It is maintained incrementally with the corpus, scoped
+  definitions and documents that others reference most. Changed edges update affected incoming/outgoing
+  aggregates and target resolution even where a neighbour's body did not change. It is maintained incrementally with the corpus, scoped
   on request and never recomputed over a whole collection for one query.
 
 The product stores facts and notes; the consuming agent writes the explanation.
@@ -146,7 +156,16 @@ for a claim. Reuse transformation work by exact input content and output-affecti
 its bindings to sources and locations.
 
 A collection is a named set of sources: a repository, a folder of papers, a notes directory. One installation
-holds many collections, and every operation can address one, several or all of them.
+holds many collections, and every operation can address one, several or all of them. Its stable identity is
+separate from its editable name. Membership carries the collection-relative locator/class; scope conditions
+must refer to the same membership. Overlap within one source namespace does not create duplicate sources;
+independently registered namespaces remain distinct. Deduplicating computation never invents source continuity.
+
+The catalogue records every selected source independently of text preparation. It remains the authority for
+known-path resolution, complete enumeration, membership and processing state. Search metadata for an unsupported
+source is a location, not fabricated textual evidence. A failed source/subtree observation preserves affected
+prior state and explicit coverage; successful independent changes can publish. Only confirmed absence inside
+a completely observed selected scope removes a member.
 
 Everything the user selects is a source and enters the catalogue, whatever its format. Depth then depends on the
 producers connected for it:
@@ -176,7 +195,8 @@ A citation identifies the retained source revision, representation and location 
 be read while its bytes and required source/representation binding are retained, without rerunning its original
 search. A content digest alone does not prove which source supplied those bytes. Missing or collected evidence is
 unavailable; never substitute the latest revision or live path. A citation is not a promise of indefinite retention.
-Paging across one result set can still require a short-lived same-session window, which may expire independently.
+Paging can use a same-session window with caller-chosen lifetime. Expiry, cancellation and unfinished exploration
+are explicit; they never become complete-search claims. Storage and time costs of live views remain observable.
 
 Ranking proposes useful reading, not exhaustive coverage, uniqueness, equivalence, consensus or absence. Exact
 checks name their actual inventory, predicate and representation. An indexed prefilter may support an exhaustive
@@ -194,6 +214,11 @@ acquired, hashed, prepared, indexed and read in segments; a large catalogue or r
 working memory and queued work stay independent of corpus size. Numbers in the code are buffer sizes, page sizes
 and defaults that settings or the caller can change. Refusing, skipping or silently cutting user data because of
 a size or a count is a defect, not a policy.
+
+Retrieval chunks, model token windows and parser batches partition work without dropping the rest of a source.
+Segmenting storage does not by itself make a full-file parser memory independent of that file. Prefer streamed
+or paged producer APIs; state unavoidable parser allocation behavior and actual failures, preserving catalogue
+and available text navigation. Do not turn an arbitrary record/byte threshold into a coverage gap.
 
 A caller's deadline or cancellation can stop work. The outcome then says what was completed and how to continue;
 it is never reported as complete. Running out of disk is reported as such and leaves the published view intact.
@@ -213,6 +238,9 @@ still require an inventory scan; watcher/Git hints need reconciliation after mis
 explicit initial/recovery/schema operation, not the cost of a small edit or a no-op. Every answer can state its
 freshness: when its view was published, known newer observations and, on request, whether the live file still
 matches the retained revision. Do not replace coherent publication with unguarded in-place updates.
+One root owner runs reconcile/background preparation across idle intervals; multiple clients do not each repeat
+the same inventory. Writer exclusion protects mutations separately. Maintenance can stop that owner without
+waiting for an idle process to acquire the root it is stopping.
 
 Interactive search and small reads avoid population scans unrelated to the requested operation. Reuse verified
 immutable data within its valid lifetime; small output alone does not make repeated full-body reads cheap. An

@@ -6,17 +6,20 @@ The connected operation is:
 
 explicit file selection → read-only source-row capture → one bounded same-handle read → plain ObjectRef publication and byte readback → one source-row CAS in control/control.redb → factual CLI result
 
-The normal operator route uses an already-initialized root and an operator-owned local Qdrant endpoint:
+The current operator route uses an already-initialized root and an operator-owned local Qdrant endpoint:
 
     eliot-search index "C:\example\repo" --data-root "C:\example\root" --qdrant-url http://127.0.0.1:6334
     eliot-search index --data-root "C:\example\root" --qdrant-url http://127.0.0.1:6334
     eliot-search search --query "identifier" --data-root "C:\example\root" --qdrant-url http://127.0.0.1:6334
 
+W2 will use the packaged root-owned Qdrant when no explicit URL is supplied. An explicit `--qdrant-url` remains
+connect-or-error and never falls back to the managed server; see the [W2 process owner](../../docs/implementation/README.md#w2).
+
 index PATH admits and refreshes only that File/Tree. A new process's bare index reloads all admissions and
 refreshes their unique union; explicit File wins over Tree ignores. It uses typed retain/preparation/publication
 helpers under one guard/deadline, without UUID assembly. Tree walks exclude .git/data-root paths; links and
-incomplete observations refuse refresh. No admissions means INDEX_SELECTION_REQUIRED; old retain-file rows
-are not promoted. The lower-level commands remain available:
+incomplete observations refuse the current refresh. No admissions means INDEX_SELECTION_REQUIRED; old
+retain-file rows are not promoted. The lower-level commands remain available:
 
 The actual retained-file commands, using an already-current root, are:
 
@@ -25,16 +28,56 @@ The actual retained-file commands, using an already-current root, are:
 
 These are placeholder paths. The CLI uses the existing owned daemon child; it does not open the source itself.
 
-The source read is capped at 8 MiB. A real empty file is retained as a zero-length object. Missing files, unsupported native identity, changed handles, corrupt objects, unsupported control schemas, and stale CAS outcomes are errors.
+Current code caps one source read at 8 MiB and has catalogue count/byte limits. A real empty file is retained as
+a zero-length object. Missing files, unsupported native identity, changed handles, corrupt objects, unsupported
+control schemas, and stale CAS outcomes are errors. W3 removes the source/count ceilings through streamed
+inventory and segmented immutable objects; keep the same-handle identity and verified-byte contract, without
+replacing the current constants with another corpus ceiling. The transport's 8 MiB frame remains a page size.
 
 Index exclusion resolves data-root/candidate filesystem paths for containment. This does not canonicalize or
 replace stored native locator identity/SourceId. Catalogue writes/preflight and publication reads enforce the
-existing count/byte bounds, including locator bytes; bounded legacy reconciliation is not a live query repair.
-The Unix OsString import correction alone is not Unix runtime qualification.
+current count/byte bounds, including locator bytes; bounded legacy reconciliation is not a live query repair.
+W3 replaces those bounds with paging/segmentation, not a new maximum. The Unix OsString import correction alone
+is not Unix runtime qualification.
+
+## Catalogue, collections and source outcomes
+
+`CurrentSourceRecord` is the retained source head: a source identity, verified native file key, immutable Source
+ObjectRef and row guards. It is not the catalogue and it does not record named collection membership. Current
+Index admissions are one root-wide selected union; there is no current user-visible collection registry.
+
+W3/W4 add the catalogue and named membership contract. Each named collection has a stable `CollectionId`
+assigned at registration; its display name can change without changing that ID. Membership records carry the
+root-relative locator and source class for that collection. Collections may overlap: within one data root's
+source namespace, resolve a selected source once and attach its one declared SourceId to each matching
+collection membership. Bodies and Qdrant points are not cloned merely to represent several memberships. A
+shared physical Qdrant collection indexes the selected union; candidate filtering must apply the exact requested
+membership predicates, while corpus statistics keep their declared base-corpus scope. The source namespace is
+data-root-scoped, not newly minted for each collection directory: a matching path or content digest in an
+independently registered namespace is not the same SourceId and is
+not globally deduplicated by path, native key or content.
+
+Resolve scoped exact paths, basenames and path prefixes against the selected pinned membership rows. A shared
+source card's name text contains only source-global names/title/identifiers, not the union of collection-relative
+paths. A source's membership in A cannot make a B-only path token an A path match; preserve which catalogue
+membership supplied a location separately from the global name signal.
+
+The catalogue must also preserve every selected source and its membership when there is no retained body: for
+example, an inaccessible path, unsupported native identity or source acquisition failure. These are
+metadata-only catalogue states, not a fabricated Source ObjectRef, an empty source, or a citation. If bytes
+were retained but text preparation is unsupported or failed, the source card may bind the real Source ObjectRef
+and report that status, but it still has no text excerpt or Read range. Keep source observation, acquisition
+failure, unsupported representation and preparation Gap distinguishable. A partial/inaccessible
+inventory does not prove deletion; preserve prior membership and state it as stale/unavailable. Remove unseen
+members only after a complete authoritative observation. A failed source/subtree must not discard independent
+complete observations. Current Index abort behavior is current implementation; W3/W8 define the per-source
+publication and truthful status contract. Catalogue reconciliation and wire shape belong to the [central
+plan](../../docs/implementation/README.md#w3), not this value/acquisition owner.
 
 ## Identity and current state
 
-- Native retention generates SourceNamespaceId from the operating-system random source on the first successful source commit and independently generates SourceId. Served-baseline import preserves the archived portable identities.
+- **Current S1:** native retention generates SourceNamespaceId from the operating-system random source on the first successful source commit and independently generates SourceId. Served-baseline import preserves the archived portable identities.
+- **Planned W3/W4:** root/registration establishes SourceNamespaceId before body acquisition, and catalogue admission assigns/persists SourceId before reading the file. A successful retain attaches its source head to that same ID; a failed acquisition preserves the selected member and typed processing state without inventing an ObjectRef. No second pre-body identity is introduced.
 - The locator index maps native path bytes to SourceId; the path never becomes the ID.
 - NativeFileKey records the opened file's platform identity. It is neither SourceId nor content identity.
 - ObjectRef uses format version, source kind, exact byte length, and the maintained BLAKE3 digest.
@@ -59,7 +102,7 @@ P1 adds one separate command through the existing owned child:
 
 Use the SourceId returned by retain-file. The daemon resolves the current source and selected settings in CONTROL, reads the verified retained Source ObjectRef, calls prepare_utf8, stores the complete Prepared artifact and decodes its retained bytes before guarded current-outcome installation. It emits one complete selected stored unit with actual text/ranges. The original pathname may have changed or disappeared; it is never reopened. Retain-file does not automatically prepare.
 
-PreparationSettings affects output identity; fail-only execution ceilings do not. Settings selection is idempotent and prepare-source preserves an existing selection. Empty UTF-8 produces a complete zero-unit artifact; binary/invalid UTF-8 and selected ceiling refusals are distinct bound Gaps. Missing/corrupt retained objects, stale completion, cancellation and deadline remain errors. A missing/corrupt current Ready artifact is never rebuilt implicitly.
+PreparationSettings affects output identity; fail-only execution ceilings do not. Settings selection is idempotent and prepare-source preserves an existing selection. Empty UTF-8 produces a complete zero-unit artifact; binary/invalid UTF-8 and current execution-ceiling refusals are distinct bound Gaps. W3 removes arbitrary source-size ceilings using streaming and segmentation; unsupported syntax and actual resource/I/O failures remain explicit status, not empty success or silent omission. Missing/corrupt retained objects, stale completion, cancellation and deadline remain errors. A missing/corrupt current Ready artifact is never rebuilt implicitly.
 
 [Unitizer](../search-prep/search-unitizer/FUNCTIONS.md) owns the complete artifact and borrowed decoder; [CONTROL](../search-control-redb/FUNCTIONS.md#current-preparation) owns settings/outcome revisions and atomic expected-outcome CAS.
 
@@ -68,7 +111,8 @@ PreparationSettings affects output identity; fail-only execution ceilings do not
     eliot-search publish-prepared --qdrant-url http://127.0.0.1:6334 --data-root "C:\example\root"
     eliot-search search --query "identifier" --qdrant-url http://127.0.0.1:6334 --data-root "C:\example\root"
 
-The operator starts local Qdrant (stable 1.20 or later). Q1 captures all retained sources and matching
+Current code requires the operator to start local Qdrant (stable 1.20 or later). W2 supplies it on demand when
+no explicit URL is configured. Q1 captures all retained sources and matching
 preparations, publishes actual saved unit text, verifies the backend and checked canary, and installs current
 plus a complete validated evidence snapshot. A source/settings/outcome mutation advances the shared non-reset
 wanted guard atomically. Reference pages contain no text; publication hydrates each source's saved Prepared
@@ -79,14 +123,18 @@ See [publication](../search-index-qdrant/search-publication/FUNCTIONS.md#current
 [evidence](../search-query/search-candidate-validator/FUNCTIONS.md).
 
 R1 explicit index/refresh now uses these owners. Identical native key/ObjectRef preserves the logical head;
-a changed key updates it even for identical bytes. Only confirmed in-scope absence removes current membership
-for new generations; admission/kind, retained objects and pinned evidence remain for later re-add. An ignored
-but present file is not removal. Outside rows remain; inaccessible/partial inventory cannot confirm absence.
+a changed key updates it even for identical bytes. Only confirmed in-scope absence removes the source from the
+current selected inventory for new generations; admission/kind, retained objects and pinned evidence remain
+for later re-add. An ignored but present file is not removal. Outside rows remain; inaccessible/partial
+inventory cannot confirm absence. This is current admission/index behavior; W4 named collection membership is
+a separate many-to-many catalogue relation.
 Unrelated legacy unprepared rows still fail full publication rather than being prepared or omitted implicitly.
 Admission/reload and foreground watch are implemented. Watch accepts no PATH and refreshes these saved
 selections in one owned Index child at a time, with cleanup before the next interval. R1 acceptance and
 unclaimed recovery/convergence/lifetime boundaries belong to the exact scopes in the
 [work register](../../docs/audit/ANALYSIS_REGISTRY.md#evidence-status); do not infer universal qualification.
+W8 replaces that foreground polling loop with observation of the same elected root worker used by CLI/MCP;
+leaving a watcher does not stop the shared worker or create a competing reconcile owner.
 
 ## Ownership
 

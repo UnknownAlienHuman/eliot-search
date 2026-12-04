@@ -109,8 +109,15 @@ harnesses. Missing toolchain/platform means NOT_RUN, not PASS. These example com
 <a id="merge-gate"></a>
 ## Merge gate
 
-The narrow owner checks above are the inner loop, not the merge gate. Before publishing a source change, run the
-whole closure once, including every test target:
+During implementation, publish connected source changes after the narrow locked check/Clippy closure above,
+including changed owners, immediate consumers and real binaries affected by wiring. Review the full diff and
+remove displaced callers. Do not start a broad test campaign before the product is working. A compile-only
+result is recorded as such; it does not qualify behavior or close the later acceptance work.
+The manual workflow's existing `owner` scope supports this narrow loop; its preset still named `merge-gate`
+belongs to the later whole-product qualification below, not every implementation commit.
+
+Once the connected product is ready, run the existing correctness/dependency suite and the relevant
+[product behavior checks](TEST_CUTOVER.md), including test targets:
 
 ```sh
 cargo +1.98.0 clippy --workspace --all-targets --locked -- -D warnings
@@ -118,18 +125,18 @@ cargo +1.98.0 test --workspace --locked
 cargo deny --locked check
 ```
 
-`--all-targets` is mandatory here and is the only command that compiles `#[cfg(test)]` and `tests/**`. An
+`--all-targets` is required for that product qualification: it compiles `#[cfg(test)]` and `tests/**`. An
 owner-narrow `--lib`/`--bin` check cannot see a test target at all, so a test that stopped compiling stays
 invisible to every inner-loop command and to the manual workflow. This exact gap kept
 `search-prep/search-unitizer/src/tests.rs` broken for 47 commits after `f45a0f6e` removed
 `impl FromStr for Blake3Digest32`: production code was green the whole time.
 
-A failing or non-compiling test target blocks the merge. Deleting or `#[ignore]`-ing it to pass is not a repair.
+A failing or non-compiling test target blocks that qualification. Deleting or `#[ignore]`-ing it to pass is not a repair.
 `cargo deny` enforces the committed [`deny.toml`](../../deny.toml) advisory, licence, ban and source policy; it
 was previously never executed by any documented command.
 
-Broad native, relevance and scale runs remain separate qualification and keep their owner and
-[stage checklist](TEST_CUTOVER.md). They are not a prerequisite for this gate.
+Native, relevance and scale runs retain their owner and stage checklist. Historical numeric workloads are
+measurement cases, never user-data ceilings or a reason to postpone the selected W3 implementation.
 
 ## Documentation-only checks
 

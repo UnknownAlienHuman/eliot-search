@@ -3,7 +3,8 @@
 **Selected product: one OS account, one machine, plain local files.** This decision replaces earlier optional
 application-encryption and restricted-client plans. It is product scope, not a claim that legacy code is gone.
 
-## Current local deployment
+<a id="current-local-deployment"></a>
+## Selected local deployment
 
 The one-account/local/plain-data boundary is a product decision. The engine, process topology and locking below
 describe the selected implementation, not a requirement to keep a particular donor forever. A replacement must

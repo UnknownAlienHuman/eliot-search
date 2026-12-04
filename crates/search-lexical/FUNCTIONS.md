@@ -6,7 +6,8 @@
 
 This owner defines the concrete lexical meaning consumed by preparation, publication and query. It does not own
 source identity, publication state, scope, evidence or Exact. R052 removes hidden Qdrant defaults and separates
-physical index schema from query-time BM25 scoring.
+physical index schema from query-time BM25 scoring. The [bridge](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md)
+owns the SourceCard/Unit payload mapping and nested membership filter.
 
 The former lexical Rust package is physically retired with its local analyzers, aliases, frozen profiles, sparse
 encoders, numerical scoring and exclusive fixtures. This recipe remains canonical. The first publication caller
@@ -47,8 +48,13 @@ Why every field is explicit:
 - one-character identifiers and Unicode distinctions must not disappear through an implicit limit/normalization.
 
 The physical profile includes field names, tokenizer/normalization/index parameters, text composition, point
-payload/filter schema, ordinary shard count and index residency. Any physical-profile change creates a fresh
-never-reused generation; an old collection is never reinterpreted.
+payload/filter schema, ordinary shard count and index residency. An incompatible physical-profile change creates a
+fresh never-reused generation; an old collection is never reinterpreted. W5's compatible additive named-vector
+slots use the bridge's explicit `CreateVectorName` operation and leave the existing text profile intact.
+
+W4 adds `name_text` for source cards plus `kind`, nested membership fields and indexed `candidate_bucket`.
+These are part of the physical profile/readback, alongside `retrieval_text` on unit points. Do not append the
+name field to body text or silently claim that a legacy unit-only collection supports source-card search.
 
 ### Stage 3A resource profile
 
@@ -77,6 +83,18 @@ Qdrant's 1.20 Code tokenizer:
 Therefore local aliases duplicate index terms, alter TF/document length and can degrade ranking. A measured
 alternative text composition is a new physical retrieval profile and fresh generation.
 
+W4 adds a separate `name_text` field on the shared source card. Compose it once per source from source-global
+basename, available extracted title/authors and actual identifier fields once. Native Code tokenization supplies
+their components; do not append locally generated aliases that duplicate terms. Never put
+membership-relative paths in this shared field: one source card can represent several different membership paths.
+Resolve exact full path,
+exact basename and path-prefix requests through the pinned catalogue and selected membership, preserving every
+ambiguous match. Path/class membership remains a nested indexed predicate; there is no fuzzy membership-path
+ranking. Names stay off unit text: repeating a filename on every unit inflates BM25 term frequency and makes one
+source appear as many name documents. Source paths/statuses are source-bound metadata, not content-vector cache
+keys. An empty, binary or unsupported body still has a name card and can match its global name lane without a
+fake excerpt.
+
 Punctuation-sensitive identifiers/operators/strings remain retained-source Exact. Code tokenization does not make
 `C++`, `C#`, `::`, quoted text or exact byte/location predicates exact.
 
@@ -103,11 +121,30 @@ them. No baseline `score_threshold`: use bounded top-k because absolute BM25 sco
 ## Ranking and filter semantics
 
 `TextQuery` is any-token BM25 nomination. Free query text is not parsed as Boolean, phrase or negation syntax.
+Body BM25 applies to unit points; name BM25 applies to source cards. Each lane's IDF corpus is the selected
+collection union and pinned validity view for that point kind. Request path/class/bucket filters narrow candidates
+but do not shrink `idf.corpus`.
 
 If the product later exposes typed required/excluded text clauses, Qdrant full-text filters use **all query
 subwords in any order**. With Code tokenizer they do not use joined identifier tokens and are not exact identifier
 or phrase predicates. Phrase filters require a separately selected positional profile; exact identifiers remain
 Exact or an explicit exact keyword producer.
+
+Name, body and semantic nominations remain separate ranked lists and fuse with Qdrant's default Reciprocal Rank
+Fusion formula: `sum(1 / (2 + rank0))`, where each rank is zero-based; ties use the stable result identity
+(source key in document mode, point ID in passage mode). Qdrant's
+batch query endpoint returns the independent lists in one request. Preserve each nominated point's lane
+membership/rank when output names a contributing signal. The fused score alone does not reveal which lane
+supplied a point. Never infer signal provenance from excerpt words or a final fused score, and do not compare
+fused scores from different continuation batches.
+
+The window owner sends bounded UTF-8 query windows through every active lexical lane and records each exact byte
+range. It must continue through the entire query input instead of truncating it. The E5 lane additionally uses
+the selected tokenizer to keep `query: `, special tokens and query text within 512 input tokens per window.
+Document mode reduces each lane to its first point per `source_key` at the original returned rank before RRF;
+passage mode fuses body/semantic lanes by unit point ID and leaves name cards as navigation results. The query result owner
+applies the existing source-class preference once after unit-weight RRF, deriving class only from matching
+memberships; class preference is not another lane weight.
 
 ## Scope and IDF
 
@@ -122,9 +159,10 @@ shard and no per-source custom-shard portfolio.
 Create/verify the text index before point ingestion. Build with explicit `InsertOnly` and `wait`, then verify schema,
 point payload/count and an actual deterministic `TextQuery` canary before publication commits the view.
 
-Query requests explicitly return no vectors and only the routing payload required for evidence lookup (normally
-`source_id`; point ID comes from the result). Do not return `retrieval_text` or duplicate excerpts over the Qdrant
-response; the retained object supplies evidence.
+Query requests explicitly return no vectors and only the routing payload required for evidence lookup
+(`source_namespace_id`, `source_id`, canonical `source_key`, point `kind`; point ID comes from the result). Do not
+return `retrieval_text`, `name_text` or duplicate excerpts over the Qdrant response; the retained object supplies
+evidence and the source card supplies metadata.
 
 Stage 2/3A visible collections are immutable. Qdrant notes that text statistics can remain stale after point
 updates/deletes until segment optimization; Stage 3B keeps that window short by deleting closed points promptly.

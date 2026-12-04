@@ -3,6 +3,11 @@
 The unused access/grant/barrier Rust package, manifest and exclusive fixtures are removed.
 This policy applies when a real selection consumer is connected beside the query owner.
 
+W4 collection identity is a stable registered `CollectionId`; its editable label is presentation only. A selected
+source is identified by `(SourceNamespaceId, SourceId)`. Overlapping collections in one namespace attach multiple
+memberships to that one identity; equal paths/bytes in separate namespaces remain distinct sources. Each
+membership carries its own collection-relative path and source class.
+
 Omitted selection uses the configured default; explicit empty stays empty and performs no RPC.
 Resolve membership from the pinned published inventory. Unknown, foreign or incomplete membership never
 widens to all sources. No authentication, grant, revocation or security-generation system is selected.
@@ -22,10 +27,19 @@ range; it does not resolve a source ID through current membership. Catalogue/pat
 and returns the binding before reading. Unknown names, ambiguous paths and unavailable old bindings never
 silently select the latest source.
 
-For a ranked-scope consumer, expose only filters with an actual indexed producer, such as source_class in a
-generation that has that index. Preserve the declared statistics population. General source-ID/path-set filters
-remain unsupported until their actual indexed projection is connected. Current Exact path selection
-materializes the published inventory; do not reuse that allocation strategy for an unbounded catalogue or put
-every selected source ID in a request frame. Page metadata and give the backend a bounded supported filter.
-Candidate filters apply before ranking/top-k. Keep the declared statistics population
-separate; either support a requested population or report it unsupported instead of silently claiming scoped IDF.
+Exact full-path, basename and path-prefix requests resolve against the pinned catalogue and the selected
+CollectionId memberships; preserve every ambiguous match. Fuzzy name ranking uses source-global name fields only,
+not membership-relative path text. Path and class filters still correlate against the same nested membership
+object on each backend lane.
+
+For a ranked-scope consumer, apply selected collection membership and validity to every name/body/semantic lane.
+When filtering relative path or class, correlate those fields with the matching CollectionId using one nested
+membership predicate; parallel arrays can cross-match one collection's ID with another membership's path/class.
+Keep path/class/bucket as candidate narrowing. Lexical IDF uses the selected collection union and the lane's
+point kind as its base population; narrower path/class/bucket values never alter it. Preserve the declared
+statistics population or report an unsupported scope rather than silently claiming scoped IDF.
+
+Do not put every selected source ID in a Qdrant filter or request frame. Source/path selection uses the saved
+catalogue and its indexed nested membership. Current Exact path selection materializes the published inventory;
+do not reuse that allocation strategy for an unbounded catalogue. Page metadata and send the backend its bounded
+supported predicate. Empty and unknown scope semantics apply before any lane request.

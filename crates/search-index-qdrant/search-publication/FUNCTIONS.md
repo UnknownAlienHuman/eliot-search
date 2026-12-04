@@ -26,9 +26,15 @@ canonical Code tokenizer facts; an empty RPC result never establishes this. If t
 known candidate, readiness is unproven. A genuine zero-point generation instead verifies complete
 inventory/evidence/schema and count zero, with no sentinel.
 
-Full graph validation checks every source/page/evidence binding in one RO snapshot before publication/recovery
-acceptance. Missing/malformed unqueried evidence refuses publication too. Ordinary read-only search instead
-pins the committed snapshot and verifies returned-hit evidence and retained objects; it performs no full graph scan. Unknown mutations keep their targets unserved. The full pending header and saved rows may move atomically to
+Full graph validation checks every source/page/evidence binding in one RO snapshot for initial/full-generation
+publication, restart/recovery acceptance, and archive/import validation. Missing/malformed unqueried evidence
+refuses those acceptance paths too. A healthy Stage 3B source delta does not repeat that corpus scan: it checks
+the already-validated committed predecessor and the complete exact changed-source close/insert/card/index
+closure before effects, verifies every changed Qdrant ID after terminal acknowledgment, then applies guarded
+count/index deltas in the commit CAS. CONTROL's per-source point root and inductive checks are defined in the
+[owner recipe](../../search-control-redb/FUNCTIONS.md#restartable-generation-input-capture). Ordinary
+read-only search pins the committed snapshot and verifies returned-hit evidence and retained objects; it
+performs no full graph scan. Unknown mutations keep their targets unserved. The full pending header and saved rows may move atomically to
 an unresolved retired obligation, releasing only the active slot for a fresh never-reused successor. Cleanup
 skips that obligation even if an old worker later creates/inserts into its target; readback never settles it. The current synchronous root owner has no concurrent
 query windows; cleanup occurs before its view opens, with exact whole-collection ownership/absence checks.
@@ -94,7 +100,8 @@ accepted from live-handle readback. No write transaction or view mutex spans obj
 publication before view installation succeeds or recovery refuses serving.
 
 Query addresses the view's physical collection, not an alias. Visible Stage 2/3A collections are immutable.
-A physical profile or selected-state change builds a fresh complete generation. Query k/b alone does not.
+A physical profile or selected-state change builds a fresh complete generation, except W5's additive compatible
+named-vector slot registration on a Multi-vector collection created vectorless and initially empty, described below. Query k/b alone does not.
 
 ## Confirmed missing derived generation
 
@@ -122,48 +129,161 @@ upsert, changing pending pages or treating matching readback as universal comple
 <a id="small-conservative-recovery-boundary"></a>
 When terminality cannot be established, keep the uncertain target unserved and its obligation visible. A bounded
 replacement may use the same fixed input in another never-reused generation; never silently retarget the old
-attempt or reuse its collection name. Bound replacement count/retained disk/cleanup backlog and stop writes on
-exhaustion. The external server is not ours to kill merely to claim a fence.
+attempt or reuse its collection name. Page replacement/cleanup work and report retained disk/backlog; W3 removes
+the legacy retired-generation count ceiling. Actual resource or I/O exhaustion pauses new work without deleting
+unresolved obligations or the committed view. The external server is not ours to kill merely to claim a fence.
 
 <a id="stage-3a-release-gate"></a>
 ## Stage 3A role
 
 The complete-generation path is the correctness/reference implementation. It serves the first build of a root,
-a schema/profile change and recovery. Coalesce newer desired state without unbounded work. Ordinary edits use
+an incompatible schema/profile change and recovery. Coalesce newer desired state without unbounded work. Ordinary edits use
 Stage 3B.
 
 <a id="stage-3b-optional-incremental-publication"></a>
 ## Stage 3B incremental publication
 
-Selected in [W3](../../../docs/implementation/README.md#w3). Persist one fixed complete-source delta per changed,
-added or removed source; keep unambiguous unchanged occurrences as the
-[planner](../search-projection-planner/FUNCTIONS.md) decides; create new points with InsertOnly and
-`valid_from = g+1`; close replaced points once with `valid_to = g+1` by filter, without creating missing points;
-verify the effects; then atomically commit the matching complete-source metadata as publication `g+1`. Every
-point carries integer-indexed `valid_from` and, once closed, `valid_to`. A view at sequence `g` filters
-`valid_from <= g` and (`valid_to` empty or `valid_to > g`), so old views keep their eligibility and evidence.
+Selected in [W3](../../../docs/implementation/README.md#w3). A physical generation names one never-reused
+Qdrant collection and its physical schema/profile. `PublicationSeq` advances monotonically within that physical
+generation; a view is the pair `(PhysicalGenerationId, PublicationSeq)`. Neither the point-ID ordinal nor the
+live point count is a publication sequence. Qdrant Range `gt/gte/lt/lte` bounds are wire doubles, so every
+sequence written to a Qdrant payload or filter must be checked as an exact nonnegative safe integer
+`0..=9,007,199,254,740,991` before conversion. The first publication in a physical generation uses sequence 0.
+When assigning the next sequence would exceed that bound, or an incompatible physical schema/profile change
+requires replacement, create a fresh never-reused physical generation and restart its sequence at 0. A changed
+embedding profile alone selects a new named slot in view metadata and does not change the physical profile. W5's
+compatible additive named-slot registration is the narrow schema exception: it adds a slot without changing or
+removing the old view's selected slot, after which a profile-only publication advances the sequence.
+This internal collection rollover is not a
+user-data quota. View identity and view-lock paths include PhysicalGenerationId, so sequence reset cannot alias
+an old pin.
 
-A crash before the CONTROL commit leaves view `g` intact: its closed points still satisfy `valid_to > g` and the
-new points are invisible to it. Recovery completes the same fixed delta or reverses it: clear `valid_to = g+1`
-and delete the points with `valid_from = g+1`.
+Replace the complete text-unit set when the source text binding or unit payload changes. For an edit, addition,
+removal, transition to Empty/Gap, or preparation-binding change, persist the exact old unit IDs to close and the
+complete new unit pages to insert. There are no retained text-point occurrences inside a changed text binding.
+A card-only name, locator or status change closes/replaces only its SourceCard ID and preserves unchanged text
+unit IDs/evidence. A membership change that alters unit payload replaces the text-unit set too. An unchanged
+source keeps its text point set and intervals. Each published catalogue member also has a separately typed metadata-only SourceCard point
+for name/location discovery and processing status. Cards have no Source/Prepared body ObjectRef and never enter
+text evidence. Registration without retained bytes publishes a Pending/Unavailable card, not Empty/Gap; a
+failed refresh of a previously retained source changes the card status but leaves the prior served text points
+and binding in place. Update a card by exact old card ID plus one new card ID when name, locator, membership or
+status changes. Preparation and vector computation may reuse a content-derived result only when its key binds
+all output-affecting input bytes, settings, tokenizer/model identity and parameters; the new source revision still
+gets new text point IDs and evidence bindings. This removes occurrence matching without discarding valid
+derived work.
 
-A reader holds a shared lock on `views/<g>.lock` while it uses view `g`; the publisher creates that file before
-it commits `g`. A cleanup floor in CONTROL closes the race between a reader choosing `g` and a cleanup: the reader
-reads `g`, opens the view file without creating it, takes the shared lock, then reads the floor in a new read
-transaction and starts again with the current view if the file is gone or `g` is below the floor. After committing publication `c`, the publisher commits floor `c`, then tries exclusive
-locks on all older view files and deletes, in one filtered delete, the points whose `valid_to` is at or below the
-oldest view it could not lock (or `c`); it removes the view files it locked. A reader whose floor read preceded
-the floor commit locked before the publisher's attempts, so the publisher sees it. The delete also takes closed
-points out of BM25 statistics. A schema/profile change builds a fresh generation.
+Before any Qdrant request, CONTROL seals the complete fixed delta: expected current `(PhysicalGenerationId,
+PublicationSeq = g)` and source binding; its durably reserved unused `PublicationSeq = h`, where `h > g`; exact ordered `close_ids`; exact `insert_pages` for text points and changed
+source cards with IDs, payload, retrieval-text/vector binding or metadata-card binding, and evidence; operation
+revision; and bounded page/request-byte facts. Never reassign a reserved sequence after abandoning a delta;
+new work reserves the next unused `h`, which can be greater than `g+1`, while retry of that same pending
+operation keeps its original `h`. Stream old IDs from
+the saved current evidence and new descriptors from the verified Prepared object into durable pages. Do not
+materialize a whole source/corpus delta in RAM, turn a large delta into a gap, or trigger a size-based whole-
+generation rebuild. An incompatible physical schema/profile change still requires a new physical generation;
+compatible additive named-slot registration is the named-slot/view-metadata transition described below.
+
+Close only the sealed old IDs, setting `valid_to = h` by ID; insert only the sealed new points with
+`valid_from = h` using InsertOnly. Before any `u64`→Qdrant-wire conversion, validate reserved `h` is within the
+exact safe-integer range; if no unused safe value remains above current `g`, roll over to a fresh physical
+generation instead of wrapping or rounding. Readback validates exact integral values in the same range. Never
+close by `source_id`: new births carry that same source ID and must remain open. Wait for each request to be
+terminal, verify exact payload/IDs/counts, then atomically compare the source wanted guard and current pair and
+commit the new complete source metadata and `PublicationSeq = h`.
+Healthy acceptance uses the already-accepted guarded predecessor and the changed source's sealed current-point
+root, exact close/insert/card pages, bindings and checked count/index deltas, as the
+[CONTROL owner](../../search-control-redb/FUNCTIONS.md#restartable-generation-input-capture) specifies. Verify
+all affected IDs and payloads, then atomically replace the source's current-point root. Unchanged source roots
+and evidence remain valid by that predecessor proof; do not rescan the whole catalogue for each healthy edit.
+Initial/full-generation builds, import and recovery retain complete graph validation.
+Every query applies the view interval `valid_from <= g` and (`valid_to` absent or `valid_to > g`) to candidate
+points. Unit-text queries must also filter the payload `kind=unit` in both the candidate filter and `idf.corpus`;
+SourceCard name discovery uses payload `kind=source_card` in both. Apply the same interval and base source-selection
+predicate to `idf.corpus`; otherwise cards or ineligible old/new points change text-unit BM25 statistics. A
+pinned view fixes evidence eligibility, not numerical scores or a promise that
+a fresh query ranks identically: Qdrant may retain stale full-text statistics through update/delete/segment
+optimization. Continue therefore uses the window's saved result order; no recipe promises immutable backend
+ranking.
+
+### Fixed-delta recovery and uncertain Qdrant effects
+
+The pending delta is the only recovery record; each mutation has an ordered durable dispatch state/revision and
+exact target IDs. An effect is complete only after a terminal Qdrant response is durably recorded and its exact
+readback is verified. Before any possibly dispatched effect, restart may continue the same sealed delta. Once
+all effects are terminal, restart rolls that exact operation forward to the compare-and-commit step; it never
+reverses births or clears closures as a rollback path.
+
+A dispatched request with lost response, owner/process exit, cancellation, or uncertain dispatch remains
+unresolved. Matching readback does not prove the earlier writer stopped. Never retry, reverse, commit a later
+sequence, or clean the same physical collection while such a writer could still mutate it. For an in-place
+source delta, preserve the last committed `(PhysicalGenerationId, PublicationSeq = g)` as the current readable view:
+the unresolved close writes `valid_to = h` with `h > g`, which leaves the old `g` eligibility intact, and uncertain births
+at `h` remain invisible to it. Fence that physical generation against further mutation and cleanup, not reads
+of the committed view. If progress is needed, build the latest fixed desired corpus in a fresh never-reused
+`PhysicalGenerationId`; preserve the old collection and its unresolved-writer obligation until terminality is
+established. A late old effect can then touch only its quarantined collection. Source/wanted guard changes after
+effect dispatch likewise prevent committing a stale delta; rebuild the current desired inventory in a fresh
+physical generation after the dispatched effect is terminal or isolated. Keep the existing bounded
+recovery/backpressure policy and never kill the externally owned Qdrant process merely to claim a fence.
+
+### View pin and conservative cleanup order
+
+A committed view uses a persistent lock file
+`views/<PhysicalGenerationId>/<PublicationSeq>.lock`, created and file/directory-flushed before the CONTROL
+current-pointer commit. Readers never create view files. To pin `(p,g)`, a reader takes a short
+CONTROL read snapshot and reads the exact current physical generation and `g`; it opens the existing view file,
+takes a shared OS lock, then opens a fresh CONTROL read transaction to reread the cleanup floor. It may serve only
+if the lock succeeded, the fresh snapshot still names physical generation `p`, and `g >= floor[p]`; otherwise it
+drops the lock and first snapshot and retries the current view. The original read transaction—not a second read
+of “current”—backs the pinned evidence snapshot. The shared lock and snapshot remain with the request/window for
+as long as either may need old evidence or unseen candidate lookup. A sequence reset is permitted only when
+current has switched to a different never-reused physical generation; an old-generation pin that began before
+the switch but rechecks after it retries, while already-pinned windows remain valid.
+
+After commit of current `(p,c)`, first commit monotone `floor[p]=c`; only then enumerate older view files for
+`p` and attempt nonblocking exclusive locks. Never unlink a file that is locked shared, and never recreate/reuse
+an older pair. A reader that checked the old floor necessarily acquired its shared lock before cleanup's
+exclusive-lock pass; a reader that races after the floor commit rejects `g<c` and retries. A crash between
+current commit and floor commit only delays cleanup; recovery advances the floor before deleting. With the
+locked view sequences, let
+`oldest` be the smallest still-live sequence, or `c` when none remain. Delete only points with `valid_to <=
+oldest`. On a physical-generation switch, the old collection is retired as a whole after its existing pins drain;
+the new generation starts with its own floor 0 and sequence 0. This conservative floor is correct but may retain
+versions hidden from both the oldest and current
+views; that is storage amplification, not a snapshot-correctness failure. Do not claim exact live-set pruning.
+Cleanup failure retains points and retries later. A long-lived window intentionally retains its CONTROL read
+snapshot, view lock, Qdrant rows needed by that sequence, and source objects it can still expand. It has no
+hidden TTL ceiling; closing the window releases those pins. Report/observe the resulting retained-page/object
+cost rather than claiming bounded disk use under arbitrarily long windows.
+
+The view interval filter must also scope Qdrant `idf.corpus` along with the base source selection. Even then,
+BM25 numerical score/order is not immutable across segment updates/optimization; the view contract is exact
+eligibility and saved continuation order, not a fresh-query score snapshot.
 
 Vectors (W5) are written with `update_vectors`, which leaves the payload and therefore `valid_to` unchanged;
-never re-upsert a whole point to add vectors. Do not reinterpret an existing collection
-as the incremental profile or use custom per-source shards.
+never re-upsert a whole point to add vectors. Register the initial compatible named vector slot, and each later
+compatible slot, additively on the physical generation's Multi-vector collection with Qdrant `CreateVectorName`;
+the initial slot extends an empty vector-configuration map even when the lexical collection already has points. For
+a later profile, persist the exact slot/profile and pending publication operation before the request; require a
+terminal response, exact named-slot schema readback and a slot-readiness probe before switching published-view
+metadata. If that operation's effect is uncertain, keep the old `(PhysicalGenerationId, g)` profile selected
+and readable; do not publish the new slot/profile until its operation is resolved. The initial semantic-profile
+view likewise waits for slot readiness; existing lexical views remain served. A selected embedding profile/compatible named-vector slot is
+publication metadata: reserve unused `h > g` and commit `(PhysicalGenerationId, h)` even when no text points
+change. The new view binds one profile and slot; old views continue selecting their saved profile/slot. Additive
+slot registration leaves prior slots intact. Keep old model artifacts/slot data while current, pending work, or
+any live view-lock row references them. The existing paired view lock/snapshot is the profile lifetime guard;
+do not add a separate model-pin service. Retire old slot data only after those references drain. Adding vectors
+inside the selected profile can change hybrid coverage/order without changing point validity or PublicationSeq;
+the view does not freeze ranking, and lexical discovery remains available during coverage growth. An
+incompatible vector schema or any other physical profile change still requires a fresh physical generation.
 
 ## Commit/install gap and restart
 
 Durable current precedes publication/recovery acceptance. That boundary verifies the exact current
-collection/profile and complete evidence, opens the matching snapshot and reports visibility. Ordinary one-shot
+collection/profile and the applicable evidence proof: full graph for complete builds/recovery, or the guarded
+predecessor plus exact changed-source closure for a healthy delta. It opens the matching snapshot and reports visibility. Ordinary one-shot
 search pins that committed snapshot with bounded metadata checks, then validates returned bindings/objects.
 Missing/corrupt/conflicting returned bindings refuse a result, not empty success. A valid empty generation was
 accepted with explicit schema and complete inventory; a fresh unpublished root is a different state.
@@ -174,8 +294,11 @@ operation. Copied pending records must not mutate the original installation's ba
 <a id="view-lifetime-and-whole-generation-cleanup"></a>
 ## View lifetime and whole-generation cleanup
 
-One strong current Arc and weak retired views suffice. Queries clone current under a short lock; windows inherit
-that guard. Last drop wakes cleanup and does no I/O.
+One strong current Arc and weak retired views suffice for process-local ownership. Queries clone current under a
+short manager lock; windows inherit that guard and the cross-process shared
+`views/<PhysicalGenerationId>/<PublicationSeq>.lock` plus the matching CONTROL read snapshot. Last drop wakes
+cleanup and does no I/O. Long windows may pin old redb pages and object references as described above; there is
+no fixed TTL.
 
 RetiredCleanup names one exact whole collection. Delete only when it is not durable current, no pending/future
 build can target it, no live view/window uses it and no unresolved targetable attempt remains. All guards matter,
@@ -188,9 +311,11 @@ metadata only after its consumers are gone. Local object GC is separate stopped-
 
 ## Removal and verification
 
-Delete old floor/journal/proof machines, caller-supplied readback, daemon publication ledger, possible-writer
-platform, point reclaimer, raw pin registry and exclusive fixtures after callers move. Keep only concrete fixed
-pending input, current/evidence/cleanup metadata and the small view manager.
+Delete duplicate legacy floor/journal/proof machines, caller-supplied readback, daemon publication ledger,
+possible-writer platform, raw pin registry and exclusive fixtures after callers move. Keep the concrete
+monotone cleanup floor, fixed pending source delta/dispatch state, current/versioned evidence, bounded cleanup
+metadata and the small view manager; point deletion stays inside the actual publisher and has no separate
+reclaimer journal.
 
 After code run minimal locked Rust 1.98 check/Clippy for actual consumers. Focused connected cases cover initial/
 empty/gap builds, lost responses, conflict, commit/install crash, restart, dropped notifications, edit/removal,

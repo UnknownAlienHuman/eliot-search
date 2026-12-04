@@ -1,5 +1,11 @@
 # Working on immutable objects
 
-Use store_object/read_object for exact Source bytes and complete Prepared artifacts beneath PlainRootGuard.object_dir. Borrow the caller's bytes, preserve the 8 MiB Source bound, require the explicit Prepared allowance and independently verify final length/BLAKE3 before current-state installation. Use the existing root no-clobber publisher.
+Use the existing root no-clobber object publisher. V1 Source/Prepared objects remain readable; W3 adds a
+versioned segmented v2 object for streams of any representable length. Fixed segment and manifest-page sizes
+bound memory only, never the logical source, prepared artifact or corpus. Verify the manifest-root commitment,
+logical length and every consumed segment before installing current state.
 
-Do not open the mutable source pathname, start a writer transaction across object I/O, overwrite a conflicting object, create keys/ciphers/receipts, or delete prior immutable references. The connected daemon is the actual caller.
+Do not open the mutable source pathname, start a writer transaction across object I/O, overwrite a conflicting
+object, create keys/ciphers/receipts, or delete prior immutable references. GC/archive/import must traverse the
+v2 manifest object graph, and a corrupt/incomplete graph is retained/refused. The connected daemon is the actual
+caller.

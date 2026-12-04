@@ -3,15 +3,17 @@
 > Bounds on sources, objects, results, queries and time stated below describe current code. They are ceilings
 > that [W3](../../docs/implementation/README.md#w3) removes; do not keep or extend them. The 8 MiB frame stays as the transport page size.
 
-This binary is the MCP boundary, consuming search-provider-client directly. It
-does not execute the CLI, open CONTROL, initialize roots, publish, start Qdrant,
-or reinterpret the daemon's private u32-length protocol as MCP.
+This binary is the MCP boundary, consuming search-provider-client directly. Current code does not execute the
+CLI, open CONTROL, initialize roots, publish, or start Qdrant; it does not reinterpret the daemon's private
+u32-length protocol as MCP. W2 adds on-demand start of the packaged Qdrant through the existing daemon owner.
 
     eliot-search-mcp --data-root ROOT [--daemon PATH] [--qdrant-url URL]
 
 ROOT must be absolute. The default daemon is the sibling eliot-searchd executable.
-Only ranked operations require the configured loopback Qdrant URL. Native paths
-remain native arguments. Startup, initialize/discovery and tools/list open no root.
+Today ranked operations require the configured loopback Qdrant URL. W2 adds the packaged root-owned Qdrant
+when no URL override is supplied; an explicit `--qdrant-url` remains operator-owned connect-or-error and never
+falls back to a managed server. Native paths remain native arguments. Startup, initialize/discovery and
+tools/list open no root.
 
 ## Actual transport and tools
 
@@ -63,6 +65,11 @@ derived from the existing core request-frame byte ceiling, not a new corpus quot
 The nested query limit also defaults to 5. Unsupported selectors are not added to
 ranked Search.
 
+Current Exact `scope` is path/class metadata over the pinned root-wide source inventory. W4 adds stable
+CollectionId selection and membership-aware catalogue/Exact behavior; do not treat a collection display name,
+path or class as its identity, nor widen an unknown/empty membership filter. Current code has no named collection
+registry.
+
 ## Evidence, summary and saved source hints
 
 One-shot results include the entire actual validated Terminal: evidence items,
@@ -109,21 +116,22 @@ prove context savings.
 ## Ownership, cancellation and shutdown
 
 One ordinary joinable thread runs synchronous QueryClient calls outside Tokio's
-entered context. A fresh QueryClient/runtime and owned daemon are used per call;
+entered context. Current code creates a fresh QueryClient/runtime and owned daemon per call;
 the SDK validates the full reply, drains both output EOFs and observes child
 wait/reap before the tool result is produced. Tokio spawn_blocking is not used to
 construct QueryClient. The idle thread holds no root or child.
 
 One joined asynchronous window owner holds OwnedQuerySession only after explicit
 Open, services data and separate bounded Cancel control, and polls next_reply
-during idle expiry. One process-local window per configured root is admitted;
-other local rooted work refuses Busy rather than queuing unbounded work. Handles
+during idle expiry. Current code admits one process-local window per configured root;
+other local rooted work refuses Busy rather than queuing unbounded work. W3 removes the single-operation
+admission permit for concurrent read calls while preserving one writer/maintenance gate. Handles
 are opaque epoch-plus-sequence strings: w followed by 32 lowercase OS-random hex
 digits, a hyphen and the nonzero sequence. A new process/stdio connection obtains
 a fresh epoch before workers start. Handles have no durable/replay or RootId meaning.
 
 The original SDK window TTL is not renewed. Only an explicit window retains the
-root between tools. Close bypasses the data queue; Cancel does not impersonate
+root between tools today. Close bypasses the data queue; Cancel does not impersonate
 Close. MCP RPC cancellation/deadline/abandonment closes its window and awaits
 settled cleanup, whereas the explicit window_cancel tool preserves healthy
 context when the correlated core cancellation does so. SDK local command
@@ -152,6 +160,15 @@ completeness downgrade or fake partial success is produced. If even that error w
 the same ID cannot fit, the connection fails after product cleanup rather than
 emitting an oversized or malformed line.
 
+Current query and Exact literals arrive inline in one MCP JSON-RPC call and remain
+subject to that outer 16MiB cap. Planned W3d removes the semantic 4096-byte
+query/literal limit without raising the RPC cap: callers can use `query_ref`,
+`literal_ref` or a batch-manifest reference to already-retained text, which the
+common retained reader verifies and streams into staged provider request pages.
+The CLI accepts file/stream input for large payloads. These reference/input-page
+routes are not implemented tools or commands; they add no generic upload service
+and preserve the exact referenced ranges and request remainder.
+
 One ephemeral pending window-data delivery slot holds the real request ID and
 cleanup binding through the actual SDK send/flush. Further window data refuses
 MCP_WINDOW_DELIVERY_IN_FLIGHT while that response is outstanding; Cancel and Close
@@ -172,3 +189,34 @@ smallest locked check/strict Clippy for this bin, protocol/client and actual
 CLI/daemon consumers. Native MCP handshake/tool/evidence, Cancel/Close/TTL/EOF
 and client-registration qualification are separate execution evidence. This
 recipe does not claim those gates or installed client configurations passed.
+
+## Automatic freshness (planned W8)
+
+On a rooted MCP operation, W8 ensures one internal background mode of the same `eliot-searchd` executable is
+running while the caller holds shared root admission. `worker/start.lock` serializes launch; the worker owns
+exclusive `worker/owner.lock` for its full lifetime, including idle periods. Concurrent CLI/MCP launchers check
+that owner lock and exit if another incarnation owns it; they never attach to or inherit its pipes. This is
+distinct from W3's `writer.lock` and W2's `qdrant/start.lock`, and adds no MCP tool, public daemon command,
+socket or supervisor platform.
+
+The worker persists preparation/desired work in existing CONTROL, uses a bounded in-memory queue and periodic
+reconcile; queue pressure defers work in CONTROL rather than refusing corpus members. It holds the shared root
+only while applying a real batch and releases the root while idle; `worker/owner.lock` prevents a second poller.
+No active-client registry is required. It stays available after the
+initiating MCP call or connection exits until explicit stop or stopped-root maintenance. Maintenance acquires
+the exclusive root first, writes a stop request bound to this worker incarnation (which an idle worker can read
+without root access), then waits for verified process exit and lock release before stopping a verified owned
+Qdrant process. See the [central W8 contract](../../docs/implementation/README.md#w8) and
+[CLI owner recipe](../eliot-search/FUNCTIONS.md#root-owned-freshness-worker).
+
+W5 reuses the loaded embedding runtime in the root worker for corpus work and in the existing persistent MCP
+query worker for warm queries. One-shot CLI work stays cold-loaded. Model/profile compatibility and cached
+input identity belong to W5; there is no separate shared-model service. Current MCP still constructs a fresh
+QueryClient/runtime per call.
+
+W3/W4 results retain source failure distinctions. A path with no safely acquired body is a metadata-only
+catalogue item, never an empty text body or fabricated citation. If bytes were retained but representation is
+unsupported or preparation failed, the source card binds only that real Source ObjectRef and processing status;
+it still has no text excerpt or Read range. Acquisition failure, unsupported representation and preparation Gap
+remain separate. Partial inventory cannot prove absence or return a complete negative; current Index may abort
+on incomplete observation, while per-source status/publication is planned W3 behavior.

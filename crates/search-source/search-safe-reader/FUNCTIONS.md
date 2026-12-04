@@ -18,8 +18,10 @@ bins/eliot-searchd native_root_command::retain_file holds the current PlainRootG
 
 Retained-object readback verifies the stored bytes and does not establish that acquisition was stable; acquisition owns its handle-open and before/after conditions independently.
 
-No path parent is treated as an admitted root. No content is executed or decoded. The selected path is not reopened for retention. Source reconciliation and Git acquisition remain later work.
+No path parent is treated as an admitted root. No content is executed or decoded. The selected path is not reopened for retention. The current 8 MiB source ceiling is removed by W3 through streamed acquisition and segmented retained objects; keep the same opened-handle identity and before/after stability checks. Tree selection/reconciliation and publication belong to the daemon and W3/W8 owners, not this one-file reader.
+
+Git history is a separate W11 producer. The selected implementation uses the Rust `gix` library and does not require an installed Git executable or spawn a Git child. This safe-reader package owns neither Git acquisition nor child-process Git policy. Earlier concrete-executable/child-boundary notes are historical constraints on a discarded executable-based proposal, not the current selected design. Do not add alternate Git backends here.
 
 ## Failures
 
-SourceReadError reports a closed static code for missing/open failure, unsupported native identity, non-regular file, oversize input, allocation failure, changed handle, cancellation, deadline, or I/O. It carries no source path or body.
+`SourceReadError` reports a closed static code for missing/open failure, unsupported native identity, non-regular file, current oversize refusal, allocation failure, changed handle, cancellation, deadline, or I/O. It carries no source path or body. W3's streamed path must retain typed per-source failures and must not map failed/inaccessible bytes to an empty source.

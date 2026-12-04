@@ -81,6 +81,27 @@ behavior. The linked owner specifies compatible current-row decoding and explici
 re-preparation: repeating unchanged ordinary Index must not be claimed to upgrade cached v1 artifacts. Preserve old
 reads and the shared reader/marking path; do not introduce a second artifact store.
 
+## W3 streaming target
+
+The current `MaterializedText`/full encoded `Vec`, 64 KiB complete-unit maximum and fail-only input/output/line/
+unit/encoded ceilings are legacy implementation details. W3 changes the existing codec/writer to a paged segmented
+Prepared representation; it does not replace those constants with another source, line, record or byte maximum.
+Keep the current v1 decoder and artifact readable.
+
+Feed the line/unit scanner from the verified retained Source reader in bounded segments. Carry UTF-8 validation,
+CR/LF recognition and scalar-boundary state across segment edges. Track line number/start and current unit range,
+but do not keep a `Vec` of all lines or units. Prefer line breaks when the next unit boundary is chosen; when one
+line exceeds the internal working batch, split it at a UTF-8 scalar boundary and continue through its entire tail.
+The preferred unit bytes and segment/write batch sizes bound active buffers only. Every selected input byte remains
+in the Prepared representation, and every unit descriptor is written through the paged artifact writer.
+
+Publish the new Prepared ref only after all text segments and descriptor pages are complete and verified. A real
+I/O/allocation/deadline/encoding failure keeps the old current outcome and records the precise operation failure;
+unsupported binary/UTF-8 content remains the owner's explicit bound Gap. Do not turn `line too long`,
+`too many descriptors`, or `encoded artifact too large` into user-data refusals. Empty retained text remains a
+successful zero-unit representation. Structural outline records share this paging and status model; an outline
+record page is not a second unbounded in-memory collection.
+
 ## Verification
 
 After the designated lock-resolution handoff, run the smallest locked check/strict Clippy for both prep owners

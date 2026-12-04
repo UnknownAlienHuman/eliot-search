@@ -23,6 +23,13 @@ The [navigation path](../search-query/README.md#guide-outline-and-link-navigatio
 results with their actual view/binding checks. Current one-shot and session Search validation keep their existing
 meaning. Location metadata does not assert verified text; any returned quotation uses the common reader.
 
+W3d/W4/W5 replace the relevant validators with the [selected wire cutover](../search-provider-protocol/FUNCTIONS.md#selected-wire-cutover):
+independent publication/point identity, paged large requests/results, typed source locations, verified winning
+passage ranges, correlated memberships and explicit discovery/coverage state. Preserve complete-output progress
+and cancellation while staging request pages. A page-sized response must not preserve the old whole-search 64-hit
+or two-hits-per-source refusal. Keep session continuation distinct from an emitted standalone Read reference;
+do not claim these future variants exist in the three current methods above.
+
 The CLI explicitly calls enable_ctrl_c() before its query. Other callers leave signal handling disabled.
 The maintained Tokio listener is first polled and registered before child spawn, then the same pinned future
 remains in the existing I/O loop. A separate child process group routes terminal Ctrl-C through the parent

@@ -30,8 +30,10 @@ unsupported format and corrupt committed state.
 ## Layout and classification
 
 The root layout is root.lock, root.initializing, root.toml, objects/, and control/control.redb.
-[W3](../../../docs/implementation/README.md#w3) adds writer.lock and views/, and W2 adds qdrant/ (start lock,
-configuration and endpoint file; Qdrant storage stays outside the root).
+[W3](../../../docs/implementation/README.md#w3) adds writer.lock and `views/<PhysicalGenerationId>/` sequence-pin
+files. Worker ownership is introduced with W5 and completed by [W8](../../../docs/implementation/README.md#w8):
+worker/start.lock, worker/owner.lock and the worker-incarnation/stop marker used by stopped-root maintenance. W2 adds
+qdrant/ (start lock, configuration and endpoint file; Qdrant storage stays outside the root).
 The only owned temporary basenames are root.initializing.stage and root.toml.stage, in that same root.
 The committed manifest bytes are
 format = "eliot-plain-root"\nversion = 1\n. The owned init marker is
@@ -73,17 +75,49 @@ parses or copies database bytes; the control owner owns the guarded recovery cop
 
 ## Stable lock and initialization
 
-Use one stable root.lock, opened read/write without truncation and locked through std::fs::File::try_lock.
-Keep the file handle in PlainRootGuard until all stores and tasks close. [W3](../../../docs/implementation/README.md#w3)
-makes reads and Index take it with try_lock_shared, adds the exclusive writer.lock for Index and keeps the
-exclusive lock for initialization and stopped-root maintenance. The lock file is never replaced or
-unlinked. File existence, PID and lock-file contents do not establish ownership. This is cooperating-process
-exclusion in the selected private application directory, not a sandbox against malicious code running as the
-same account.
+Use one stable root.lock, opened read/write without truncation and locked through
+`std::fs::File::try_lock`/`try_lock_shared`. Keep each guard handle until the operation/view that depends on it
+has closed its stores and tasks. In W3, native readers and each writable CONTROL work batch hold the shared root
+lock; `writer.lock` serializes every source/preparation/catalogue/publication CONTROL writer, including
+foreground Index and worker batches. A user window keeps its shared root and view guards while it
+can still perform old-view candidate lookup or read referenced objects. Initialization, archive/import and
+stopped-root maintenance take the exclusive root lock. The lock file is never replaced or unlinked. File
+existence, PID and lock-file contents do not establish ownership. This is cooperating-process exclusion in the
+selected private application directory, not a sandbox against malicious code running as the same account.
+
+## W5/W8 worker lifetime and stopped-root maintenance
+
+The one background worker owns `worker/owner.lock` exclusively for its process lifetime, including idle wait.
+The stable owner lock prevents a second local worker; it does not imply that an idle worker holds the root lock.
+After shared-root admission and exclusive owner-lock acquisition, the worker publishes a fresh random 128-bit
+incarnation token in `worker/incarnation`; this file is a stop-target value, not proof of ownership. Worker
+launch validates the worker directory and claims owner.lock before dropping the root guard while idle. A new
+worker must pass shared-root admission before taking owner.lock, so it cannot start while maintenance owns the
+root exclusively.
+
+For one work batch, the worker checks its incarnation-bound stop marker before admission, takes shared root.lock,
+then exclusive writer.lock, opens CONTROL in SingleWriter mode and performs one bounded batch. Release locks in
+reverse order after CONTROL and object/backend work for that batch closes. Foreground Index, Retain, Prepare and
+selection/source-registration writers follow the same root-then-writer order without taking the worker owner
+lock. No worker waits idle while holding root.lock or writer.lock.
+Root admission uses nonblocking `try_lock_shared`; if maintenance owns the root, return to the stop-check loop
+instead of blocking inside lock acquisition after a stale pre-admission stop check.
+
+Stopped-root maintenance acquires exclusive root.lock, which drains active batches. While holding it, read the
+active worker incarnation and publish exact bytes `stop-v1:<incarnation>` in `worker/stop`. The idle worker
+checks this marker before its next shared-root admission and exits only when it matches its own incarnation; a
+stale marker for another incarnation never stops a new worker. Maintenance waits for verified worker exit or
+successful exclusive acquisition of owner.lock before stopping Qdrant and touching stores.
+Because new launches require shared root admission, none can enter during this interval. Marker/worker state
+does not create a second owner-epoch or lease system; it is a stop signal for the existing worker process.
+Remove the matching incarnation file as the worker exits. Clear only the exact stop marker after the worker has
+exited and maintenance completes. Unknown marker bytes fail closed.
 
 Explicit initialization accepts only an absent/empty directory or a recognized empty incomplete layout. It
 creates/acquires the stable lock, reclassifies while holding it, publishes the exact init marker, creates the
-empty object directory, and calls initialize_plain_control with the original deadline and cancellation flag.
+empty object directory and, as their selected stages land, stable writer.lock, empty views/ and worker/
+directories and worker/owner.lock, then calls
+initialize_plain_control with the original deadline and cancellation flag.
 The control owner closes and reads back its format metadata. Before the manifest, the root rechecks unfinished
 state under root.lock and uses the bounded emptiness probe. Only then does it publish root.toml last.
 
@@ -154,23 +188,31 @@ reset, populated-root adoption or original-backend cleanup.
 
 ## Open and shutdown
 
-Open accepts only Current, acquires the existing lock without creating a file, and reclassifies under that lock
-before returning the guard. Stores open afterward and must close before the guard drops. There is no
-root-directory file handle, custom NT path, ancestor lock graph or silent legacy fallback.
+Open accepts only Current, acquires the required shared or exclusive lock without creating lock files, and
+reclassifies under that lock before returning the guard. Stores open afterward and must close before the guard
+drops. There is no root-directory file handle, custom NT path, ancestor lock graph or silent legacy fallback.
 
 ## Guarded writable open
 
 open_plain_with_recovery expresses repair permission, not an Index-specific constructor or routing wrapper.
-Its current consumer is Index, including watch's owned Index children. It validates the existing layout,
-takes root.lock and revalidates before any writable engine open. Ordinary read-only open/inspection/query
-continue through their non-repairing paths and can return NeedsRepair.
+Its current consumer is Index, including watch's owned Index children. W3 healthy Index first takes shared
+root.lock and exclusive writer.lock, then uses non-repairing CONTROL inspection and SingleWriter open. Ordinary
+read-only search/window opens stay under shared root.lock and never repair. Initialization and stopped-root
+savepoint/incomplete-state probes remain exclusive because those CONTROL operations are not supported by a
+multi-process SingleWriter handle.
 
-On NeedsRepair, the root owner supplies an owned anonymous temporary file outside the root to
+If the healthy shared Index path observes NeedsRepair, it closes CONTROL and every store handle, releases
+writer.lock and then shared root.lock; it never attempts an in-place lock upgrade. It next takes exclusive
+root.lock, revalidates the root and CONTROL state, and only then calls the guarded repair path. The root owner
+supplies an owned anonymous temporary file outside the root to
 [recover_plain_control](../../search-control-redb/FUNCTIONS.md#guarded-engine-recovery). CONTROL validates
 recovery/integrity and application format on that copy, rechecks the original, then recovers/clean-closes/
 inspects the original through maintained redb. No candidate bytes are copied back, no root is reset and no
-unknown/corrupt/unsupported format is initialized. The guard and original deadline/cancellation remain live.
-This capability is not incomplete-initialization repair, source reconciliation or an alternate root lifecycle.
+unknown/corrupt/unsupported format is initialized. Close CONTROL and drop exclusive root ownership after
+successful revalidation. Reacquire shared root.lock then writer.lock in normal order, revalidate again, and
+reopen CONTROL as SingleWriter before Index proceeds. If the root/format changed or NeedsRepair remains,
+fail closed; keep the caller's original deadline/cancellation across every release/reacquire. This is not
+incomplete-initialization repair, source reconciliation or an alternate root lifecycle.
 
 ## Crate surface and physical removal
 
