@@ -71,8 +71,12 @@ bundled query is not edited. The query below compiles as written against tree-si
 Pair each match with the bundled query's capture of the same `function_item` node by the definition range; the
 merged OUTLINE record keeps both observed roles and gains `owner_type_start/end` (the `type` node, so `Foo<T>` or a
 path stays as written) and `owner_trait_start/end` (NONE for an inherent impl). The owner text is read from the
-representation at Inspect time, never stored. Role bits: `definition.function` bit 0, `definition.method` bit 1,
-`definition.class` bit 2, `definition.interface` bit 3, `definition.module` bit 4, `definition.macro` bit 5. `parent` stays the lexically enclosing definition record. A method in
+representation at Inspect time, never stored. Role bits (the codec's OUTLINE `roles`, and the role names Inspect
+shows): `definition.function` bit 0 `function`, `definition.method` bit 1 `method`, `definition.class` bit 2 `class`
+(Rust: struct, enum, union and type alias), `definition.interface` bit 3 `interface` (Rust: trait),
+`definition.module` bit 4 `module`, `definition.macro` bit 5 `macro`, `definition.type` bit 6 `type` (grammars whose
+query captures it; Rust's bundled query has none), any other `@definition.*` capture bit 15 `other`; bits 7–14 stay
+zero. An inherent `impl Foo` is a `reference.implementation` whose name is the type itself. `parent` stays the lexically enclosing definition record. A method in
 a trait definition has no `impl` owner (its `parent` is the trait). Nested/macro-generated impls are only as
 visible as the syntax tree shows.
 Add further narrow captures only when a task needs missing context; do not promise a full outline from tags.

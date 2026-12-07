@@ -88,6 +88,7 @@ These files do not exist yet. Each program creates its own under the name below 
 | `bins/eliot-searchd/src/managed_qdrant.rs`, `bins/eliot-searchd/src/win32.rs` | W2 (win32 also W8) | [managed Qdrant](../runtime/QDRANT_NATIVE_WINDOWS.md#win32-boundary) |
 | `bins/eliot-searchd/src/scan_staging.rs` | W3b | [source family](../../crates/search-source/README.md) |
 | `bins/eliot-searchd/src/published_delta.rs`, `crates/search-control-redb/src/publication/delta.rs` | W3c | [CONTROL](../../crates/search-control-redb/FUNCTIONS.md) |
+| `bins/eliot-searchd/src/components.rs` | first of W2, W5, W7 | [package components](../../integrations/eliot-search/README.md#package-components) |
 | `bins/eliot-searchd/src/embedding.rs` | W5 | [code locations](../../crates/search-prep/README.md#producer-code-locations) |
 | `search-unitizer/src/prepared/codec2.rs`, `search-unitizer/src/structure/markdown.rs` | W6 (codec 2 is shared by W6, W7, W9–W11) | [code locations](../../crates/search-prep/README.md#producer-code-locations) |
 | `bins/eliot-searchd/src/pdf_extract.rs`, `bins/eliot-searchd/src/owned_child.rs` | W7 (owned_child also W10) | [code locations](../../crates/search-prep/README.md#producer-code-locations) |
