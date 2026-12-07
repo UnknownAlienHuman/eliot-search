@@ -100,7 +100,7 @@ Root entries (`classify_committed_root_layout` ALLOWED, plain_root.rs:648, is to
 | objects/ | dir | now | initialize_plain | exclusive root |
 | control/control.redb | dir + file | now | initialize_plain (via search-control-redb) | exclusive root |
 | writer.lock | empty file | W3a | always lazily: the first `open_plain_writer*` on a Current root creates it with `create_new`, `AlreadyExists` then opens. `initialize_plain` never creates it, so the incomplete-initialization layout (plain_root.rs:817) is unchanged | shared root; creation is idempotent so no exclusive upgrade is needed |
-| views/ and views/<PhysicalGenerationId hex16>/<PublicationSeq decimal>.lock | dir, empty files | W3a/W3c | the publisher creates each pair file before committing that `(p,g)`; readers never create | shared root + writer.lock |
+| views/ and views/<PhysicalGenerationId hex16>/<PublicationSeq decimal>.lock | dir, empty files | W3a/W3c | [view lock files](#view-lock-files): the publisher creates each pair file before committing it | shared root + writer.lock |
 | qdrant/ | dir: `endpoint`, `config.yaml`, `start.lock`, `server.log`, `server.log.1` | W2 | the first managed start; formats in [Managed Qdrant files](#managed-qdrant-files) | shared root + `qdrant/start.lock` (exclusive root before W3a) |
 | worker/ | dir: `start.lock`, `owner.lock`, `incarnation`, `stop` | W8 (W5 introduces) | first worker launch | shared root |
 
@@ -174,7 +174,7 @@ acquires an earlier lock while holding a later one.
 | 2 | writer.lock | exclusive, one `try_lock` (not polled) | W3a: the whole guard lifetime of `open_plain_writer*`: Retain, Prepare, publish-prepared, selection/registration, a worker batch; Index holds it for the whole run | `PlainRootError::WriterBusy`, code `writer_busy`, immediate; no queueing |
 | 3 | worker/start.lock | exclusive, polled | while a launcher checks `owner.lock` and, if free, spawns the worker and waits for `worker/incarnation`; also while a status probe tests `owner.lock` | the next holder re-checks `owner.lock`; a locked `owner.lock` means a live worker and nothing is spawned |
 | 4 | qdrant/start.lock | exclusive | only while a client verifies, ports-allocates, spawns and waits for readiness of the managed server | the client polls until it can lock, then re-reads `qdrant/endpoint` and probes it: a ready, identity-proven server is used and nothing is spawned |
-| 5 | views/<p>/<g>.lock | shared (reader pin), exclusive try (publisher cleanup) | a pinned view | cleanup skips it; a reader never creates the file |
+| 5 | views/<p>/<g>.lock | shared (reader pin), exclusive try (publisher cleanup) | a pinned view | cleanup skips it ([view lock files](#view-lock-files)) |
 | - | worker/owner.lock | exclusive, process lifetime of the worker only | idle and running worker | a second launcher finds it locked and exits |
 
 `qdrant/start.lock` is never taken without root.lock, and maintenance holds root.lock exclusive before it takes
@@ -182,6 +182,20 @@ acquires an earlier lock while holding a later one.
 serialized: the second gets `ROOT_BUSY`, retries when the first exits and reads the saved `qdrant/endpoint`
 instead of starting a server (uncontended start.lock). After W3a two clients holding shared root contend only on
 `qdrant/start.lock`: the loser waits, re-reads the endpoint the winner wrote and joins the same server.
+
+<a id="view-lock-files"></a>
+### View lock files (one rule for W3a and W3c, in either order)
+
+| Part | Rule |
+|---|---|
+| File | `views/<PhysicalGenerationId as 16 lowercase hex>/<PublicationSeq decimal>.lock`, empty |
+| Publisher creates | Before every current-pointer commit, the publisher creates (`create_new`; an existing file is fine) and flushes the file and its directory for the pair it is about to commit: `commit_generation` for `(p, 0)`, the W3c delta commit for `(p, h)`. Whichever of W3a and W3c lands first adds the `(p, 0)` creation; W3c adds the delta one |
+| Reader pins | A reader that captured pair `(p, g)` opens that file, takes a shared lock, and rechecks in a fresh CONTROL transaction that `p` is current and `g >= floor_seq[p]` (0 when `p` has no `physical_generations` row); otherwise it releases and retries from the current pointer. If the file is missing (a root whose current pair predates this rule), the reader creates it with `create_new` first; a stray file for an old pair fails the recheck and is removed by the next cleanup. Before W3a the reader may skip the lock: it holds the exclusive root, so no publisher runs concurrently |
+| Publisher cleans up | After its commit, the publisher tries an exclusive lock on every older file of the current `p` and every file of a retired `p`, and deletes each one it locks. `floor_seq[p]` becomes the lowest seq whose file stayed locked, or the new current seq when none did. Closed points and rows with `valid_to <= floor_seq` may then be deleted. A retired collection is deleted only after all of its view files are gone |
+
+The rule works without W3a: no reader holds a shared lock, so cleanup locks every older file and the floor equals
+the current seq. It works without W3c: every commit is a fresh `(p, 0)`, and cleanup decides when an old
+generation's last pin is gone.
 
 After W3c's complete published-row audit and cutover, a window keeps those root/view guards while CONTROL read
 transactions are limited to one lookup page and closed before external work. W3a retains its existing long

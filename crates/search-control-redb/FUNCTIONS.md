@@ -482,7 +482,7 @@ Query point resolution checks the full persisted ID and its exact evidence/sourc
 build/recovery acceptance validates the full graph; healthy deltas use the predecessor and changed-source proof
 above. An ordinary query only reads bounded headers and returned-point evidence.
 
-The view pin is `(PhysicalGenerationId, PublicationSeq)`. A reader locks the pre-created pair path
+The view pin is `(PhysicalGenerationId, PublicationSeq)`, under the [view lock files](../search-runtime/search-runtime-owner/FUNCTIONS.md#view-lock-files) rule. A reader locks the pair path
 `views/<PhysicalGenerationId>/<PublicationSeq>.lock` before rechecking that the physical generation is still
 current and its cleanup floor in a new read transaction; it retains the original RO snapshot that backed that
 sequence. A publisher commits the current pair before advancing that generation's floor. It then attempts
@@ -531,7 +531,7 @@ from them and need no ID pages.
 | Table | Key | Value |
 |---|---|---|
 | `publication_state` (key `b"v1"`) | unchanged | JSON `State` with `version: 2`. W3c changes `decode_state` (publication.rs:336, today refusing `version != 1`) to accept 1 and 2; an older binary refuses version 2 there. New fields: `current_seq: u64` and `current_wanted_revision: u64` (absent in version 1: `0` and `current.wanted_revision`). The current pair is `(current.sequence, current_seq)`; `CorpusCapture::current_matches` compares `current_wanted_revision`. `pending: Option<Pending>` with `enum Pending { Build(PendingGeneration), Delta(PendingDelta) }`; version 1 `pending` reads as `Build`. `Generation` stays the immutable identity of the seq-0 build |
-| `physical_generations` (new) | `p u64` | `[1] ‖ JSON PhysicalGeneration { profile: String, reserved_seq: u64, floor_seq: u64, next_point_ordinal: u64, source_count: u64, name_unit_count: u64, body_unit_count: u64, relation_count: u64, role: "current" or "retired", hosted_by: [u8; 16], stop_mark: StopMark }` (`deny_unknown_fields`; `StopMark` as in [W2 fields](#managed-server-stop-fields)). Written by `commit_generation` for every build whose profile contains `validity1`; no row = legacy Stage-2 profile, which never receives a delta |
+| `physical_generations` (new) | `p u64` | `[1] ‖ JSON PhysicalGeneration { profile: String, reserved_seq: u64, floor_seq: u64, next_point_ordinal: u64, source_count: u64, name_unit_count: u64, body_unit_count: u64, relation_count: u64, role: "current" or "retired", hosted_by: [u8; 16], stop_mark: StopMark }` (`deny_unknown_fields`; `StopMark { state: u8, server_id: [u8; 16], process_creation: u64 }` with the meaning of the [W2 fields](#managed-server-stop-fields): state 0 none, 1 stopped-verified). Before W2 lands, W3c writes `hosted_by` = 16 zero bytes (an explicit `--qdrant-url` server, never stopped by ELIOT) and `stop_mark` = `{state: 0, server_id: zeros, process_creation: 0}`; W2 fills them for managed servers. Written by `commit_generation` for every build whose profile contains `validity1`; no row = legacy Stage-2 profile, which never receives a delta |
 | `generation_sources` | `p ‖ source_id 16` (legacy, 24 bytes); `p ‖ source_id 16 ‖ valid_from u64` (32 bytes) in `validity1` generations | 32-byte keys: `[2] ‖ valid_to u64 (u64::MAX = open) ‖ range_count u8 ‖ (kind u8, start u64, end u64) x range_count ‖ the existing encode_source bytes`. kind 1 = body; W4 adds 2 = name and W10 3 = relation with the same layout |
 | `generation_evidence` | `p ‖ point_id 16` (unchanged) | 160 bytes = legacy Body, valid from 0, open. W3c writes `[2] ‖ valid_from u64 ‖ valid_to u64 (u64::MAX = open) ‖ tag u8 (1 = Body) ‖ the existing 160-byte body evidence` (178 bytes). W4 defines tag 2 (Name) |
 | `generation_pages` | `p ‖ page u64` | unchanged; written by complete builds only |
@@ -585,15 +585,15 @@ called from `publish` (published_corpus.rs:743).
    IDs (`valid_to = h`). After each terminal return, clear `in_flight` and count the acknowledgement.
 7. **Readback.** Retrieve every inserted ID (payload `valid_from = h`, no `valid_to`, the expected `source_key`)
    and every closed ID (`valid_to = h`). Any difference keeps the pending delta unserved.
-8. **Commit.** In one short transaction, compare `State.current` and `current_seq` with `(p, g)`,
+8. **Commit.** First create and flush `views/<p>/<h>.lock` ([view lock files](../search-runtime/search-runtime-owner/FUNCTIONS.md#view-lock-files)). Then, in one short transaction, compare `State.current` and `current_seq` with `(p, g)`,
    `current_revision`, and `pending` with this `PendingDelta` including `operation_revision`. Set
    `current_seq = h` and `current_wanted_revision = captured_wanted_revision`, apply the count deltas to
    `physical_generations[p]`, clear `pending`, and increment `current_revision`. The current wanted revision is
    not compared here: once effects are dispatched, the sealed delta rolls forward under its captured guards, and
    the next Index sees `current_matches() == false` and builds the next delta.
 9. **After commit.** Delete `generation_delta_pages(p, h, *)` in bounded transactions.
-10. **Cleanup.** The floor is the lowest seq still locked under `views/<p>/` (W3a's view locks), or `h` when W3a
-    has not landed, because then no reader can hold a view while a writer runs. Store it as `floor_seq`. Call the
+10. **Cleanup.** Run the [view lock files](../search-runtime/search-runtime-owner/FUNCTIONS.md#view-lock-files) cleanup: it deletes every older view file it can lock and sets `floor_seq` to the lowest seq still locked, or `h` (without W3a, always `h`).
+    Store `floor_seq`. Call the
     bridge's `delete_closed_points(collection, floor)` (Delete with filter `valid_to <= floor`, wait=true; a
     failure leaves the points and is retried after the next publication). Then delete the source and evidence
     rows with `valid_to <= floor` in bounded transactions. Nothing eligible at a seq `>= floor` is touched.

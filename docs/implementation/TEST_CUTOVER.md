@@ -349,16 +349,26 @@ exits. `PeakWorkingSet64` is the OS's lifetime peak for the process, so the last
 recorded value:
 
 ```powershell
-$cli = Start-Process eliot-search -ArgumentList $IndexArgs -PassThru -NoNewWindow
-$null = $cli.Handle   # keeps the handle so ExitCode is available after exit
-$peak = 0
-while (-not $cli.HasExited) {
+function Get-DaemonChild($cli) {        # the eliot-searchd child of a running eliot-search process
   Get-CimInstance Win32_Process -Filter "ParentProcessId=$($cli.Id) AND Name='eliot-searchd.exe'" |
-    ForEach-Object { $p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
-                     if ($p) { $peak = [Math]::Max($peak, $p.PeakWorkingSet64) } }
-  Start-Sleep -Milliseconds 200
+    ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
 }
-"eliot-searchd peak working set: {0:N0} bytes, exit {1}" -f $peak, $cli.ExitCode
+function Start-Cli([string[]]$ArgumentList) {   # values must not contain spaces
+  $cli = Start-Process eliot-search -ArgumentList $ArgumentList -PassThru -NoNewWindow
+  $null = $cli.Handle                   # keeps the handle so ExitCode is available after exit
+  $cli
+}
+function Measure-DaemonPeak([string[]]$ArgumentList) {
+  $cli = Start-Cli $ArgumentList
+  $peak = 0
+  while (-not $cli.HasExited) {
+    Get-DaemonChild $cli | ForEach-Object { $peak = [Math]::Max($peak, $_.PeakWorkingSet64) }
+    Start-Sleep -Milliseconds 200
+  }
+  "eliot-searchd peak working set: {0:N0} bytes, exit {1}" -f $peak, $cli.ExitCode
+}
+# for example:
+Measure-DaemonPeak @('index', "$Base\tree100000", '--data-root', $RTree, '--qdrant-url', $Q)
 ```
 
 Record both values of each pair (10,000/100,000 files; 128 MiB/1 GiB) with the result. They are observations,
@@ -382,7 +392,7 @@ prints exactly `{"operation":"index","state":"refreshed"}`.
 
    The search's first item names `...\d099\f099999.txt` in its source info.
 
-2. **Read back the end of the 1 GiB file.** Without W1 there are two reads, Exact and expansion:
+2. **Read back the end of the 1 GiB file.** Without W1 there are three reads: decoded Exact, raw Exact and session expansion.
 
    ```powershell
    eliot-search exact --decoded-utf8 --literal "b1023-l32767" --limit 1 --data-root $RBig
@@ -498,9 +508,16 @@ function Save-Points($path) {           # every point ID with its source_key and
    else changed, only that source's insert and close pages were dispatched. A second `index` with no edit leaves
    `Save-Points` output identical.
 2. **No mixed view after a kill during dispatch.** Append `"bulk marker w3-bulk"` to all 1,000 files in
-   `tree100000\d042`. Start `index` with `Start-Process -PassThru`, poll `Count-Points $born` every 100 ms, and
-   as soon as it exceeds its value before the run, run `Stop-Process -Id <eliot-searchd child id> -Force` (find
-   the child as in the working-set script). Then:
+   `tree100000\d042`. Then, with the helpers from the working-set script:
+
+   ```powershell
+   $before = Count-Points $born
+   $cli = Start-Cli @('index', "$Base\tree100000", '--data-root', $RTree, '--qdrant-url', $Q)
+   while (-not $cli.HasExited -and (Count-Points $born) -le $before) { Start-Sleep -Milliseconds 100 }
+   if (-not $cli.HasExited) { Get-DaemonChild $cli | Stop-Process -Force }
+   ```
+
+   Then:
    - Before any rerun, `search --query "w3-bulk"` returns no item: the inserted points have `valid_from = h`,
      and the committed view `g` filters them out.
    - Rerun `index`. It prints `refreshed`, and `search --query "w3-bulk" --limit 64` returns d042 files only. Record

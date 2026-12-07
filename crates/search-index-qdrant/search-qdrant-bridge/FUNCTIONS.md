@@ -301,9 +301,59 @@ them unchanged.
 | Profile | Point fields | `PointInput` (model.rs:102-110) |
 |---|---|---|
 | `text1` (today's legacy collections) | `retrieval_text`, `source_id`, and `source_class` in classified generations (codec.rs:55-70) | unchanged |
-| `text1+validity1` (W3c, before W4) | `retrieval_text`, `kind = "body"`, `source_key`, `valid_from`, `valid_to` once closed, and `source_class` exactly as in classified `text1` generations. `source_id` is replaced by `source_key`; there are no name points yet | adds `source_namespace_id: SourceNamespaceId` beside `source_id`, from which the codec writes `source_key` = lowercase hex of the 16 namespace bytes ‖ 16 source bytes (no new type); adds `kind` and `valid_from`; `source_class` stays |
-| `+scope1` (W4) | adds `name` points with `name_text`, and `scope_set_id`, `source_locator_key`, `candidate_bucket` on every point; drops `source_class` (class comes from the pinned membership pages) | adds the W4 fields; `source_class` is `None` |
-| `+relation1` (W10) | adds `relation` points with the relation fields above | adds the relation fields |
+| `text1+validity1` (W3c, before W4) | `retrieval_text`, `kind = "body"`, `source_key`, `valid_from`, `valid_to` once closed, and `source_class` exactly as in classified `text1` generations. `source_id` is replaced by `source_key`; there are no name points yet | `source_namespace_id` (the codec writes `source_key` = lowercase hex of the 16 namespace bytes ‖ 16 source bytes), `valid_from`, `PointBody::Body`; `source_class` stays |
+| `+scope1` (W4) | adds `name` points with `name_text`, and `scope_set_id` and `source_locator_key` on every point; drops `source_class` (class comes from the pinned membership pages) | `scope: Some(ScopeInput)`, `PointBody::Name`; `source_class: None` |
+| `+bucket1` (W3d) | adds `candidate_bucket` on every point, computed by the codec from `id` | no new field |
+| `+relation1` (W10) | adds `relation` points with `name_text` (the target name) and the relation fields above | `PointBody::Relation(RelationInput)` |
+
+**Input shape.** The first program that needs more than today's fields replaces `PointInput` (model.rs:102-110)
+with this shape; each later program fills its own parts. The codec (codec.rs:55-70) takes the generation's token
+set, the same value `create_generation` received, and writes exactly the fields of the per-profile table. Every
+`Some` or present value below is written under the payload key of the same name in the payload table; `None`
+writes nothing.
+
+```rust
+pub struct PointInput<'a> {
+    pub id: [u8; 16],
+    pub source_namespace_id: SourceNamespaceId, // -> `source_key` (validity1/scope1)
+    pub source_id: SourceId,                    // -> `source_id` (text1 only) and `source_key`
+    pub source_class: Option<SourceClass>,      // -> `source_class` (until scope1)
+    pub valid_from: u64,                        // -> `valid_from` (validity1); complete builds pass 0
+    pub scope: Option<ScopeInput<'a>>,          // scope1
+    pub body: PointBody<'a>,                    // -> `kind`
+}
+pub struct ScopeInput<'a> { pub scope_set_id: u64, pub source_locator_key: &'a str }
+pub enum PointBody<'a> {
+    Body { retrieval_text: &'a str },           // kind "body"
+    Name { name_text: &'a str },                // kind "name" (scope1)
+    Relation(RelationInput<'a>),                // kind "relation" (relation1); no `retrieval_text`
+}
+pub enum RelationKind { Link, Citation, Definition, Reference, Call, Implementation, Import, Commit } // snake_case
+pub enum RelationBinding { NameResolved, GraphResolved, Unbound }                                    // snake_case
+pub struct RelationInput<'a> {
+    pub name_text: &'a str,                     // target name, lexical name lane
+    pub relation_kind: RelationKind,
+    pub relation_producer: &'a str,
+    pub binding: Option<RelationBinding>,       // None for citation and commit
+    pub strategy: Option<&'a str>,              // graph_resolved only
+    pub confidence: Option<f64>,                // graph_resolved only (per-mille / 1000)
+    pub prepared_ref: &'a str,                  // r1:...
+    pub range_start: u64,
+    pub range_end: u64,
+    pub target_key: &'a str,
+    pub target_source_key: Option<&'a str>,
+    pub fragment: Option<&'a str>,
+    pub path_key: Option<&'a str>,              // commit
+    pub blob_id: Option<&'a str>,               // commit
+    pub cited_ref: Option<&'a str>,             // citation
+    pub cited_start: Option<u64>,               // citation
+    pub cited_end: Option<u64>,                 // citation
+    pub ordinal: Option<u64>,                   // citation
+}
+```
+
+`valid_to` is never part of the input; `close_points` sets it. `candidate_bucket` is computed from `id`
+(`bucket1`).
 
 `source_class` keeps today's keyword index (schema.rs:13) wherever it is present, so the current class-lane
 scoring works unchanged until W4. verify_points compares `source_key`, `kind`, `valid_from`, `valid_to` and, when
@@ -430,7 +480,7 @@ navigation. Pack ready ordinary lane/probe tasks in one bounded batch and retain
 each subquery keeps its own query/filter. Group calls remain separate. Preserve lane/rank provenance and query-window/selector/batch
 identity. Never infer a contributing signal from Qdrant's already-fused score. An all-short group batch triggers
 the window owner's same-filter raw-point saturation probe before an interval can end; that probe has its own
-ranks/batch, because [the pinned group driver](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/shard/src/grouping/driver.rs)
+ranks/batch, because [the group driver (v1.20.0 source)](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/shard/src/grouping/driver.rs)
 spends only finite collect/fill rounds. Neither short groups nor short ANN nominations prove corpus absence.
 
 ## Scope and IDF
@@ -465,11 +515,18 @@ payloads and earlier vector slots intact.
 
 ### W5 named vector slots
 
-Stage 2 creates a vectorless collection whose Qdrant `VectorsConfig` is `Multi(empty)`. For the first semantic
-profile, and for every later model profile, register a distinct named slot with the pinned Qdrant 1.20 client
-`CreateVectorNameRequest` / `DenseVectorCreationConfig` (`create_vector_name`), not `UpdateCollection.vectors_config`.
-The Qdrant 1.20.0 server applies `CreateVectorName` by inserting the named definition into `VectorsConfig::Multi`;
-adding a dense slot to an empty map is supported. A `Single` config is the different unnamed-vector case and is
+**Starting state.** Today's create request sends no vectors config at all: `schema::create_collection` leaves
+`vectors_config` as `None` (the bridge test at tests.rs:90 asserts `is_none()`). The server then holds its default,
+an empty named-vector map (in the inspected v1.20.0 source). Collection readback shows that map either as an absent `vectors_config` or as an empty
+`ParamsMap`, and `schema::verify` accepts exactly those two forms (schema.rs:88-91). W5 starts from that state on
+every existing collection, populated or not.
+
+For the first semantic profile, and for every later model profile, register a distinct named slot with the Qdrant
+Rust client's `CreateVectorNameRequest` / `DenseVectorCreationConfig` (`create_vector_name`), not
+`UpdateCollection.vectors_config`. In the server source inspected at tag v1.20.0, `CreateVectorName` inserts the
+named definition into `VectorsConfig::Multi`, and adding a dense slot to an empty map is supported. The
+populated-collection case remains the required executed check in the evidence table below. After the slot exists,
+`schema::verify` must accept a `ParamsMap` that holds exactly the registered slots. A `Single` config is the different unnamed-vector case and is
 also converted to a named map while preserving its existing slot. See the server's
 [`add_vector_to_config`](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/collection/src/collection/vector_name_schema.rs)
 and [`VectorsConfig`](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/collection/src/operations/types.rs), plus
@@ -485,7 +542,7 @@ parameters and verify readback: scalar int8 (quantile 1.0, Cached), original vec
 or data quotas; the donor chooses its documented thread count when zero is selected. Do not use deprecated
 on_disk/always_ram fields. Multivectors do not support inline vector storage.
 
-Pinned Qdrant 1.20 has [filtered multivector HNSW](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/segment/tests/integration/multivector_filtrable_hnsw_test.rs)
+The Qdrant server source (tag v1.20.0, inspected) has [filtered multivector HNSW](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/segment/tests/integration/multivector_filtrable_hnsw_test.rs)
 and [quantized multivector HNSW](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/segment/tests/integration/multivector_quantization_test.rs).
 Do not disable the main graph (`m=0`) based on the course's broader ColBERT advice or claim MaxSim always scans.
 Conversely, [dispatch](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/segment/src/index/hnsw_index/hnsw/read_view/dispatch.rs)
