@@ -16,22 +16,68 @@ query state or lifecycle ledger.
         -> Result<PlainRootGuard, PlainRootError>
     discard_incomplete_plain(&Path, Instant, &AtomicBool)
         -> Result<(), PlainRootError>
-    open_plain_writer(&Path, Instant, &AtomicBool)             // W3a, planned
+    open_plain_writer(&Path, Instant, &AtomicBool)                     // W3a
+        -> Result<PlainRootGuard, PlainRootError>
+    open_plain_writer_with_recovery(&Path, Instant, &Arc<AtomicBool>)  // W3a, Index only
         -> Result<PlainRootGuard, PlainRootError>
 
 Each call receives the caller's original absolute deadline and cancellation flag. The private operation context
 passes those same values to every helper and to search-control-redb. There is no public context, deadline reset,
 key, profile, settings or external initialization identifier.
 
-Today `open_plain` takes the exclusive root lock. W3a changes it to shared root admission (readers: Search, Exact,
-Read, windows, Retain/Prepare captures) and adds `open_plain_writer`: shared root.lock, then a nonblocking
-exclusive `writer.lock`, failing with `WRITER_BUSY`; the returned guard keeps both handles until dropped and is the
-only value `ControlWriter::open` and the standalone CONTROL writers accept. Callers that must switch from
-`open_plain` to `open_plain_writer`: native_root_command.rs:164 (`retain_file_command`) and :514 (`index_command`, via
-`open_plain_with_recovery`), prepared_source.rs:286, published_corpus.rs:785 (publish-prepared), archive_import.rs:162
-and :182 (the import destination is exclusive and keeps its marked open; its `ControlWriter::open` at :182 takes
-the guard's writer slot), collect_objects.rs:91 and archive_export.rs:421 (stay exclusive). Readers that stay on
-shared `open_plain`: framed_search.rs:213, framed_search/window.rs:59, native_root_command.rs:570 (`CheckExistingOwner`).
+<a id="w3a-admission"></a>
+### W3a admission (selected, not yet implemented)
+
+Today every open takes the exclusive root lock (`acquire_lock`, plain_root.rs:994-1008, `file.try_lock()`), so a
+second operation gets `Busy`. W3a gives each open one of three admissions, held in the guard until it drops:
+
+| Open | root.lock | writer.lock | Repair of a dirty CONTROL | Admission |
+|---|---|---|---|---|
+| `open_plain` | one `try_lock_shared`; contention → `Busy` at once (only an exclusive holder contends) | none | never: classification reports `NeedsRepair` | `Shared` |
+| `open_plain_writer` | shared, one try | `create_new` if absent (`AlreadyExists` → open), then one `try_lock`; contention → `WriterBusy` at once | never (returns `NeedsRepair`) | `Writer` |
+| `open_plain_writer_with_recovery` | shared, one try | as above | on `NeedsRepair`, runs the [guarded writable open](#guarded-writable-open) release/exclusive-repair/reacquire sequence | `Writer` |
+| `open_plain_with_recovery`, `open_plain_marked`, `initialize_plain`, `discard_incomplete_plain` | one exclusive `try_lock` (today's behavior) | not taken (the exclusive root already excludes writers) | `open_plain_with_recovery` and `open_plain_marked` (guarded) | `Exclusive` |
+
+`PlainRootGuard` gains a private admission field, the writer.lock handle (`Option<File>`) and two methods:
+
+- `admission() -> RootAdmission` (`pub enum RootAdmission { Shared, Writer, Exclusive }`);
+- `writer_control_path() -> Result<PathBuf, PlainRootError>`, which returns `control_path()` for `Writer` and
+  `Exclusive` and `Err(PlainRootError::WriterRequired)` for `Shared`.
+
+The writer handle is released before the root handle on drop. search-control-redb cannot take a `PlainRootGuard`:
+this crate already depends on it, and the reverse would be a cycle. So the writer rule is enforced at the daemon
+call sites: every CONTROL mutation obtains its path only through `writer_control_path()`. W3a's Done includes the
+check that `rg -n "ControlWriter::open|commit_current_source\(|ensure_preparation_settings\(|commit_preparation\(" bins/eliot-searchd/src`
+shows only arguments produced by `writer_control_path()`.
+
+New errors and codes (`PlainRootError::code()` keeps its existing lowercase strings):
+
+- `WriterBusy`, code `writer_busy`: writer.lock is held by another process; immediate, never queued.
+- `WriterRequired`, code `writer_required`: a mutation was attempted through a `Shared` guard; this is a defect,
+  never a user state.
+
+Root commands print `{"error":"writer_busy"}` on stderr with exit 2 (`emit_error`, native_root_command.rs:68-74).
+The query path keeps mapping `Busy` to `ROOT_BUSY` (verified_query.rs:37); readers never take writer.lock.
+
+| Caller | Today | W3a |
+|---|---|---|
+| framed_search.rs:213 (Search, one-shot), framed_search/window.rs:59 (window), native_root_command.rs:570 (`CheckExistingOwner`), W1 `retained_read.rs`, W8 `--worker-status` | `open_plain`, exclusive | `open_plain`, `Shared` |
+| native_root_command.rs:164 (`retain_file_command`), prepared_source.rs:286 (`run`), published_corpus.rs:785 (publish-prepared), W8 worker batch | `open_plain`, exclusive | `open_plain_writer` |
+| native_root_command.rs:514 (`index_command`) | `open_plain_with_recovery`, exclusive | `open_plain_writer_with_recovery` |
+| collect_objects.rs:91, archive_export.rs:421, W2 `stop-backend` | `open_plain_with_recovery` | unchanged, `Exclusive` |
+| archive_import.rs:162 (`open_plain_marked`), :171 (`initialize_plain`); its `ControlWriter::open` at :182 runs under that exclusive guard | exclusive | unchanged |
+
+<a id="windows-lock-semantics"></a>
+**Windows lock semantics.** `File::try_lock_shared` and `File::try_lock` (std, stable) call `LockFileEx` with
+`LOCKFILE_FAIL_IMMEDIATELY` (plus `LOCKFILE_EXCLUSIVE_LOCK` for exclusive) over the whole range of that handle.
+Contention returns `TryLockError::WouldBlock`. These are mandatory byte-range locks owned by the handle:
+- **Never read or written.** Lock files stay empty and are never read or written while locked.
+- **Release.** Closing the handle or ending the process releases the lock; the OS may release a dead process's
+  locks after a short delay, and pollers simply try again.
+- **Opening.** Lock files are opened read+write without truncation in std's default share mode
+  (`FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`), so the file can still be opened while locked.
+- **One handle per file.** A process opens each lock file once, holds that one handle and never locks a second
+  handle to the same file; std leaves that case unspecified.
 
 PlainRootInspection exposes its path and status, with is_current() and is_incomplete().
 PlainRootGuard retains the selected path and the open lock file; it exposes path(), object_dir(),
@@ -53,13 +99,14 @@ Root entries (`classify_committed_root_layout` ALLOWED, plain_root.rs:648, is to
 | root.initializing, root.toml, root.*.stage | files | now | initialize_plain | exclusive root |
 | objects/ | dir | now | initialize_plain | exclusive root |
 | control/control.redb | dir + file | now | initialize_plain (via search-control-redb) | exclusive root |
-| writer.lock | empty file | W3a | initialize_plain for new roots; for an existing root the first writer (Index, Retain, Prepare, worker batch) creates it with `create_new`, `AlreadyExists` then opens | shared root; creation is idempotent so no exclusive upgrade is needed |
+| writer.lock | empty file | W3a | always lazily: the first `open_plain_writer*` on a Current root creates it with `create_new`, `AlreadyExists` then opens. `initialize_plain` never creates it, so the incomplete-initialization layout (plain_root.rs:817) is unchanged | shared root; creation is idempotent so no exclusive upgrade is needed |
 | views/ and views/<PhysicalGenerationId hex16>/<PublicationSeq decimal>.lock | dir, empty files | W3a/W3c | the publisher creates each pair file before committing that `(p,g)`; readers never create | shared root + writer.lock |
 | qdrant/ | dir: `endpoint`, `config.yaml`, `start.lock`, `server.log`, `server.log.1` | W2 | the first managed start; formats in [Managed Qdrant files](#managed-qdrant-files) | shared root + `qdrant/start.lock` (exclusive root before W3a) |
 | worker/ | dir: `start.lock`, `owner.lock`, `incarnation`, `stop` | W8 (W5 introduces) | first worker launch | shared root |
 
 Absent `writer.lock`, `views/`, `qdrant/` and `worker/` are accepted by classification: they are optional
-entries added to ALLOWED in the same change that first creates them, so an older binary classifies a root
+entries added to the committed-layout ALLOWED (plain_root.rs:648, not the incomplete-layout list at :817) in the
+same change that first creates them. They appear only on Current roots, so an older binary classifies a root
 containing an unknown entry as Unsupported (the intended refusal). Unknown entries stay Unsupported. A present
 optional entry must be the expected kind (regular file or directory) or the root is Unsupported. Open uses
 `create_if_missing=false` for root.lock (open_lock_file, plain_root.rs ~960); only initialization creates it.
@@ -102,9 +149,9 @@ parses or copies database bytes; the control owner owns the guarded recovery cop
 
 ## Stable lock and initialization
 
-Use one stable root.lock, opened read/write without truncation. Today `acquire_lock` (plain_root.rs:~998) takes
+Use one stable root.lock, opened read/write without truncation. Today `acquire_lock` (plain_root.rs:994-1008) takes
 an exclusive `File::try_lock` for every open, so any second operation gets `Busy` (`ROOT_BUSY`) at once; W3a adds
-`try_lock_shared` for readers and CONTROL writers. Keep each guard handle until the operation/view that depends on
+`try_lock_shared` for readers and CONTROL writers ([admissions](#w3a-admission)). Keep each guard handle until the operation/view that depends on
 it has closed its stores and tasks. A user window keeps its shared root and view guards while it can still perform
 old-view candidate lookup or read referenced objects. Initialization, archive/import and stopped-root maintenance
 take the exclusive root lock. The lock file is never replaced or unlinked. File existence, PID and lock-file
@@ -113,15 +160,17 @@ directory, not a sandbox against malicious code running as the same account.
 
 ### Lock order and failure codes
 
-Every lock below is a nonblocking `try_lock*` polled every 25 ms until the caller's deadline (default poll;
-internal constant, not an API). Because nothing blocks, an order cannot deadlock; the order is the sequence a
-holder may acquire, and a holder never acquires an earlier lock while holding a later one.
+Every lock below is a nonblocking `try_lock*`. root.lock, writer.lock and worker/owner.lock are tried once and
+report contention at once, as `acquire_lock` does today. The two start locks, which are held only for a short
+launch, are polled every 25 ms (default poll; internal constant, not an API) until the caller's deadline. Because
+nothing blocks, an order cannot deadlock; the order is the sequence a holder may acquire, and a holder never
+acquires an earlier lock while holding a later one.
 
 | # | Lock file | Mode | Held for | Contended result |
 |---|---|---|---|---|
 | 1 | root.lock | shared (readers, writers, workers, Qdrant start); exclusive (initialize, import, maintenance, `stop-backend`, repair) | whole operation / window | `ROOT_BUSY` |
-| 2 | writer.lock | exclusive | W3a: from the first guard-sensitive CONTROL read to the last CONTROL commit of Retain, Prepare, selection/registration, worker batch; Index holds it for the whole run | `WRITER_BUSY` (new `PlainRootError::WriterBusy`, code `WRITER_BUSY`, immediate; no queueing) |
-| 3 | worker/start.lock | exclusive | only while a launcher spawns the worker and sees `worker/incarnation` appear | the launcher re-reads `worker/incarnation`; if a live incarnation exists it returns without spawning |
+| 2 | writer.lock | exclusive, one `try_lock` (not polled) | W3a: the whole guard lifetime of `open_plain_writer*`: Retain, Prepare, publish-prepared, selection/registration, a worker batch; Index holds it for the whole run | `PlainRootError::WriterBusy`, code `writer_busy`, immediate; no queueing |
+| 3 | worker/start.lock | exclusive, polled | while a launcher checks `owner.lock` and, if free, spawns the worker and waits for `worker/incarnation`; also while a status probe tests `owner.lock` | the next holder re-checks `owner.lock`; a locked `owner.lock` means a live worker and nothing is spawned |
 | 4 | qdrant/start.lock | exclusive | only while a client verifies, ports-allocates, spawns and waits for readiness of the managed server | the client polls until it can lock, then re-reads `qdrant/endpoint` and probes it: a ready, identity-proven server is used and nothing is spawned |
 | 5 | views/<p>/<g>.lock | shared (reader pin), exclusive try (publisher cleanup) | a pinned view | cleanup skips it; a reader never creates the file |
 | - | worker/owner.lock | exclusive, process lifetime of the worker only | idle and running worker | a second launcher finds it locked and exits |
@@ -139,74 +188,169 @@ snapshot until that cutover; follow the
 
 ## W5/W8 worker lifetime and stopped-root maintenance
 
-The one background worker is the daemon binary started as `eliot-searchd --worker --data-root ROOT`; it reuses
-the daemon's runtime and is not a second transport. Files, all under `worker/` and all created by the launcher
-or worker: `start.lock` and `owner.lock` (empty, never replaced or unlinked), `incarnation` (exactly 32
-lowercase hex characters, a fresh 128-bit OS-random token, no newline; written to a same-directory stage and
-replaced) and `stop` (exactly `stop-v1:` followed by the 32-hex incarnation, no newline).
+The one background worker is the daemon binary started as
+`eliot-searchd --worker --data-root ROOT [--config-file PATH] [--qdrant-url URL]` (new `RootCommand::Worker`,
+`"--worker"` in `is_command`, bootstrap.rs:107-124). It reuses the daemon's runtime and is not a second transport.
+Its code is the new module `bins/eliot-searchd/src/worker.rs`; process calls go through the
+[Win32 boundary](../../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#win32-boundary).
 
-Launch (any client with shared root.lock, normally after Index or on the first W5/W8 call):
+All files are under `worker/` and are created by the launcher or the worker:
+- `start.lock` and `owner.lock`: empty, never replaced or unlinked;
+- `incarnation`: exactly 32 lowercase hex characters, a fresh 128-bit OS-random token, no newline; written to a
+  same-directory stage and replaced;
+- `stop`: exactly `stop-v1:` followed by the 32-hex incarnation, no newline, written the same way.
 
-1. Lock `worker/start.lock` exclusively. Try-lock `worker/owner.lock`: if it cannot be locked a worker is alive;
-   release start.lock and return. If it can, no worker exists: release it, delete any `incarnation` file (a file
-   alone is never proof of life) and spawn.
-2. Spawn on Windows with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB`, stdin/stdout/
-   stderr NUL, no inherited ELIOT handles. If CreateProcess fails with `ERROR_ACCESS_DENIED` because the parent
-   job forbids breakaway, retry once without the breakaway flag. A host that kills its whole job tree also kills
-   the worker; `owner.lock` is released by the OS and the next launch finds it free and starts a new worker.
-3. The worker passes shared-root admission (`try_lock_shared`), takes `owner.lock` exclusively for its process
-   lifetime (idle wait included), writes `incarnation`, then drops its root guard. The launcher waits until the
-   file exists (within its deadline), releases start.lock and returns. A new worker cannot start while
-   maintenance owns the root exclusively, because step 3 needs shared admission.
+**Who launches, and when.** CLI and MCP never open the root. The launcher is the `eliot-searchd` process of an
+operation that already holds a root guard. It calls
 
-Worker loop; one tick every 1000 ms by default (configurable with the worker's `--interval-ms N`, the same name
-as `watch`), which is also the stop-marker poll interval:
+```rust
+pub(crate) struct WorkerLaunch { pub config_file: Option<PathBuf>, pub qdrant_url: Option<String> }
+pub(crate) enum WorkerState { Running([u8; 16]), Started([u8; 16]), NoSelections }
+pub(crate) fn ensure_worker(root: &PlainRootGuard, launch: &WorkerLaunch, deadline: Instant,
+                            cancelled: &AtomicBool) -> Result<WorkerState, &'static str>
+```
 
-1. Read `worker/stop`; if it equals `stop-v1:<own incarnation>` remove `incarnation` and exit. A stale marker
-   for another incarnation is ignored and left for maintenance to clear.
-2. `try_lock_shared` root.lock. `ROOT_BUSY` (maintenance, import) -> next tick; never block.
-3. `try_lock` `writer.lock`. `WRITER_BUSY` (an Index or a standalone writer is running; the normal case during a
-   foreground Index) -> release root, next tick. Index is never delayed by the worker.
-4. Inspect CONTROL without repair. `NeedsRepair`, `Unsupported` or `Corrupt` -> release both locks, write
-   nothing, expose the code in the daemon status and keep ticking; the worker never repairs. A foreground Index
-   performs the exclusive repair path (see Guarded writable open) and the worker resumes on its next tick.
-5. Otherwise open CONTROL as SingleWriter, run one bounded batch, close CONTROL and object/backend work, release
-   writer.lock then root.lock in reverse order.
+at three points:
+- Index, after `index_sources` succeeds (native_root_command.rs:514-540, before the guard drops);
+- Search and window Open, after the root opens (framed_search.rs:213, framed_search/window.rs:59);
+- `--worker-status` ([below](#worker-status)).
+
+`launch` carries the operation's own `--config-file` and explicit `--qdrant-url`. A worker that is already running
+keeps the settings it was started with. `ensure_worker` returns `NoSelections` without spawning when
+`capture_selections` finds no stored admission: a root that indexes nothing gets no background process. A launch
+failure never fails the hosting Search or Index. Its code is reported by `--worker-status` as `launch_failed`.
+
+Launch steps:
+
+1. Lock `worker/start.lock` (polled until the deadline). Try-lock `worker/owner.lock`. If it cannot be locked, a
+   worker is alive: read `incarnation`, release start.lock and return `Running`. If it can, no worker exists:
+   unlock it, delete any `incarnation` file (a file alone is never proof of life) and spawn.
+2. Spawn `std::env::current_exe()` with the worker argv:
+   - stdin, stdout and stderr `Stdio::null()`;
+   - creation flags `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB`, set after
+     `win32::clear_std_inheritance()`. If `spawn` fails with OS error 5 because the parent job forbids breakaway,
+     retry once without the breakaway flag.
+
+   A host that kills its whole job tree also kills the worker; the OS releases `owner.lock`, and the next launch
+   starts a new worker.
+3. The worker:
+   1. opens the root with `open_plain` (shared);
+   2. takes `owner.lock` exclusively and holds it for its process lifetime, idle wait included;
+   3. writes `incarnation`;
+   4. drops its root guard.
+
+   The launcher polls every 25 ms until `incarnation` exists (within its deadline; past it:
+   `WORKER_START_TIMEOUT`), releases start.lock and returns `Started`. A new worker cannot start while maintenance
+   owns the root exclusively, because step 3.1 needs shared admission. The worker never installs the
+   `--index-owner-stdio` lifeline (native_root_command.rs:32-44): its stdin is NUL.
+
+**Settings.** `[worker] interval_ms` (default 30000, the same default as today's `watch`), read through the normal
+layers ([config](../../search-config/FUNCTIONS.md#planned-fields-added-with-their-consumer)). It is the time from
+the start of one reconcile to the start of the next. It is a default, not a limit.
+
+**Worker loop.** The main thread ticks every 1000 ms (internal stop-poll period, not a setting):
+
+1. Read `worker/stop`. If it equals `stop-v1:<own incarnation>`, remove `incarnation` and exit 0. A marker for
+   another incarnation is ignored and left for maintenance to clear; unknown bytes are treated the same way.
+2. If less than `interval_ms` has passed since the last reconcile started, go to the next tick.
+3. `open_plain_writer` (one try each for root and writer).
+   - `Busy`: maintenance or import holds the root exclusively.
+   - `WriterBusy`: an Index or another writer is running; this is the normal case during a foreground Index.
+
+   Either way, retry at the next tick. Index is never delayed by the worker. `NeedsRepair`, `Unsupported` or
+   `Corrupt`: record the code as `last_error_code` when possible and keep ticking; the worker never repairs. A
+   foreground Index repairs through `open_plain_writer_with_recovery`, and the worker resumes.
+4. Batch, under that writer guard:
+   1. write `reconcile_status.last_started_unix_ms` (short transaction);
+   2. run `index_sources(&root, None, &request, batch_deadline)` (native_root_command.rs:422), the same code path as
+      a bare `eliot-search index` over the stored admissions. Size/time observations are hints; a changed digest
+      is an observed content change ([source observations](../../search-source/README.md#identity-and-current-state));
+   3. once W5 has landed, run W5's vector fill for the published generation until its `vector_fill_progress` is
+      complete or the stop signal arrives;
+   4. write `last_completed_unix_ms` and `last_error_code`. `INDEX_SELECTION_REQUIRED` counts as success with
+      nothing to do.
+
+   Then drop the guard: CONTROL and backend work close first, then writer.lock, then root.lock.
+
+`batch_deadline` is `Instant::now().checked_add(Duration::from_secs(u64::from(u32::MAX)))`. That represents "no
+deadline", not a limit, so a 100,000-file reconcile is never cut off by time. A batch ends only by completion,
+failure or the stop signal. A second thread polls `worker/stop` every 1000 ms during a batch; on a match it sets
+the static `CANCELLED` flag (native_root_command.rs:30) that `index_sources` already observes, and the batch unwinds
+cooperatively. Each Qdrant RPC keeps the bridge's own bounded per-call limits. After W8, a foreground Index that
+launched the worker returns without running the vector fill; before W8, Index fills in the foreground (W5).
 
 Foreground Index, Retain, Prepare and selection/source-registration writers follow the same root-then-writer
-order without taking the worker owner lock. No worker waits idle while holding root.lock or writer.lock.
+order without taking the worker owner lock. No worker waits idle while holding root.lock or writer.lock. There is
+no idle exit: the worker ends only by its stop marker, by `stop-backend`/maintenance, or by OS/job termination.
 
-Stopped-root maintenance acquires exclusive root.lock, which drains active batches. While holding it, read the
-active `worker/incarnation` and publish `worker/stop` as above. Maintenance waits for verified worker exit
-(`owner.lock` becomes lockable) before touching stores (and, for `stop-backend`, before stopping Qdrant); the wait is bounded by the caller's
-deadline and ends in `WORKER_STOP_TIMEOUT` with nothing stopped. Because new launches require shared root
-admission, none can enter during this interval. The marker is a stop signal for the existing worker process, not
-an owner epoch or lease. Clear only the exact stop marker after the worker has exited and maintenance completes.
-Unknown marker bytes fail closed.
+<a id="worker-status"></a>
+**Status probe.** `owner.lock` is tested only while holding `worker/start.lock`: lock start.lock, `try_lock`
+owner.lock (acquired = not running, then unlock), unlock start.lock. A launch cannot be in progress at that moment,
+so a probe never makes a starting worker lose its own lock. Probes:
+
+- `eliot-searchd --worker-status --data-root ROOT [--config-file PATH] [--qdrant-url URL]` (new
+  `RootCommand::WorkerStatus`). It opens the root with `open_plain`, calls `ensure_worker`, reads the
+  `reconcile_status` row ([CONTROL](../../search-control-redb/FUNCTIONS.md#control-format-version-and-tables-by-program))
+  and prints one line on stdout, exit 0:
+  `{"worker":"running"|"started"|"no_selections"|"launch_failed","incarnation":"<32hex>"|null,"launch_error":"<CODE>"|null,"last_started_unix_ms":N|null,"last_completed_unix_ms":N|null,"last_error_code":"<code>"|null}`.
+  `watch` runs it ([CLI](../../../bins/eliot-search/FUNCTIONS.md#w8-watch-client-cutover)).
+- A Search or window terminal with `include_summary` carries the same facts in `QuerySummary.freshness`
+  ([protocol](../../search-provider-protocol/FUNCTIONS.md#query-scope-summary)).
+
+Status never stats, hashes or scans the corpus.
+
+**Stopped-root maintenance** (`stop-backend`, `collect-objects`, `archive-export`, the exclusive repair) stops the
+worker in this order:
+
+1. **Pre-signal, without the root lock.** If `owner.lock` is held, read `worker/incarnation` and publish
+   `worker/stop` for it. A worker in a long batch sees the marker within one stop-poll period, cancels and exits,
+   so the exclusive root becomes free.
+2. Acquire the exclusive root.lock, polled every 25 ms until the caller's deadline. Past it, return `ROOT_BUSY`
+   and remove the marker written in step 1. Removing it is safe: the worker exits only on an exact match and
+   retries nothing.
+3. While holding it: if `owner.lock` is still held (a worker started between 1 and 2), publish `worker/stop` for the
+   current incarnation. New launches need shared admission, so none can enter now.
+4. Wait until `owner.lock` becomes lockable, within the deadline; past it, `WORKER_STOP_TIMEOUT` with nothing
+   stopped. Then touch stores (and, for `stop-backend`, stop Qdrant).
+5. Clear only the exact stop marker after maintenance completes.
+
+The marker is a stop signal for the existing worker process, not an owner epoch or lease.
 
 ### stop-backend (W2)
 
-    eliot-search stop-backend --data-root ROOT [--daemon PATH]      # owned child: eliot-searchd --stop-backend
+    eliot-search stop-backend --data-root ROOT [--config-file PATH] [--daemon PATH]
+        # owned child: eliot-searchd --stop-backend --data-root ROOT; new RootCommand::StopBackend
 
-Sequence: exclusive root.lock (`ROOT_BUSY` if another operation or window holds it; nothing is killed) -> stop the
-worker as above -> drain all request-owner RPC tasks/channels -> take `qdrant/start.lock` -> read
-`qdrant/endpoint` -> if the root has no managed-server record print `{"result":"not_managed"}` (an explicit
-`--qdrant-url` server is never stopped) -> verify the recorded process identity and storage binding
-([proof](../../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#process-identity-and-ownership-proof)) -> terminate that
-process, wait for its handle, observe actual exit -> record the controlled stop outcome in the publication
-obligations ([fields](../../search-control-redb/FUNCTIONS.md#managed-server-stop-fields)) -> rewrite
-`qdrant/endpoint` with `"state":"stopped"` and `pid:null` -> release locks. Result JSON on stdout, exit 0:
-`{"result":"stopped"|"already_stopped"|"not_managed","server_id":"<32hex>|null"}`. Failure codes (exit nonzero):
-`ROOT_BUSY`, `WORKER_STOP_TIMEOUT`, `BACKEND_STOP_UNCERTAIN` (identity or ownership cannot be proved: nothing is
-terminated and the endpoint file is unchanged), `BACKEND_STOP_FAILED` (terminate/wait failed). Stop does not
-restart; next-start WAL recovery and exact readback resolve data state. The root owner owns neither publication
-state nor a barrier/lease ledger.
+Sequence:
+1. Open the root with `open_plain_with_recovery` (exclusive) after the worker pre-signal above; `ROOT_BUSY` if an
+   operation or window still holds it; nothing is killed.
+2. Stop the worker (steps 3-4 above).
+3. Drain all request-owner RPC tasks and channels.
+4. Take `qdrant/start.lock` and read `qdrant/endpoint`. If the root has no managed-server record, print
+   `{"result":"not_managed","server_id":null}`; an explicit `--qdrant-url` server is never stopped. A record already
+   `stopped` prints `{"result":"already_stopped","server_id":"<32hex>"}`.
+5. Verify the recorded process identity and storage binding
+   ([proof](../../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#process-identity-and-ownership-proof)).
+6. Run `win32::terminate`, which waits on the process handle and so observes actual exit.
+7. Record the controlled stop outcome in the publication obligations
+   ([fields](../../search-control-redb/FUNCTIONS.md#managed-server-stop-fields)).
+8. Rewrite `qdrant/endpoint` with `"state":"stopped"` and `pid`/`process_creation` null, and release the locks.
+
+Success: one JSON line on stdout, exit 0, `{"result":"stopped","server_id":"<32hex>"}` (or the two results
+above). Failure: `{"error":"<CODE>"}` on stderr, exit 2, with these codes:
+- `ROOT_BUSY` (mapped from `PlainRootError::Busy`, as verified_query.rs:37 does);
+- `WORKER_STOP_TIMEOUT`;
+- `BACKEND_STOP_UNCERTAIN`: identity or ownership cannot be proved; nothing is terminated and the endpoint file is
+  unchanged;
+- `BACKEND_STOP_FAILED`: terminate or wait failed.
+
+Stop does not restart; next-start WAL recovery and exact readback resolve data state. The root owner owns neither
+publication state nor a barrier/lease ledger.
 
 Explicit initialization accepts only an absent/empty directory or a recognized empty incomplete layout. It
 creates/acquires the stable lock, reclassifies while holding it, publishes the exact init marker, creates the
-empty object directory and, as their selected stages land, empty writer.lock and an empty views/ directory (W3a),
-then calls
-initialize_plain_control with the original deadline and cancellation flag.
+empty object directory, then calls initialize_plain_control with the original deadline and cancellation flag.
+`writer.lock`, `views/`, `qdrant/` and `worker/` are created later by their first users, never by initialization.
 The control owner closes and reads back its format metadata. Before the manifest, the root rechecks unfinished
 state under root.lock and uses the bounded emptiness probe. Only then does it publish root.toml last.
 
@@ -371,7 +515,7 @@ stage and replace; unknown fields or a different `version` are refused):
 | state | "starting", "running" or "stopped" | "starting" is written before spawn with `pid` and `process_creation` null; "running" once the spawned process is identified; "stopped" by `stop-backend` |
 | server_id | 32 lowercase hex, 128-bit OS-random | an identifier, not a credential; names the marker collection `eliot-server-<server_id>` |
 | http_port, grpc_port | u16 | loopback ports chosen at start; ELIOT connects `http://127.0.0.1:<grpc_port>` and probes `GET http://127.0.0.1:<http_port>/readyz` |
-| storage | absolute path | the per-user storage directory `%LOCALAPPDATA%\eliot\q\<id>` |
+| storage | absolute path | `<parent>\<id>`, where `<parent>` is the `[qdrant] storage_parent` setting when the store was created, else `%LOCALAPPDATA%\eliot\q`; fixed for the store's life |
 | qdrant_exe, qdrant_sha256, qdrant_version | string | the packaged binary used, its SHA-256 and its `--version` result |
 | pid, process_creation | u32, u64 (Windows FILETIME, 100 ns since 1601-01-01 UTC) or null | OS process identity; both are required to treat a process as the recorded one |
 
@@ -399,9 +543,10 @@ No `api_key`, TLS, remote bind or other key is written. The process starts as
 `qdrant/server.log` receives the child's stdout and stderr; at each start, when it is at least 4 MiB (default
 diagnostic budget, not a data ceiling) it is renamed over `server.log.1`.
 
-Storage directory `%LOCALAPPDATA%\eliot\q\<id>`: `<id>` is five random characters from `[a-z0-9]`, created with
-`create_dir` (never `create_dir_all` for the last component), so a collision is `AlreadyExists` and selects
-another `<id>`, never another root's data. It contains `s\`, `sn\`, `tmp\` (the three paths above) and the owner
+Storage directory `<parent>\<id>` (parent as in the `storage` row; the
+[start algorithm](../../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#managed-start-algorithm) step 6 owns the error
+codes). `<id>` is five random characters from `[a-z0-9]`, created with `create_dir` (never `create_dir_all` for
+the last component), so a collision is `AlreadyExists` and selects another `<id>`, never another root's data. It contains `s\`, `sn\`, `tmp\` (the three paths above) and the owner
 marker `owner.json`, written with `create_new` **before** the first spawn:
 
 ```json

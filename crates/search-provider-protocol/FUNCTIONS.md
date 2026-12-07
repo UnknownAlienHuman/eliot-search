@@ -236,6 +236,23 @@ only Unavailable is a valid header, not an empty result or suppressed evidence f
 Session Open has the same default-false include_summary; WindowSummary.corpus caches the original header for
 every page. Existing total frame limits include the encoded summary; no quota is raised.
 
+W8 adds one optional field, `freshness: Option<Freshness>`, to QuerySummary. It is absent from older daemons and
+when the root has no stored admission:
+
+```rust
+pub struct Freshness {
+    pub worker_running: bool,                 // owner.lock probe under worker/start.lock
+    pub last_started_unix_ms: Option<u64>,    // reconcile_status row (key 0 before W4)
+    pub last_completed_unix_ms: Option<u64>,
+    pub last_error_code: Option<String>,      // ASCII code, at most the row's u16 length
+}
+```
+
+JSON spelling: `"freshness":{"worker_running":true,"last_started_unix_ms":N,"last_completed_unix_ms":N,"last_error_code":null}`.
+The facts come from the [worker status probe](../search-runtime/search-runtime-owner/FUNCTIONS.md#worker-status) and
+claim nothing about live filesystem state; staleness is `now - last_completed_unix_ms`, plus the existing
+`known_control_lag`.
+
 ## Raw Exact request and result
 
 RawExactRequest { literal, source_ids, scope, limit } uses a nonempty UTF-8 String of at most 4096 bytes as a literal

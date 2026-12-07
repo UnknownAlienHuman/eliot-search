@@ -97,7 +97,9 @@ PATH or the working directory. Real hashes come from the builder, not from this 
 | `embedding-model` | W5 | `-ModelDirectory PATH` | supplied directory containing exactly the pinned files; each file's SHA-256 recorded; the `repo` and `revision` identify the pinned model (model identity is pinned; the vector profile in the bridge recipe repeats them) |
 
 Daemon rule: before first use in a process, the daemon hashes the component file against `components.json` and
-refuses a mismatch (`COMPONENT_HASH_MISMATCH`, the component is not used). Qdrant is hashed at spawn (the
+refuses a mismatch (`COMPONENT_HASH_MISMATCH`, the component is not used). A missing or unparsable
+`components.json`, a missing entry or file, or a failed/too-old `--version` is `BACKEND_PACKAGE_INVALID` for
+Qdrant ([start step 5](../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#managed-start-algorithm)). Qdrant is hashed at spawn (the
 `qdrant_sha256` is then also in `qdrant/endpoint`), the model before a vector slot is created or filled, PDFium
 before the extraction child loads it. PDFium is loaded only by absolute path from this package directory (never via
 PATH or the default DLL search order) and only inside the short-lived extraction child process.

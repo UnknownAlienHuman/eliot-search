@@ -102,10 +102,25 @@ Exact, retain-file, prepare-source, collect-objects, archive-export, `stop-backe
 
 | Where | Today | W2 |
 |---|---|---|
-| bins/eliot-searchd/src/app/bootstrap.rs:197-216 `PublicationOptions::finish` | `PublishPrepared`/`Index`/`ArchiveImport` fail `publication_selection` without a URL; Search/Session pass an optional endpoint | the endpoint is optional for all five; `PublicationRequest.endpoint` becomes `Option<String>` |
-| bins/eliot-search/src/app.rs:396-418 `validate_request_selection`, :455-509 `PublicationRequest::take_option`, usage lines :1253-1265 | `matches!(command, PublishPrepared \| Index \| Search \| ArchiveImport) != publication.endpoint.is_some()` -> `USAGE_ERROR` | URL optional; usage shows `[--qdrant-url URL]`; `bins/eliot-search/src/app/watch.rs` forwards it only when given |
+| bins/eliot-searchd/src/app/bootstrap.rs:195-214 `PublicationOptions::finish` | `PublishPrepared`/`Index`/`ArchiveImport` fail `publication_selection` without a URL; Search/Session pass an optional endpoint | the endpoint is optional for all five; `PublicationRequest.endpoint` (bins/eliot-searchd/src/app.rs) becomes `Option<String>` |
+| bins/eliot-searchd/src/framed_search.rs:96-97 and framed_search/window.rs:73 | a missing endpoint returns `QUERY_ENDPOINT_REQUIRED` | call `managed_qdrant::resolve` and pass its `url`/`api_key`; the code is deleted |
+| bins/eliot-searchd/src/published_corpus.rs:750-752 (`api_key()` + `Backend::connect`) | explicit URL and `ELIOT_QDRANT_API_KEY` | `resolve` first; a managed endpoint connects with `api_key = None` |
+| bins/eliot-search/src/app.rs:391-418 `validate_request_selection`, :455-509 `PublicationRequest::take_option`, usage lines :1253-1265 | `matches!(command, PublishPrepared \| Index \| Search \| ArchiveImport) != publication.endpoint.is_some()` -> `USAGE_ERROR` | URL optional; usage shows `[--qdrant-url URL]`; `bins/eliot-search/src/app/watch.rs` forwards it only when given |
 | bins/eliot-search-mcp/src/entry.rs:33 (`MCP_QDRANT_URL_REQUIRED`), :18 | ranked requests fail without a URL | omit `--qdrant-url` from the daemon argv; delete the error code |
 | integrations/eliot-search/scripts/build-packages.ps1 `-QdrantUrl` | optional already (line 156); README says pass it | omit it for the managed default; supplying it bakes the explicit URL |
+
+**Server marker (W2).** The one bridge addition for W2 is
+
+    Backend::ensure_server_marker(&self, server_id: [u8; 16], deadline: Instant, cancelled: &AtomicBool)
+        -> Result<(), BackendError>
+
+The name is `eliot-server-` followed by 32 lowercase hex characters, which passes `collection_name` (model.rs:137).
+It calls `exists(name)`. When the collection is absent, it sends a `CreateCollection` carrying only
+`collection_name`, `shard_number: Some(1)` and `replication_factor: Some(1)` (no vectors, no payload index), and then
+requires `exists(name) == true`. A create that the server refuses because the collection already exists (a
+concurrent client) counts as success once `exists` is true; any other failure returns its `BackendError`. The marker
+is never recorded in CONTROL, never published and never retired. The publisher deletes only collections named by
+its own CONTROL rows, so it never touches the marker.
 
 A loopback client URL does not establish the server's other bindings; keep deployment configuration separate from
 application code. Pass an existing API key directly to the SDK only when the local server requires it. Missing or

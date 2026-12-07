@@ -64,7 +64,13 @@ W5 owns model/profile identity and reuse; do not add a separate common model ser
 ### W8 watch client cutover
 
 After W8, `watch` ensures that the root-owned worker exists, then waits for or observes progress from that same
-worker through existing root-owner/CONTROL state. It must not spawn a bare-Index child per interval or run an
+worker through existing root-owner/CONTROL state. Concretely, every `--interval-ms N` (default 30000) it runs
+one owned child, `eliot-searchd --worker-status --data-root ROOT [--config-file PATH] [--qdrant-url URL]`, keeping
+today's per-child 120-second budget, stream capture and Ctrl-C handling in app/watch.rs. That child launches the
+worker if needed and prints one status line
+([format](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#worker-status)). `watch` prints the line
+whenever it differs from the previous one. Here `--interval-ms` is only the polling period of this foreground
+client; the worker's own reconcile interval is the `[worker] interval_ms` setting. It must not spawn a bare-Index child per interval or run an
 independent reconcile loop, even when another CLI/MCP client already started the worker. Ctrl-C stops the
 foreground watch client's wait and returns its signal status; it does not terminate the shared worker. The worker
 continues under its root-owner lifetime until a supported explicit stop or stopped-root maintenance. If the
@@ -91,7 +97,8 @@ persistent worker; the only periodic refresh loop is the manually started foregr
 
 These lines document current argv, where ranked operations require `--qdrant-url`. W2 allows it to be omitted
 for the root-managed packaged endpoint; an explicit URL remains operator-owned connect-or-error with no
-managed-server fallback. `stop-backend` is a planned W2 operation, not a current CLI command.
+managed-server fallback. `stop-backend` is a planned W2 operation, not a current CLI command; its argv, sequence
+and output are in the [root owner](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#stop-backend-w2).
 
 The CLI forwards --file as the daemon's native --source-file argument. Root settings keep their existing precedence and native path handling. It does not open the root or source file itself.
 

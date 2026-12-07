@@ -77,11 +77,94 @@ reuse is independent of this mechanism.
 <a id="w2-server-start"></a>
 ## W2 — server start
 
-With no Qdrant running, the first Search of an installed package starts the packaged server and answers; two
-clients started together share one server; a data root with a 150-character path works; a foreign server
-listening on the saved port is not used and a new endpoint is written; the CLI that started the server exits as
-soon as its Search finishes (the server holds none of its pipes); `stop-backend` stops the server; an explicit
-`--qdrant-url` that answers is used as it is.
+Run on Windows x64 in PowerShell 7 from the checkout root, with no Qdrant running and with the probes P1-P5
+([Windows evidence](../runtime/QDRANT_NATIVE_WINDOWS.md#windows-evidence-required-for-qdrant-120)) recorded.
+`C:\t` is a fresh scratch directory and `C:\t\qdrant\qdrant.exe` is the extracted official 1.20+ release asset.
+Each line states the expected result; any other result is a FAIL to record.
+
+```powershell
+cargo build --release --locked -p eliot-search -p eliot-searchd -p eliot-search-mcp
+& .\integrations\eliot-search\scripts\build-packages.ps1 -BinaryDirectory "$PWD\target\release" `
+    -QdrantBinary 'C:\t\qdrant\qdrant.exe' -DataRoot 'C:\t\root' -OutputDirectory 'C:\t\pkg'
+$bin = 'C:\t\pkg\plugin\bin'; $cli = "$bin\eliot-search.exe"; $d = "$bin\eliot-searchd.exe"; $mcp = "$bin\eliot-search-mcp.exe"
+Copy-Item -Recurse .\crates\search-prep 'C:\t\corpus'
+Get-Process qdrant -ErrorAction SilentlyContinue                                    # nothing
+& $cli initialize-data-root --data-root 'C:\t\root' --daemon $d                     # exit 0
+& $cli index 'C:\t\corpus' --data-root 'C:\t\root' --daemon $d                      # {"operation":"index","state":"refreshed"}, exit 0
+$e = Get-Content 'C:\t\root\qdrant\endpoint' | ConvertFrom-Json; $e.state, $e.pid   # running, a number
+(Get-Process -Id $e.pid).Path                                                       # C:\t\pkg\plugin\bin\qdrant.exe
+& $cli search --query choose_end --source-info --data-root 'C:\t\root' --daemon $d  # exit 0, output contains layout.rs
+```
+
+| Case | Commands | Expected |
+|---|---|---|
+| CLI exits at once | `Measure-Command { & $cli search --query choose_end --data-root 'C:\t\root' --daemon $d }` right after `stop-backend` (cold start) | seconds, far below the 120 s budget; `qdrant` still running afterwards |
+| Two clients, before W3a | `$a = Start-Job { & $using:cli search --query unit --data-root 'C:\t\root' --daemon $using:d }; $b = Start-Job { ... same ... }; Receive-Job $a,$b -Wait` | each prints results (exit 0) or a `Failed` terminal carrying `ROOT_BUSY` (exit 2); after retrying the busy one, `(Get-Process qdrant).Count` is 1 and `endpoint.pid` is unchanged |
+| Two clients, after W3a | same jobs | both print results; one `qdrant` process |
+| Adopt after a daemon crash | with the server running: `Invoke-RestMethod -Method Delete "http://127.0.0.1:$($e.http_port)/collections/eliot-server-$($e.server_id)"`, then rewrite `endpoint` with `state` `starting`, `pid` and `process_creation` null, then run one search | results; `endpoint` is `running` with the same pid; the marker collection exists again; one `qdrant` process |
+| 150-character root | `$long = 'C:\t\' + ('a' * 145); & $cli initialize-data-root --data-root $long --daemon $d; & $cli index 'C:\t\corpus' --data-root $long --daemon $d; & $cli search --query unit --data-root $long --daemon $d` | all exit 0 |
+| Foreign server on the saved port | `& $cli stop-backend --data-root 'C:\t\root' --daemon $d`; `$l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $e.http_port); $l.Start()`; search | results; the new `endpoint.http_port` differs; `$l` still listening; `$l.Stop()` |
+| Long storage path | fresh root `C:\t\r2`, `$env:LOCALAPPDATA = 'C:\t\' + ('p' * 95)`, index | either success or `{"error":"BACKEND_START_FAILED"}` with the OS error in `C:\t\r2\qdrant\server.log`; then a fresh root `C:\t\r3` with `--config-file C:\t\q.toml` containing `[qdrant]` / `storage_parent = 'C:\q'` succeeds and `endpoint.storage` starts with `C:\q\` |
+| stop-backend | `& $cli stop-backend --data-root 'C:\t\root' --daemon $d` twice | first `{"result":"stopped","server_id":"<32hex>"}` and `Get-Process -Id $e.pid` fails; second `{"result":"already_stopped",...}` |
+| Explicit URL | start `C:\t\qdrant\qdrant.exe` yourself on 6333/6334; `& $cli search --query unit --qdrant-url http://127.0.0.1:6334 --data-root 'C:\t\r4' --daemon $d` on a root indexed with that URL; then `stop-backend` | results; `C:\t\r4\qdrant\endpoint` absent; `{"result":"not_managed","server_id":null}`; your server keeps running |
+
+<a id="w3a-readers-and-one-writer"></a>
+## W3a — readers and one writer
+
+Uses the W2 setup above, or an explicit `--qdrant-url` before W2. `C:\t\big` is a generated tree large enough that
+Index runs for minutes:
+
+```powershell
+New-Item -ItemType Directory 'C:\t\big' | Out-Null
+1..100000 | ForEach-Object { Set-Content "C:\t\big\f$_.txt" "token$_ alpha beta gamma" }
+& $cli index 'C:\t\big' --data-root 'C:\t\root' --daemon $d          # first run, exit 0
+Add-Content 'C:\t\big\f1.txt' 'changed'                                # make the next run do work
+$idx = Start-Job { & $using:cli index 'C:\t\big' --data-root 'C:\t\root' --daemon $using:d }
+```
+
+| Case, while `$idx.State` is `Running` | Commands | Expected |
+|---|---|---|
+| Two CLI searches | two `Start-Job` searches for `alpha` | both exit 0 with results; neither carries `ROOT_BUSY` |
+| Two MCP processes | `Invoke-McpSearch` below, run in two jobs | both replies are JSON-RPC results without `"isError":true` |
+| Second writer | `Measure-Command { & $cli retain-file --file 'C:\t\big\f2.txt' --data-root 'C:\t\root' --daemon $d }` | stderr `{"error":"writer_busy"}`, exit 2, well under 1 s |
+| Maintenance | `& $cli collect-objects --data-root 'C:\t\root' --daemon $d` | `{"error":"busy"}`, exit 2 |
+| After Index | `Receive-Job $idx -Wait` | `{"operation":"index","state":"refreshed"}` |
+| Old root | a root created and indexed by the previous release build, opened by the new one: search, then index | search works; `writer.lock` appears only after the index |
+| Writer paths | `rg -n "ControlWriter::open\|commit_current_source\(\|ensure_preparation_settings\(\|commit_preparation\(" bins/eliot-searchd/src` | every CONTROL path argument comes from `writer_control_path()` |
+
+```powershell
+function Invoke-McpSearch([string]$Query) {
+    $psi = [Diagnostics.ProcessStartInfo]::new($mcp, "--data-root C:\t\root --daemon `"$d`"")
+    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false
+    $p = [Diagnostics.Process]::Start($psi)
+    $p.StandardInput.WriteLine('{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"runbook","version":"0"}}}')
+    $null = $p.StandardOutput.ReadLine()
+    $p.StandardInput.WriteLine('{"jsonrpc":"2.0","method":"notifications/initialized"}')
+    $p.StandardInput.WriteLine((@{ jsonrpc = '2.0'; id = 2; method = 'tools/call'
+        params = @{ name = 'eliot_search'; arguments = @{ query = $Query; limit = 1 } } } | ConvertTo-Json -Depth 6 -Compress))
+    $reply = $p.StandardOutput.ReadLine()
+    $p.StandardInput.Close(); $p.WaitForExit()
+    $reply
+}
+```
+
+<a id="w8-continuous-freshness"></a>
+## W8 — continuous freshness
+
+Uses the W2 setup with W3a landed, and `[worker]` / `interval_ms = 5000` in `C:\t\w.toml`, passed as
+`--config-file C:\t\w.toml` on every command below. Workers are counted with
+`Get-CimInstance Win32_Process -Filter "Name='eliot-searchd.exe'" | Where-Object CommandLine -match '--worker( |$)'`.
+
+| Case | Commands | Expected |
+|---|---|---|
+| Launch | `index 'C:\t\corpus' ...`, then count workers | exactly 1; `C:\t\root\worker\incarnation` holds 32 hex characters |
+| Edit without a command | `$tok = "zebra$(Get-Random)"; Add-Content 'C:\t\corpus\README.md' $tok`, then a search for `$tok` every 5 s for up to 120 s | the token is found without running `index` |
+| One loop for many clients | two CLI searches, one `Invoke-McpSearch`, then `watch --interval-ms 2000 ...` for 10 s (Ctrl-C) | still exactly 1 worker; `watch` printed `{"worker":"running",...}` lines and exited 130; the worker is still alive |
+| Staleness visible | `search ... ` output | its summary contains `"freshness"` with `worker_running` true and a recent `last_completed_unix_ms` |
+| No selections, no worker | a fresh initialized root with nothing indexed: one search attempt | no worker process for it |
+| Embedding resumes (once W5 landed) | `Stop-Process -Id <worker pid>` during a fill, then one search | a new incarnation; the fill continues from the saved `vector_fill_progress`, not from zero |
+| Maintenance stops a long batch | `Add-Content 'C:\t\big\f3.txt' x` so the worker reconciles `C:\t\big`, then `stop-backend` while it runs | `{"result":"stopped",...}` within seconds; 0 workers; `worker\stop` cleared afterwards |
+| Restart after stop | one search | a new worker starts; the server starts again |
 
 ## Later stages
 
