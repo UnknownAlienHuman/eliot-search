@@ -270,7 +270,8 @@ its pipes. This is distinct from W3's `writer.lock` and W2's `qdrant/start.lock`
 daemon command, socket or supervisor platform.
 
 The worker runs the existing bare-Index path over the stored admissions on its interval, holding the shared root
-and writer lock only for a real batch; `worker/owner.lock` prevents a second poller. No active-client registry is
+and writer lock only for a real batch (a has-work check runs under the shared root alone);
+`worker/owner.lock` prevents a second poller. No active-client registry is
 required. It stays available after the initiating MCP call or connection exits until explicit stop or stopped-root
 maintenance, which follows the [one stop sequence](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#maintenance-stop-sequence):
 pre-signal without the root lock, exclusive root, re-signal, verified exit and lock release, then stores or the

@@ -56,7 +56,9 @@ attaches to or inherits the running worker's pipes. These locks are distinct fro
 
 The worker reconciles by running the existing bare-Index path (`index_sources`) over the stored admissions every
 `[worker] interval_ms`, using the existing CONTROL desired-state and pending-preparation rows; it adds no queue or
-second store. It takes the shared root and writer lock only for a real batch and releases them while idle. There is
+second store. Every interval it runs a has-work check under the shared root without writer.lock. It takes
+writer.lock only for a real batch or for one short status write, and holds nothing while idle
+([worker loop](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#w5w8-worker-lifetime-and-stopped-root-maintenance)). There is
 no active-client registry. The worker remains available after the initiating command exits until explicitly
 stopped or stopped by maintenance.
 One-shot CLI work stays cold-started; MCP reuses its existing persistent query worker for warm query-model use.

@@ -100,10 +100,13 @@ Steps:
 7. Ports: bind `std::net::TcpListener` to `127.0.0.1:0` twice (http, grpc), read both port numbers, then drop the
    listeners.
 8. Write `qdrant/config.yaml`, then `qdrant/endpoint` with `state = starting` and null `pid`/`process_creation`.
-   Call `win32::clear_std_inheritance()` once per process, then spawn with `std::process::Command`:
+   **Rotate the log:** if `qdrant/server.log` exists and is at least 4 MiB (default diagnostic budget, not a data
+   ceiling), `std::fs::rename` it to `qdrant/server.log.1`, which replaces any previous `.1`. Open `server.log` with
+   create+append and record its current length as `log_offset` for step 9. Call `win32::clear_std_inheritance()`
+   once per process, then spawn with `std::process::Command`:
    - command: `qdrant.exe --config-path <root>\qdrant\config.yaml`;
    - working directory: the storage `<id>` directory;
-   - stdin `Stdio::null()`; stdout and stderr to `qdrant/server.log` (opened append, a `try_clone` for stderr);
+   - stdin `Stdio::null()`; stdout and stderr to that `server.log` handle (a `try_clone` for stderr);
    - creation flags: `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB`, set with
      `std::os::windows::process::CommandExt::creation_flags`. If `spawn` fails with `raw_os_error() == Some(5)`
      (a job that forbids breakaway), retry once without `CREATE_BREAKAWAY_FROM_JOB`.
@@ -115,9 +118,9 @@ Steps:
    I1 still holds).
    - **Deadline, process still alive:** return `BACKEND_STARTING` and leave the process running with its
      `starting` record. A long WAL replay finishes in the background, and the next call continues at 4(a).
-   - **Process exited, port race:** if `server.log` written since this spawn contains `Address already in use`,
+   - **Process exited, port race:** if the bytes of `server.log` after `log_offset` contain `Address already in use`,
      `os error 10048` or `os error 10013`, the ports were taken between step 7 and the bind. Repeat from step 7 with
-     new ports, at most 8 spawns per call, never past the deadline.
+     new ports (step 8 rotates and records a new offset), at most 8 spawns per call, never past the deadline.
    - **Process exited otherwise, or after the 8th bind failure:** `BACKEND_START_FAILED`.
 
    Diagnostics stay in `qdrant/server.log`; protocol errors carry only the code.
@@ -142,7 +145,8 @@ Each code is returned unchanged:
 
 The CLI that triggered the start exits as soon as its own work finishes; the detached server keeps running. A host
 that ends the client's whole job object also ends the server (when breakaway was refused); the next call starts it
-again by this algorithm, reusing the same storage and `server_id`. Every created physical collection pins and reads
+again by this algorithm, reusing the same storage and `server_id`. Every collection ELIOT creates, the marker of step
+10 included ([bridge](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#local-connection)), pins and reads
 back `optimizer_config.prevent_unoptimized=false`, so a restart replays the whole WAL before serving; ELIOT starts
 the server with `cluster.enabled=false`.
 
@@ -177,7 +181,7 @@ ports, before declaring a stop complete, and before any retirement:
 | # | Proof |
 |---|---|
 | O1 | `inspect` of the recorded `(pid, process_creation)` returns `Gone`. A null record pid counts as gone only if O2 also holds |
-| O2 | `processes_named("qdrant.exe")` contains no process whose command line names this root's `config.yaml` or the storage directory. An `Uncertain` snapshot (a same-named process that cannot be opened) makes the result uncertain |
+| O2 | `processes_named("qdrant.exe")` contains no process whose command line names this root's `config.yaml` or the storage directory. An `Err(SnapshotUncertain)` (a same-named process that cannot be opened) makes the result uncertain |
 | O3 | `std::fs::rename(<id>\s, <id>\s.probe)` and back both succeed. The first rename failing with OS error 5 or 32 means a process holds a file inside: uncertain. If the rename back fails: `BACKEND_START_UNCERTAIN`, and `s.probe` is left in place. A later start that finds `s` absent and `s.probe` present renames it back first. Probe P3 below decides whether O3 stays |
 
 Any uncertainty returns `BACKEND_START_UNCERTAIN`: report, retain, never overlap and never kill by port or PID
@@ -208,7 +212,10 @@ pub(crate) struct ProcessId { pub pid: u32, pub creation: u64 }   // creation: F
 pub(crate) enum Liveness { Alive { image: PathBuf, command_line: String }, Gone, Uncertain }
 pub(crate) fn inspect(id: ProcessId) -> Liveness;
 pub(crate) fn creation_of(child: &std::process::Child) -> std::io::Result<u64>;
-pub(crate) fn processes_named(file_name: &str) -> Result<Vec<(ProcessId, PathBuf, String)>, Uncertain>;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SnapshotUncertain;  // the error of processes_named: some same-named process could not be read
+pub(crate) fn processes_named(file_name: &str)
+    -> Result<Vec<(ProcessId, PathBuf, String)>, SnapshotUncertain>;  // (id, image, command line) of Alive ones
 pub(crate) fn clear_std_inheritance() -> std::io::Result<()>;
 pub(crate) fn terminate(id: ProcessId, deadline: Instant) -> Result<(), &'static str>;
 ```
@@ -217,7 +224,7 @@ pub(crate) fn terminate(id: ProcessId, deadline: Instant) -> Result<(), &'static
 |---|---|
 | `inspect` | `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)`. Null with `ERROR_INVALID_PARAMETER` (87): `Gone`; null otherwise (for example `ERROR_ACCESS_DENIED`): `Uncertain`. Then `GetProcessTimes`: a creation time other than `id.creation` means `Gone`. `GetExitCodeProcess` other than `STILL_ACTIVE` (259): `Gone`. Then `QueryFullProcessImageNameW(h, 0, ..)` and the command line through `NtQueryInformationProcess(h, ProcessCommandLineInformation /* 60 */, ..)`. Call it first with length 0: it returns `STATUS_INFO_LENGTH_MISMATCH` (0xC0000004) and the needed length. Call it again with a buffer of that length, which starts with a `UNICODE_STRING` whose `Buffer` points inside it. Any failure here is `Uncertain`. `CloseHandle` on every path |
 | `creation_of` | `GetProcessTimes` on `child.as_raw_handle()`; the `Child` handle keeps the pid from being reused |
-| `processes_named` | `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)`, `Process32FirstW`/`Process32NextW`. For each entry whose `szExeFile` equals `file_name` case-insensitively: open it, read its creation time with `GetProcessTimes`, then `inspect`. Any such entry that is `Uncertain` makes the whole result `Err(Uncertain)` |
+| `processes_named` | `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)`, `Process32FirstW`/`Process32NextW`. For each entry whose `szExeFile` equals `file_name` case-insensitively: open it, read its creation time with `GetProcessTimes`, then `inspect`. `Alive` entries are returned. A `Gone` entry (it exited after the snapshot) is skipped. Any entry that is `Uncertain`, any open that fails with something other than `ERROR_INVALID_PARAMETER`, or a failed snapshot call makes the whole result `Err(SnapshotUncertain)` |
 | `clear_std_inheritance` | For `STD_INPUT_HANDLE`, `STD_OUTPUT_HANDLE` and `STD_ERROR_HANDLE`: `GetStdHandle`, skip a null handle or `INVALID_HANDLE_VALUE`, then `SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0)` |
 | `terminate` | `OpenProcess(PROCESS_TERMINATE \| PROCESS_SYNCHRONIZE \| PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)`; recheck the creation time (a mismatch means already gone: `Ok`); `TerminateProcess(h, 1)`; `WaitForSingleObject(h, ms until deadline)`. `WAIT_OBJECT_0` is `Ok`; anything else is `BACKEND_STOP_FAILED` |
 

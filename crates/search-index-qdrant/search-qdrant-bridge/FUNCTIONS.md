@@ -119,9 +119,10 @@ Exact, retain-file, prepare-source, collect-objects, archive-export, `stop-backe
         -> Result<(), BackendError>
 
 The name is `eliot-server-` followed by 32 lowercase hex characters, which passes `collection_name` (model.rs:137).
-It calls `exists(name)`. When the collection is absent, it sends a `CreateCollection` carrying only
-`collection_name`, `shard_number: Some(1)` and `replication_factor: Some(1)` (no vectors, no payload index), and then
-requires `exists(name) == true`. A create that the server refuses because the collection already exists (a
+It calls `exists(name)`. When the collection is absent, it sends a `CreateCollection` carrying `collection_name`,
+`shard_number: Some(1)`, `replication_factor: Some(1)` and the [physical profile V1](#physical-profile-v1) optimizer
+setting `prevent_unoptimized=false`, with no vectors and no payload index. Like every other collection ELIOT
+creates, the marker has that setting read back, and then `exists(name) == true` is required. A create that the server refuses because the collection already exists (a
 concurrent client) counts as success once `exists` is true; any other failure returns its `BackendError`. The marker
 is never recorded in CONTROL, never published and never retired. The publisher deletes only collections named by
 its own CONTROL rows, so it never touches the marker.
