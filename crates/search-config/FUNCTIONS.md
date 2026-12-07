@@ -37,12 +37,13 @@ Each lands with the program that consumes it, in the same change; no dormant fie
 
 ```toml
 [relations.graph]                   # W10; both keys required together; absent table = producer unavailable (stated)
-executable = "C:\tools\codebase-memory-mcp.exe"
+executable = 'C:\tools\codebase-memory-mcp.exe'   # TOML literal string: no backslash escapes
 project    = "my-project"           # the project name in that tool's own index
 
 [extraction]                        # W7
-pdfium_library = "pdfium\pdfium.dll"   # default: package directory, resolved to an absolute path at startup
 children = 1                        # concurrent extraction children (default 1)
+idle_ms = 120000                    # kill a child that sends no frame for this long (PRODUCER_STALLED); 0 disables
+                                    # the PDFium library path comes only from components.json, never from settings
 
 [index]                             # defaults only, never ceilings
 history_page_commits = 1000         # W11 commits per CONTROL transaction

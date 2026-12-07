@@ -32,3 +32,5 @@ __pycache__/
 /swarm/
 /qualification/*
 !/qualification/README.md
+!/qualification/pdf-corpus.md
+!/qualification/pdf-corpus/

@@ -131,8 +131,8 @@ MCP `eliot_exact` request takes the same `mode` value `extracted`). It scans the
 artifact with `representation_kind` 2 ([codec 2](../../search-prep/README.md#prepared-codec-2)), verified like
 DecodedUtf8 (Source and Prepared ObjectRefs, embedded binding, representation BLAKE3 against the artifact, not against
 the Source: there is no identity map). A selected source whose artifact has kind 1 is scanned as DecodedUtf8 would
-and says so in its entry; a source with no artifact reports its gap (`PREPARATION_GAP` with the cause,
-`EXTRACTOR_UNAVAILABLE`, `PDF_ENCRYPTED`, `PRODUCER_CRASHED`) and keeps the scan incomplete.
+and says so in its entry; a source with no artifact reports its gap (`PREPARATION_GAP` with the cause, for example
+`extractor_unavailable`, `pdf_encrypted`, `pdf_load_failed`, `producer_crashed`, `producer_stalled`) and keeps the scan incomplete.
 
 Match record: `{source_namespace_id, source_id, prepared ObjectRef, representation_start u64, representation_end u64,
 page u32, page_start u64, page_end u64, text}`. Ranges are half-open bytes of the extracted representation;

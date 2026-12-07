@@ -166,11 +166,13 @@ namespace's locator index (not a path).
 | `eliot-search history add COLLECTION PATH` | PATH must be a work-tree or bare repository root. Allocates a history `SourceNamespaceId` for it, records it in the collection's `member_namespace` list, and admits its commits |
 | `eliot-search history remove COLLECTION PATH` / `history list` | Detach (sources leave the inventory like `collection remove`) / one JSON line per repository with namespace, root, refs and last tip |
 
-**Reading.** Open with `gix` read-only and isolated configuration: isolated open options (no system, global, user or
-environment config), no hooks (none are run on read), no filters, textconv or diff drivers (only objects are read,
-never worktree files or attributes), no external alternates (read `objects/info/alternates` first; a target outside
-the repository's own directory means those objects are not read and the missing ones are gaps; if the API cannot be
-configured this way, refuse that repository with `HISTORY_ALTERNATES_EXTERNAL`). No network ever. Shallow boundaries
+**Reading.** Before opening, read `<git dir>/objects/info/alternates` if it exists: any entry that resolves outside
+the repository's own directory refuses that repository with `HISTORY_ALTERNATES_EXTERNAL` (gix follows alternates
+on its own, so the check comes first). Then `gix::open_opts(path, gix::open::Options::isolated())` (no system,
+global, user or environment config). No hooks run on read; no filters, textconv or diff drivers apply, because only
+objects are read, never worktree files or attributes. Changed paths come from
+`repo.diff_tree_to_tree(parent_tree, commit_tree, gix::diff::Options::default().with_rewrites(Some(gix_diff::Rewrites::default())))`
+(gix 0.91, `repository/diff.rs`), which reads objects only. No network ever. Shallow boundaries
 and missing (partial-clone) objects are reported as gaps `HISTORY_SHALLOW_BOUNDARY` / `HISTORY_OBJECT_MISSING`
 naming the commit; a reached-but-absent parent never ends the walk silently.
 
@@ -190,25 +192,35 @@ message-length <decimal byte count>\n
 \n
 <message bytes exactly as stored>\n
 \n
-<status>\t<path>[\t<old path>]\n          (zero or more, sorted by path bytes)
+<status>\t<blob>\t<path>[\t<old path>]\n  (zero or more, sorted by path bytes)
 ```
+
+`<blob>` is the new blob id in lowercase hex (40 hex for SHA-1, 64 for SHA-256 repositories), or `-` for `D`.
 
 `message-length` is the one line beyond the minimal header: it makes the message/path boundary unambiguous when
 the message contains blank lines. The `\n` after the message belongs to the format, not the message. Status is one
 of `A`, `M`, `D`, `T` (type change) or `R` (rename; `old path` present). A merge lists changes against its first
-parent; a root commit against the empty tree. Renames come from gix rename tracking when the library offers it, else
-the commit shows `D` and `A`. Bytes are stored losslessly: a non-UTF-8 message, ident or path stays as bytes in the
+parent; a root commit against the empty tree. A rewrite reported by the diff above is `R`; anything it does not
+pair stays `D` and `A`. Bytes are stored losslessly: a non-UTF-8 message, ident or path stays as bytes in the
 retained object (Raw Exact works) and preparation records the ordinary InvalidUtf8 gap with the detail
 `HISTORY_NON_UTF8`; a path containing TAB or LF is likewise a gap (`HISTORY_PATH_NOT_REPRESENTABLE`) and its line is
 omitted. The commit's own identity is its oid in the record and locator, not the source digest.
 
-**Binding a file revision to a commit.** ELIOT computes the git blob id of the retained bytes by streaming
-`"blob <len>\0" + bytes` through SHA-1 (SHA-256 when the repository's object format is sha256), then: candidate
-commits are the history sources whose path lines name the file's repository-relative path (newest first); for each,
-read the tree entry id at that path with gix and compare. The first equal id binds the file revision to that commit;
-no match, or a path under autocrlf/clean-filter differences (the working-tree bytes differ from the stored blob), is
-`unbound` with its cause and never a guess. The lookup reads only local objects, is paged with the query's deadline
-and continuation, and makes no claim for content the repository never stored.
+**Preparation and relation points.** A commit source gets `structural_profile` 3 at admission. Its producer
+(`producer` 6) parses the record and writes one RELATION kind 7 (`commit`, `coverage` 4) per path line, with the
+field use of the [codec's per-kind table](../search-prep/README.md#prepared-codec-2); each becomes a Qdrant
+`relation` point with `path_key` = the path and `blob_id` = the new blob id (absent for `D`). No gix call happens
+after acquisition.
+
+**Binding a file revision to a commit** (at Follow time). ELIOT computes the git blob id of the retained file bytes
+by streaming `"blob <len>\0" + bytes` through SHA-1 (SHA-256 when the repository's object format is sha256). The
+file's commits are the `commit` relation points in the pinned view whose `path_key` is the file's
+repository-relative path, newest `author-date` first (read from each result's retained commit record, page by
+page). A point whose `blob_id` equals the computed id is `blob_bound` (that
+commit produced exactly these bytes); the others are `path_only`. No equal id at all, for example under
+autocrlf or a clean filter (the working-tree bytes differ from the stored blob), leaves every result `path_only`
+with that cause, never a guess. The lookup is paged with the query's deadline and continuation and makes no claim
+for content the repository never stored.
 
 ## Retained-only preparation
 

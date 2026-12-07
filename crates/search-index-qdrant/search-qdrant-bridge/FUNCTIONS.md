@@ -260,14 +260,17 @@ payload. W4, W5, W9 and W10 add kinds/fields to this one table, usable by either
 | `candidate_bucket` | integer, `u32(BLAKE3(16-byte point ID)[0..4])` (exact in the integer type) | all | integer, `range=true` | scope1 |
 | `relation_kind` | string: `link`, `citation`, `definition`, `reference`, `call`, `implementation`, `import`, `commit` | `relation` | keyword | relation1 |
 | `relation_producer` | string (`tree-sitter-tags@<grammar version>`, `codebase-memory-mcp@<graph version>`, `markdown@<profile>`, `history@<profile>`) | `relation` | keyword | relation1 |
-| `binding` | string: `name_resolved`, `graph_resolved`, `unbound` (code); `blob_bound`, `path_only` (history) | `relation` | keyword | relation1 |
+| `binding` | string: `name_resolved`, `graph_resolved`, `unbound` (code relations; Prepared RELATION `coverage` 1–3). Absent on `citation` and `commit` points (`coverage` 4 `recorded`); history Follow computes `blob_bound`/`path_only` per result by comparing `blob_id` with the file revision's git blob id, never stored | `relation` | keyword | relation1 |
 | `strategy`, `confidence` | string, float: the imported graph's resolver strategy/confidence (`graph_resolved` only) | `relation` | none | relation1 |
 | `prepared_ref` | string `r1:<object-format>:<byte-length>:<blake3>` | `relation` | none | relation1 |
 | `range_start`, `range_end` | integer, byte range in the Prepared artifact | `relation` | none | relation1 |
 | `target_key` | string: `collection_id` + normalized target path (links) or target name (code) | `relation` | keyword | relation1 |
 | `target_source_key` | string, set only while the target membership exists in the view | `relation` | keyword | relation1 |
 | `fragment` | string, link fragment as authored | `relation` | none | relation1 |
-| `path_key`, `blob_id` | string: changed path and git blob id (history `commit` relations) | `relation` | keyword | relation1 |
+| `path_key`, `blob_id` | string: changed repository-relative path and new git blob id hex, absent for `D` (history `commit` relations, from the record's path line) | `relation` | keyword | relation1 |
+| `cited_ref` | string `r1:` ref of the cited Prepared artifact (`citation` only) | `relation` | keyword | relation1 |
+| `cited_start`, `cited_end` | integer, cited byte range in that artifact (`citation` only) | `relation` | none | relation1 |
+| `ordinal` | integer, 0-based record index inside the note's `eliot-citations` block (`citation` only) | `relation` | none | relation1 |
 
 This table owns the payload names; the [query recipe](../../search-query/README.md#reverse-link-resolution) uses
 them unchanged.
@@ -466,16 +469,9 @@ publication/view pins no longer reference them; the current, pending and live-wi
 
 #### Slot naming, profile identity and adding a slot
 
-**Identity.** A vector profile is this canonical JSON object (UTF-8, keys in the order shown, no whitespace);
-`profile_id` is its BLAKE3-256 hex. The full text is stored in CONTROL `published_view_profiles`; Qdrant stores only
-the slot name:
-
-```json
-{"model_repo":"intfloat/multilingual-e5-small","revision":"<40-hex git revision>","onnx_file":"onnx/model.onnx","onnx_sha256":"<64 hex>","tokenizer_sha256":"<64 hex>","query_prefix":"query: ","passage_prefix":"passage: ","pooling":"token","normalize":"l2","dims":384,"distance":"cosine","comparator":"max_sim"}
-```
-
-Model identity is pinned: repository, revision and file SHA-256 values are exact, and the package manifest carries
-the same hashes ([packaging](../../../integrations/eliot-search/README.md#package-components)).
+**Identity.** The vector profile JSON, its canonical bytes and `profile_id` are defined once in the
+[preparation recipe](../../search-prep/README.md#w5-semantic-passage-preparation) ("Embedding profile identity"). The
+full canonical text is stored in CONTROL `published_view_profiles`; Qdrant stores only the slot name.
 
 **Slot name** = `v-` + the first 16 hex characters of `profile_id` (for example `v-3fa2c1d09b7e4a55`): a pure
 function of the identity, so two processes derive the same name and a different model, prefix or pooling can never
@@ -504,13 +500,18 @@ A later model that wants other settings gets its own slot and settings.
 | named multivector `max_sim` + int8, query, hybrid `rrf`; points without vectors searchable and counted missing; validity close by `set_payload` and view filter | executed 2026-12-03/04 on a scratch server (REST; REST over a few points) |
 | `update_vectors` over gRPC leaves payload and validity unchanged | executed 2026-12-04 on a scratch collection (1, 2, 3 passages) |
 | `CreateVectorName` on an **empty** Multi map | source reading (vector_name_schema.rs) |
-| `CreateVectorName` on a **populated** collection; then `update_vectors` on that slot leaving `kind`, `source_key`, `valid_from`, `valid_to` intact | **not executed; required before W5 lands** |
-| filtered `QueryPointGroups` (`group_by = source_key`) with a MaxSim lane and the validity filter above (nested `is_empty`/range) | **not executed; required before W5 lands** |
+| `CreateVectorName` on a **populated** collection (5 vectorless points with payload indexes), a second slot added beside a filled one; per-slot `UpdateCollection` (int8, HNSW `m=16`, `ef_construct=100`) read back; then `update_vectors` on that slot leaving `kind`, `source_key`, `valid_from`, `valid_to` intact; `has_vector` count = filled points only | executed 2026-12-07 over REST on a throwaway Qdrant 1.20.0 (private ports and storage): server behavior, not yet the bridge's gRPC code |
+| `update_vectors` batch naming one absent point | executed 2026-12-07: the call fails with `Not found: No point with id …` **after** writing the batch's other points; the filler's recovery rule is in the [preparation recipe](../../search-prep/README.md#w5-semantic-passage-preparation) |
+| filtered `QueryPointGroups` (`group_by = source_key`, `group_size=1`) with a MaxSim lane, `exact=false`, `indexed_only=false`, `hnsw_ef=128`, rescoring, and the validity filter above (nested `is_empty`/range) plus `kind` | executed 2026-12-07 (REST): a point closed at 5 is returned at g=4 and excluded at g=6; points without a value and points of another `kind` are never returned |
 | filtered/quantized multivector HNSW behavior at scale | upstream source tests only; no ELIOT recall/latency result |
 
-The required executed checks run against the bridge's gRPC client on a throwaway server with private ports and
-storage, on a collection created by the real `create_generation`, and their outcomes go into the register row, not
-into this recipe.
+The REST runs establish the server behavior. W5's own tests repeat the same three checks through the bridge's gRPC
+client on a throwaway server with private ports and storage, on a collection created by the real
+`create_generation`; a difference from the REST result stops W5 until this recipe is corrected. REST request bodies
+used: `PUT /collections/{c}/vectors/{slot}` `{"dense":{"size":N,"distance":"Cosine","multivector_config":{"comparator":"max_sim"}}}`
+(the undecorated form is rejected), `PATCH /collections/{c}` `{"vectors":{"{slot}":{"hnsw_config":…,"quantization_config":…}}}`,
+`PUT /collections/{c}/points/vectors`, `POST /collections/{c}/points/query/groups`. Multivector values must be JSON
+floats; integer literals are misparsed as a sparse vector.
 
 ### Generation immutability and readiness canary
 

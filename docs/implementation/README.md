@@ -93,7 +93,7 @@ No program waits for another to finish; it meets the others through these contra
 | Read ref, Read target and `eliot_read`/`read` | [direct read](../../crates/search-query/README.md#next-slice-direct-retained-read) | W1 emits/reads; W4, W6, W9–W12 emit Read targets |
 | One point projection and payload for kinds `body`, `name`, `relation`, used by both the complete-generation and the source-local publisher | [bridge](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md), [publisher](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md) | W3c publishes source-locally; W4 adds `name`, W10 adds `relation`, W5 adds vector slots |
 | Object format 2 (segmented retained objects) | [object store](../../crates/search-source/search-revision-store/FUNCTIONS.md) | W3b; W7 streams large PDFs through it |
-| Prepared codec 2 (structure, extracted pages, outline, relation and citation records), stored in object format 1 or 2 | [preparation](../../crates/search-prep/README.md#prepared-codec-2) | W6, W7, W9, W10 each add record types |
+| Prepared codec 2 (structure, extracted pages, outline, relation and citation records), stored in object format 1 or 2 | [preparation](../../crates/search-prep/README.md#prepared-codec-2) | W6, W7, W9, W10, W11, W12a each add record types |
 | CONTROL format version and per-program tables | [CONTROL](../../crates/search-control-redb/FUNCTIONS.md#control-format-version-and-tables-by-program) | Every program that adds a table |
 | Root locks: shared root, `writer.lock`, exclusive maintenance, `qdrant/start.lock`, worker locks | [root owner](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#lock-order-and-failure-codes) | W2, W3a, W8 |
 | Continuation frames, request input pages, scope and mode fields | [protocol](../../crates/search-provider-protocol/FUNCTIONS.md), [continuation](../../crates/search-query/search-continuation/FUNCTIONS.md) | W3d creates continuation; W4/W5 add lanes, scope and documents mode |
@@ -415,10 +415,11 @@ Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/
 
 Change:
 
-- **Package/runtime.** Ship the `intfloat/multilingual-e5-small` model/tokenizer (MIT, 384 dimensions,
-  94 languages, 512-token input) with its repository revision and file SHA-256 recorded in the package manifest,
-  through fastembed's user-defined ONNX route and the `ort` runtime it requires (current releases; no exact pins).
-  CPU execution; disable build-time/runtime downloads and load packaged files. The MCP process keeps one persistent
+- **Package/runtime.** Ship the `intfloat/multilingual-e5-small` model files (MIT, 384 dimensions, 512-token
+  input) and `onnxruntime.dll` as `components.json` entries with their SHA-256, through fastembed's user-defined
+  ONNX route with dynamic ONNX Runtime loading; the [preparation recipe](../../crates/search-prep/README.md#w5-semantic-passage-preparation)
+  names the five model files, the dependency features, the load calls and the profile identity. CPU execution; no
+  build-time or runtime downloads. The MCP process keeps one persistent
   `--session-stdio` query child that holds the loaded model for the MCP session (today MCP starts a fresh client
   and daemon per call; see the [persistent query child](../../bins/eliot-search-mcp/FUNCTIONS.md#persistent-query-child));
   Index loads it once per run; one-shot CLI cold loading remains real work. ONNX runs under the attempt-marker rule for native producers.
@@ -429,9 +430,11 @@ Change:
 - **Incremental availability.** Publish lexical points first; the vector fill (foreground Index now, W8 worker
   later) writes with `update_vectors`, never a whole-point upsert that would overwrite validity. A deleted point is
   skipped. Coalesce exact input/profile work, resume through existing preparation state and yield to interactive
-  use. Before implementation, run the executed Qdrant checks the [bridge recipe](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#w5-named-vector-slots)
-  lists (slot on a populated collection, `update_vectors` leaving payload/validity intact, filtered group query
-  with the MaxSim lane) and loading fastembed from packaged files.
+  use. The Qdrant server behaviors the [bridge recipe](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#w5-named-vector-slots)
+  relies on (slot on a populated collection, `update_vectors` leaving payload/validity intact, its partial write
+  on a deleted point, filtered group query with the MaxSim lane) were executed over REST on 2026-12-07; W5's tests
+  repeat them through the bridge's gRPC code. The offline-load check in the preparation recipe runs before W5
+  lands; a failed check changes the recipe, never adds a fallback.
 - **Profiles.** Create and verify a compatible named slot before selecting it through publication; preserve old
   slots/model artifacts for their live views. Never query one model's slot with another model's vectors. The
   bridge owns initial HNSW/quantization settings and readback; supported MaxSim HNSW does not prove constant server
@@ -441,7 +444,8 @@ Change:
   separate body/name coverage and unfinished input/scope progress. Missing vectors do not disable covered sources.
 
 Done: a query without the source's words (S4) and a Russian query over English sources (S8) reach their
-evidence in the first five results, and lexical tasks still pass. Evaluate cross-boundary questions and actual
+evidence in the first five results, and lexical tasks still pass (commands in the
+[seed-task procedure](TEST_CUTOVER.md#seed-task-procedure)). Evaluate cross-boundary questions and actual
 ANN recall/cost after the connected product exists; byte coverage alone is not semantic equivalence.
 
 <a id="w6"></a>
@@ -498,11 +502,12 @@ Change:
 - **Routing.** A source goes to PDF extraction when its name ends in `.pdf` (any case) and `%PDF-` appears in its
   first 1024 bytes, under the extraction profile the [preparation recipe](../../crates/search-prep/README.md#w7-pdf-extraction-memory-and-coordinates)
   defines; everything else keeps its current route.
-- **Donor and isolation.** pdfium-render (MIT OR Apache-2.0) over PDFium, with the PDFium library from
-  pdfium-binaries (MIT packaging; PDFium is BSD-style licensed) shipped in the package and loaded by absolute path.
-  Extraction runs in a short-lived child extraction process of `eliot-searchd` (owned stdio, no inherited handles);
-  a durable attempt marker turns a crash into a `PRODUCER_CRASHED` gap for that input instead of a retry loop.
-  Missing library, encrypted PDFs and unreadable pages are per-source/per-page gaps with the recipe's codes.
+- **Donor and isolation.** pdfium-render (MIT OR Apache-2.0) over PDFium, with `pdfium.dll` from
+  pdfium-binaries (MIT packaging; PDFium is BSD-style licensed) as the package's `pdfium` component, loaded by
+  absolute path. Extraction runs in a short-lived child `eliot-searchd --extract-pdf` (owned stdio, no inherited
+  handles, the [frame protocol](../../crates/search-prep/README.md#extraction-child-protocol)); a crashed or stalled
+  child is recorded as `producer_crashed`/`producer_stalled` for that input instead of a retry loop. Missing library,
+  encrypted or unloadable PDFs and unreadable pages are per-source/per-page gaps with the recipe's codes.
   Text comes per page in PDFium's order with character positions where needed for coordinates.
 - **Pages without a text layer** are reported per page as unsupported. OCR is later depth.
 - **Metadata.** Persist title, author entries, abstract and bibliography in the same immutable Prepared artifact,
@@ -515,8 +520,9 @@ Change:
   and image-only gaps. Do not return interleaved columns as a verified reconstruction of the author's reasoning.
 - **Then** HTML (html2text), DOCX (docx-rs), notebooks (cells as coordinates) and LaTeX/BibTeX through the same route.
 
-Done: the PDF seed tasks (S14–S16) are answered with page-cited evidence, unreadable pages are listed, and a PDF
-that crashes PDFium becomes a `PRODUCER_CRASHED` gap without stopping the run.
+Done: the PDF seed tasks (S14–S16) over the [PDF corpus](../../qualification/pdf-corpus.md) are answered with
+page-cited evidence, unreadable pages are listed, and a PDF that PDFium rejects or crashes on becomes a gap without
+stopping the run.
 
 <a id="w8"></a>
 ### W8 — Continuous freshness
@@ -571,7 +577,8 @@ preflight that boundary and report an outline-only gap while retaining full text
 or label a partial parse complete. Definition names produce bounded W4 name units with their exact structural locations. Unsupported languages keep text navigation.
 
 tree-sitter runs in-process under the attempt-marker rule. The outline record stores the owner captured by the
-recipe's narrow `impl` query.
+recipe's narrow `impl` query; the query and the bundled tags were executed against `dto.rs` and `layout.rs` at
+`7ac7bd2e` on 2026-12-07 (see the recipe).
 
 Done: the duplicate-name task (S13) reaches the right definition with its owning `impl` type.
 
@@ -594,20 +601,21 @@ Change:
 Two producers fill the same relation records; Qdrant is their index (point kind `relation`), no second index or
 SCIP import. ELIOT never runs a compiler, build script or language server on a source.
 
-- **Own syntax relations.** The tree-sitter tags queries that W9 uses also capture references
-  (`@reference.call`, `@reference.implementation`, `@reference.class` where a language's query provides them).
-  Each becomes a name-resolved relation record: origin range, relation kind, target name, producer profile.
+- **Own syntax relations.** The tree-sitter tags queries that W9 uses also capture references (Rust:
+  `@reference.call`, `@reference.implementation`). Each becomes a name-resolved relation record: origin range,
+  relation kind, target name, producer.
 - **Imported code graph (optional).** When the user configures their codebase-memory-mcp executable and project,
-  preparation acts as a read-only MCP client: it pages `query_graph` for DEFINES/CALLS/IMPORTS/IMPLEMENTS edges and
-  never calls indexing or write tools, never at query time. Graph facts for a file bind to a retained revision only
-  when ELIOT's capture observation recorded the same `last_modified` as the graph's File node; line ranges convert
-  to bytes through the retained text. Anything else stays unbound.
+  preparation acts as a read-only MCP client: it pages `query_graph` with the recipe's Cypher for
+  DEFINES/CALLS/IMPORTS/IMPLEMENTS edges and never calls indexing or write tools, never at query time. The graph
+  has no file time or hash, so each fact binds to a retained revision only when its anchor text (definition name,
+  callee) is at the stated line of that revision; line ranges convert to bytes through the retained text.
+  Anything else stays unbound.
 
 Follow returns definitions, references, callers and implementations one hop at a time with use site, producer and
 coverage (`name_resolved`, `graph_resolved` with strategy/confidence, `unbound`). An empty result is not proof of no usage.
 
 Done: S10's callers are returned with coverage stated, from ELIOT's own relations and, when configured, from the
-imported graph; a graph built before an edit is reported unbound for that file.
+imported graph; after an edit that moves a function, the imported facts of that function are reported unbound.
 
 <a id="w11"></a>
 ### W11 — History
@@ -631,10 +639,11 @@ a source in that repository's history namespace; its retained bytes are the cano
 [history recipe](../../crates/search-source/README.md#history-acquisition) defines (id, parents, author,
 author date, message, changed paths), so it is searched and read like any text. Commits are added incrementally
 from the last recorded tip per ref, in pages, without a count cap; shallow or partial clones report missing
-objects as gaps. A retained file revision binds to commits by its git blob id, which ELIOT computes from the
-retained bytes; autocrlf/filter differences leave it unbound. Follow leads from a location to the commits that
-changed it and from a commit to its changed locations. gix's line-level blame is early: where it fails, return the
-commits that touched the file.
+objects as gaps. Each changed path becomes a `commit` relation point carrying the path and new blob id. A retained
+file revision binds to commits by its git blob id, which ELIOT computes from the retained bytes and compares with
+those points at Follow time (`blob_bound`/`path_only`); autocrlf/filter differences leave it `path_only`. Follow
+leads from a location to the commits that changed its file and from a commit to its changed locations. Line-level
+blame is not part of W11.
 
 Commit messages contain only the rationale actually recorded there. Locally imported issue/PR discussions and
 research metadata may enter as ordinary sources with origin URL, observed time, author and version. An external
@@ -642,7 +651,7 @@ collector can produce them; Search/Follow never fetch an unknown link at query t
 actual changes and agent inference separately.
 
 Done: "why was this changed" (S11) reaches the named commit's message, and that commit's changed locations read
-through Follow.
+through Follow (commands in the [seed-task procedure](TEST_CUTOVER.md#seed-task-procedure)).
 
 <a id="w12"></a>
 ### W12 — Reusable notes and orientation
@@ -715,7 +724,7 @@ Done: Inspect/Follow exposes the added producer's real facts and gaps without an
 | Point evidence | One source-bound tagged location of point kind `body`, `name` or `relation`; Name references canonical catalogue or Prepared fields and never fabricates body evidence; a relation carries its origin range, kind, target and coverage |
 | Read target | `{read_ref, start, end}` (bytes) or `{read_ref, line_start, line_end}`; `read_ref` = `r1:<object-format>:<byte-length>:<blake3>` of the Prepared artifact |
 | Object format / Prepared codec | Object format 1 or 2 (W3b segments) stores any object; Prepared codec 1 (text + units) or 2 (adds structure, extracted pages, outline, relation records) is the artifact's record layout; the two version independently |
-| Attempt marker | Durable `(input ObjectRef, producer profile)` record written before a native producer runs; a leftover marker becomes `PRODUCER_CRASHED` |
+| Attempt marker | Durable `(input ObjectRef, producer profile)` row written before a native producer runs; a leftover row is a strike, the second strike (or a crash the parent observes) makes it `crashed` (`producer_crashed`) |
 | PreparedRef | Exact input ObjectRef, transform identity and artifact/outcome |
 | Transform/vector profile | Exact reusable input and output-affecting producer/model settings, separate from source provenance |
 | PhysicalTextIndexProfile | Actual Qdrant schema/resource settings and retrieval-text composition |
