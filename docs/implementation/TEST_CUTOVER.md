@@ -601,6 +601,7 @@ keeps its separate coverage contract.
 after W2 without `--qdrant-url`):
 
 ```powershell
+<BIN>\eliot-search.exe index <S>
 -join (1..20000 | ForEach-Object { "where is choose_end called " }) | Set-Content big-query.txt
 <BIN>\eliot-search.exe search --query-file big-query.txt --limit 100 --timeout-ms 600000 <S>
 @'
@@ -615,6 +616,7 @@ Get-ChildItem $env:LOCALAPPDATA\eliot\spool\q-*.redb
 
 | Step | Expected |
 |---|---|
+| `index` with the W3d build | Completes; the S12 generation had no `bucket1`, so this run builds a new complete generation whose profile includes it ([rule](../../crates/search-query/search-continuation/FUNCTIONS.md#candidate-filter)); before it, a session on the old generation stops after its root batches with `frontier: "exhausted"` |
 | 540 KB query file, `--limit 100`, 600 s deadline | Exit 0; `progress.query.input_eof` true and `windows_nominated` >= 2; contiguous ranks from 1; no `QUERY_FRAME_TOO_LARGE`/`QUERY_DURATION_INVALID` |
 | Session Open + two Continue of 50 | Pages with `start_index` 0, 50, 100 and `next_index` 50, 100, 150 while `has_more`; no point id appears twice across pages; `progress.frontier` is `pending` until `has_more` is false |
 | Whole `layout.rs` as a DecodedUtf8 literal (more than 4096 bytes) | `found_matches` >= 1 including that file; scan complete |

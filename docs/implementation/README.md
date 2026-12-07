@@ -125,8 +125,8 @@ Code: protocol [dto.rs](../../crates/search-provider-protocol/src/dto.rs), [fram
 [error.rs](../../crates/search-provider-protocol/src/error.rs); SDK [child.rs](../../crates/search-provider-client/src/child.rs),
 [lib.rs](../../crates/search-provider-client/src/lib.rs); daemon [entry.rs](../../bins/eliot-searchd/src/entry.rs) (declares the
 new module), [framed_search.rs](../../bins/eliot-searchd/src/framed_search.rs) (`Request`, `accept`, `worker_result`) and
-[exact_literal.rs](../../bins/eliot-searchd/src/exact_literal.rs) (`retained_object_ref`); [ids.rs](../../crates/search-contracts/src/ids.rs)
-(`Blake3Digest32::from_hex`);
+[exact_literal.rs](../../bins/eliot-searchd/src/exact_literal.rs) (new `retained_object_ref`); [ids.rs](../../crates/search-contracts/src/ids.rs)
+(new `Blake3Digest32::from_hex`);
 readers [`read_object`](../../crates/search-source/search-revision-store/src/lib.rs) and
 [`inspect_prepared_utf8`](../../crates/search-prep/search-unitizer/src/prepared.rs); CLI [app.rs](../../bins/eliot-search/src/app.rs)
 (`standalone_invocation`, `Parsed`, help) and [search_command.rs](../../bins/eliot-search/src/search_command.rs) (`render`);
@@ -294,8 +294,9 @@ Done: through the real binaries, as the [W3a runbook](TEST_CUTOVER.md#w3a-reader
 ### W3b — Paged catalogue and retained data
 
 Needs: the CONTROL format-version rule; preserve readable old objects and original user data. No other program:
-W1's `r1:` parser delegates the object-format check to `ObjectRefDto::validate`, so whichever of W1 and W3b lands
-first, the other needs no Read-specific change. Land it as three PRs that can proceed together, each with its own
+W1's `r1:` parser (`parse_read_ref` in dto.rs) delegates the object-format and size checks to the private
+`ObjectRefDto::validate(&self, ObjectKindDto::Prepared)` in the same file, so whichever of W1 and W3b lands first, the
+other needs no Read-specific change. Land it as three PRs that can proceed together, each with its own
 files:
 
 | PR | Shapes | Files |
@@ -406,7 +407,11 @@ Code: [wire bounds](../../crates/search-provider-protocol/src/lib.rs), [client](
 [codec](../../crates/search-index-qdrant/search-qdrant-bridge/src/codec.rs), [schema](../../crates/search-index-qdrant/search-qdrant-bridge/src/schema.rs)
 and [collection setup/readback](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/collections.rs),
 inbound frame buffers in [framed_search.rs](../../bins/eliot-searchd/src/framed_search.rs) and
-[session.rs](../../bins/eliot-searchd/src/framed_search/session.rs),
+[session.rs](../../bins/eliot-searchd/src/framed_search/session.rs), the CLI session stdin line guard in
+[search_command.rs](../../bins/eliot-search/src/search_command.rs) (line 270: `MAX_CLIENT_FRAME_BYTES` becomes
+`MAX_FRAME_BYTES`), the SDK [child.rs](../../crates/search-provider-client/src/child.rs) (lines 260 and 712 drop the
+`.min(MAX_REMAINING_MS)` clamps and send the full remaining time; line 690 drops the 64 KiB `WINDOW_EXPANSION_LIMIT`
+pre-check, which the daemon's one-frame rule replaces),
 [Exact literal](../../bins/eliot-searchd/src/exact_literal.rs), CLI [app.rs](../../bins/eliot-search/src/app.rs) and
 [search_command.rs](../../bins/eliot-search/src/search_command.rs) (`--query-file`, `--literal-file`, `--timeout-ms`,
 session frames), MCP [server.rs](../../bins/eliot-search-mcp/src/server.rs) and [window.rs](../../bins/eliot-search-mcp/src/window.rs).
@@ -424,9 +429,10 @@ cannot discover beyond the first backend prefix.
 | 64 results per request | `MAX_ITEMS` in [provider-protocol](../../crates/search-provider-protocol/src/lib.rs), `MAX_HITS` in the bridge and the first-prefix window | Caller page size and the [continuation owner](../../crates/search-query/search-continuation/FUNCTIONS.md); page transport and further candidate discovery are separate |
 | 2 units per source | `MAX_HITS_PER_SOURCE` in the bridge's [query.rs](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/query.rs) | Per-page diversity preference, default 2; deferred passage hits remain available on later pages. Document mode counts one entry per source |
 | 120 s request and window lifetime | `MAX_REMAINING_MS`, `MAX_WINDOW_TTL_MS` in provider-protocol | A caller-chosen deadline with no fixed maximum; long work pages and continues |
-| 64 KiB expansion and unit text | `MAX_EXPANSION_BYTES`, `MAX_UNIT_TEXT_BYTES` in provider-protocol | Read of any requested range, paged by the transport frame |
+| 64 KiB expansion and unit text | `MAX_EXPANSION_BYTES`, `MAX_UNIT_TEXT_BYTES` in provider-protocol; the client check at [child.rs](../../crates/search-provider-client/src/child.rs) line 690 | Both deleted ([rule](../../crates/search-provider-protocol/FUNCTIONS.md#w3d-result-pages-and-continuation)): Expand is bounded only by one reply frame (`WINDOW_EXPANSION_LIMIT` when it does not fit) and any larger range is read with Read, which pages; unit ranges are coordinates with no length check |
 | 4096-byte query and Exact literal | `MAX_QUERY_BYTES` in provider-protocol/bridge; derived `MAX_CLIENT_FRAME_BYTES` | Paged request input plus paged pattern/prefix matcher state and bounded scope selectors; a frame is a chunk, not a maximum query or selection. The protocol constants are deleted; the bridge's 4096 bytes becomes the per-window size of the [query window rule](../../crates/search-query/search-continuation/FUNCTIONS.md#query-window-rule) |
 | 8 MiB frame | `MAX_FRAME_BYTES` in [bounds.rs](../../crates/search-contracts/src/bounds.rs) | Stays as the transport page size: a full frame pages the response and never drops requested work |
+| 16 MiB per MCP JSON-RPC message | `MAX_RPC_FRAME` (rmcp `DEFAULT_MAX_LINE_LENGTH`) in the MCP [wire.rs](../../bins/eliot-search-mcp/src/wire.rs) | Stays as the per-message frame of the MCP transport, not a total: results page (window pages, Read `next`) and large inputs travel as `query_ref`/`literal_ref`; a single reply that still cannot fit returns `MCP_RESPONSE_TOO_LARGE` |
 
 Exact stages both the literal and its KMP prefix table in paged temporary state. A model input is split with exact
 retained ranges; a large request is streamed/staged before execution. Working pages, admission queues and parser/model
@@ -440,9 +446,22 @@ widens, and approximate exhaustion remains distinct from Exact coverage.
 <a id="w4"></a>
 ### W4 — Names, paths and scope
 
-Needs: the shared point projection (either publisher) and the `collections` CONTROL table. W4 adds its lanes,
-scope and documents mode into W3d's continuation frames; if W4 lands first it creates those frames as the
-protocol recipe defines them.
+Needs: W3c's versioned CONTROL row formats: the tagged `generation_evidence` value and the ranged
+`generation_sources` key/value of the [W3c layouts](../../crates/search-control-redb/FUNCTIONS.md#w3c-table-layouts-and-delta-lifecycle).
+Name points need evidence tag 2 and source-range kind 2 inside those formats, so W4 is written in parallel against
+them but lands after the W3c change that introduces them; it then works with either publisher. Nothing else is a
+prerequisite. W4 creates itself, whichever lands first:
+
+- its CONTROL tables (the [W4 row](../../crates/search-control-redb/FUNCTIONS.md#control-format-version-and-tables-by-program):
+  `collections`, `source_memberships`, the `scope_set*` tables and the `generation_member*`/name-metadata tables),
+  evidence tag 2 (Name) and source-range kind 2, and the `eliot-search collection` commands;
+- the bridge token `scope1` (`kind` value `name`, `name_text`, `scope_set_id`, `source_locator_key` and their indexes;
+  `kind`/`source_key` too if W3c's `validity1` is absent);
+- before W3d: `SearchRequest.mode`/`scope` beside the existing `query: String` and `limit: u8`,
+  `SearchItem::SourceLocation`, `signals` and optional `score` ([Rust shapes](../../crates/search-provider-protocol/FUNCTIONS.md#w3d-w4-rust-shapes)),
+  all inside today's one-shot result and first-prefix window: one batch of catalogue matches, then RRF over the
+  lexical body and name lists of one `QueryBatchPoints` (documents mode: `QueryPointGroups`). W3d later adds paging,
+  continuation and the spool without changing those fields; if W3d is first, W4 adds its lanes 2 and 3 to W3d's spool.
 
 Read: [catalogue](../../crates/search-source/README.md#catalogue-collections-and-source-outcomes),
 [exact scope](../../crates/search-query/search-access/FUNCTIONS.md#bounded-scope-compilation),

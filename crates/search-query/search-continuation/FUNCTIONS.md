@@ -43,8 +43,9 @@ Selected session frames (same tags as the legacy ones below; fields not shown ar
 {"type":"close","request_id":3}
 ```
 
-`remaining_ms` and `ttl_ms` have no maximum (caller-chosen deadlines; `ttl_ms` default 120000). `page_size` is u32
-with default 16. Open is accepted again after Close or expiry in the same child (one window at a time); the child
+`remaining_ms` has no maximum. `ttl_ms` is the window's lifetime counted from accepted Open, never renewed by
+Continue/Expand: default 120000 when omitted, any `u64 >= 1` accepted, no maximum. There is no separate idle expiry.
+`page_size` is u32 with default 16. Open is accepted again after Close or expiry in the same child (one window at a time); the child
 ends on stdin EOF. `Continue` runs discovery until the page fills, the frontier is exhausted or the caller's
 `remaining_ms` ends; the page then carries `progress` and `has_more`, and an unfinished frontier remains resumable.
 The page shape is in the [protocol recipe](../../search-provider-protocol/FUNCTIONS.md#selected-wire-cutover).
@@ -195,7 +196,10 @@ collisions; it is not a mandatory whole-collection walk on Open. Neither groupin
 16-byte point ID, stored as an indexed Qdrant integer. W3d adds it as the bridge profile token `bucket1`: the bridge
 codec computes it from `PointInput.id` for every point of a `bucket1` generation (no new `PointInput` field) and
 creates its `range=true` integer index before publication; an existing generation without `bucket1` is rebuilt by the
-next Index through the complete-generation route. W3d works on either publisher. Raw point-ID prefixes share a generation and are not a
+next Index through the complete-generation route. W3d works on either publisher. A query pinned to a generation
+without `bucket1` cannot split buckets: it runs only the root task of each `(window, page)` pair, and once those
+batches are emitted reports `has_more: false` and `progress.frontier: "exhausted"` (approximate nomination ended,
+never an absence claim); continuation beyond the root batches starts working after the next Index. Raw point-ID prefixes share a generation and are not a
 partition key. Qdrant's [range filter](https://qdrant.tech/documentation/search/filtering/#range) and
 [ID-keyset Scroll](https://qdrant.tech/documentation/manage-data/points/) supply these operations. Bucket and
 selector restrictions belong only in the candidate filter. Lexical `idf.corpus` always uses the same physical
@@ -306,7 +310,11 @@ advances its visible cursor. A standalone exact Read ref remains usable without 
 
 Expand requires explicit before_bytes and after_bytes and an already emitted (window_id, item_index) in this
 same child. The returned `before` and `after` ranges end at the anchor's start and begin at its end,
-respectively. The requested neighborhood, including the already delivered anchor, is at most 65536 bytes.
+respectively. Until W3d the requested neighborhood, including the already delivered anchor, is at most 65536
+bytes (`MAX_EXPANSION_BYTES`). W3d deletes that constant: `before_bytes`/`after_bytes` have no maximum and the only
+bound is one reply frame (`MAX_FRAME_BYTES`). A neighborhood whose reply does not fit fails with the existing
+`WINDOW_EXPANSION_LIMIT` (its trigger becomes "the reply does not fit one frame"); a range of any size is read with
+[Read](../README.md#next-slice-direct-retained-read) on the item's `read_ref`, which pages.
 Underflow/out-of-range or UTF-8 scalar-splitting endpoints are refused, not silently clipped/normalized.
 Search/DecodedUtf8 context uses the actual saved UTF-8 representation and verified Source with the supported
 identity map; Raw uses verified Source bytes and returns hex. Original refs/ranges/text must still match.
