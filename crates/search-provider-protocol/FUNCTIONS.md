@@ -71,7 +71,12 @@ exposes `StagedInput::{Inline(String), Reader(impl Read), Ref(ReadTarget)}`.
 
 Page size is the frame field `page_size` (u32 >= 1, no maximum, default 16) on `Query`, `Open` and `Continue`;
 `MAX_ITEMS` (64), `MAX_REMAINING_MS`, `MAX_WINDOW_TTL_MS` and `MAX_QUERY_BYTES` are deleted from the request
-validators (`ttl_ms` keeps its default 120000 and has no maximum). `rank`, `item_index`, `start_index` and
+validators (`ttl_ms` is the window lifetime from accepted Open: default 120000, no maximum, never renewed).
+`MAX_EXPANSION_BYTES` is deleted ([Expansion](../search-query/search-continuation/FUNCTIONS.md#expansion): one reply
+frame is the only bound). `MAX_UNIT_TEXT_BYTES` is deleted: `EvidenceMetadata::validate` drops its unit-length check
+(units are coordinates, no unit text travels), and the saved-path-hint checks (dto.rs `SourceInfo` validation and
+`source_info` in exact_literal.rs) keep only nonempty, an oversized hint becoming `Unavailable/output_limit` through
+the existing frame fitting. `rank`, `item_index`, `start_index` and
 `next_index` widen from u8 to u64. A one-shot `Query` returns its first page; further pages use a window (the
 existing session frames). The window owns the cursor: a page carries `start_index`, `next_index`, `has_more` and,
 new, `progress`; `Continue {window_id, page_size}` takes the next page. Cursors are committed only after a complete
@@ -228,7 +233,7 @@ RRF scores describe their nomination batch only.
 
 | `source_location` field | Values |
 |---|---|
-| `source.status` | From the published source row: `ready` (Ready outcome over a nonempty Source), `empty` (Ready over a zero-byte Source), `unsupported` (Gap whose cause is binary content or invalid UTF-8: the format has no producer), `preparation_gap` (any other Gap, including ceilings, producer failures and `PRODUCER_CRASHED`), `acquisition_failed` (no retained head because observation/acquisition failed). No body ObjectRef, range or excerpt, so no `read_ref` |
+| `source.status` | `ready`, `empty`, `unsupported`, `preparation_gap`, `acquisition_failed`, as the [source recipe](../search-source/README.md#source-status) derives them from the published source row. No body ObjectRef, range or excerpt, so no `read_ref` |
 | `memberships[]` | only the memberships that matched the request; `matched` is `catalogue_path` (exact path/basename/prefix) or `name_text` (global name field; then also `name` with the matched label and its origin kind `catalogue_field`/`prepared_metadata`/`prepared_structure`) |
 | `read` (optional) | a [Read target](../search-query/README.md#first-public-contract) only when a genuine retained body/container mapping exists (a structure record's body extent); the canonical name-field range never serves |
 

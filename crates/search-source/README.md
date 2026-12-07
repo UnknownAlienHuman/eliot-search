@@ -110,7 +110,21 @@ failure, unsupported representation and preparation Gap distinguishable. A parti
 inventory does not prove deletion; preserve prior membership and state it as stale/unavailable. Remove unseen
 members only after a complete authoritative observation. A failed source/subtree must not discard independent
 complete observations. Current Index abort behavior is current implementation; W3/W8 define the per-source
-publication and truthful status contract. Catalogue reconciliation and wire shape belong to the [central
+publication and truthful status contract.
+
+<a id="source-status"></a>
+**Source status** (W4), derived from the published source row and shown as `source.status` on
+[`source_location` items](../search-provider-protocol/FUNCTIONS.md#items):
+
+| Status | Published source row |
+|---|---|
+| `ready` | retained Source, nonzero length, Ready preparation outcome |
+| `empty` | retained zero-byte Source with its Ready outcome (a complete zero-unit artifact) |
+| `unsupported` | retained Source whose preparation Gap is a content refusal: binary content (`PREPARATION_BINARY_CONTENT`) or invalid UTF-8 |
+| `preparation_gap` | retained Source with any other Gap: execution ceilings, producer failures, `PRODUCER_CRASHED` |
+| `acquisition_failed` | no retained head: observation or acquisition failed (inaccessible path, unsupported native identity, read failure) |
+
+A published row always has one of these: a retained head has a Ready or Gap outcome before publication. Catalogue reconciliation and wire shape belong to the [central
 plan](../../docs/implementation/README.md#w3), not this value/acquisition owner.
 
 <a id="collections-registration-membership-and-class"></a>

@@ -97,7 +97,7 @@ Example `eliot_inspect` call and `eliot_follow` call:
 ```
 
 `query_ref`/`literal_ref` are Read targets resolved by the daemon through the retained reader and staged into the
-request pages; the outer 16 MiB RPC cap is unchanged and does not limit them. Results carry `read_ref` fields
+request pages, so the per-message RPC bound below does not limit them. Results carry `read_ref` fields
 that go straight into `eliot_read`/`eliot_inspect`/`eliot_follow`.
 
 <a id="read-ref-rendering"></a>

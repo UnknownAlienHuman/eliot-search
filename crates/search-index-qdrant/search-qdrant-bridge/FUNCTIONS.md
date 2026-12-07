@@ -236,8 +236,8 @@ SourceCard is an output projection of the versioned published source row, not an
 retention succeeds. Every source, including empty, binary, unavailable and unsupported content, gets its logical
 card and searchable name input from available metadata. Do not fabricate a Source/Prepared ObjectRef.
 
-Publish bounded `name` points for the actual global basename, title, authors, identifiers and later
-heading/symbol names. The name producer streams fields into bounded UTF-8 work partitions with exact
+Publish bounded `name` points for the actual global fields that exist: at W4 only the catalogue basename; W6 adds
+headings, W7 PDF title/authors/identifiers and W9 symbols through the same producer. The name producer streams fields into bounded UTF-8 work partitions with exact
 field/range/version bindings; it does not concatenate every name into a giant card or truncate a metadata tail.
 Keep lexical partitioning independent of model windows. The shared point-evidence lookup selects a tagged Name
 location: catalogue-owned metadata pages or the exact Prepared field/structure record. Do not copy Prepared
@@ -285,7 +285,7 @@ payload. W4, W5, W9 and W10 add kinds/fields to this one table, usable by either
 | `strategy`, `confidence` | string; float = the RELATION per-mille value / 1000, at most three decimals ([conversion](../../search-prep/README.md#relation-confidence)): the imported graph's resolver strategy and confidence (`graph_resolved` only) | `relation` | none | relation1 |
 | `prepared_ref` | string `r1:<object-format>:<byte-length>:<blake3>` | `relation` | none | relation1 |
 | `range_start`, `range_end` | integer, byte range in the Prepared artifact | `relation` | none | relation1 |
-| `target_key` | string: `collection_id` + normalized target path (links) or target name (code) | `relation` | keyword | relation1 |
+| `target_key` | string: links `<collection_id>/<normalized relative path>`; code `name:<target name>` ([lookup](../../search-query/README.md#code-relation-lookup)) | `relation` | keyword | relation1 |
 | `target_source_key` | string, set only while the target membership exists in the view | `relation` | keyword | relation1 |
 | `fragment` | string, link fragment as authored | `relation` | none | relation1 |
 | `path_key`, `blob_id` | string: changed repository-relative path and new git blob id hex, absent for `D` (history `commit` relations, from the record's path line) | `relation` | keyword | relation1 |

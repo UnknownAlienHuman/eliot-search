@@ -354,7 +354,7 @@ Functions in the same file, used by the SDK, CLI, MCP and daemon (one implementa
 | Function | Rule |
 |---|---|
 | `read_ref_of(&ObjectRefDto) -> String` | `format!("r1:{}:{}:{}", version, bytes, digest)` of a validated Prepared ObjectRef |
-| `parse_read_ref(&str) -> Result<ObjectRefDto, ProtocolError>` | Split on `:` into exactly four fields. Field 0 `r1`, else `READ_REF_UNSUPPORTED_VERSION` when it is `r` plus canonical decimal digits, otherwise `READ_REF_MALFORMED`. Fields 1 and 2 canonical decimal (no sign, no leading zero), field 3 exactly 64 lowercase hex, else `READ_REF_MALFORMED`. Object format other than 1 is `READ_REF_UNSUPPORTED_VERSION`. The result `{version, kind: prepared, digest, bytes}` must pass the existing `ObjectRefDto::validate(Prepared)` rule (nonempty; today at most 64 MiB until W3b removes that cap), else `READ_REF_MALFORMED` |
+| `parse_read_ref(&str) -> Result<ObjectRefDto, ProtocolError>` | Split on `:` into exactly four fields. Field 0 `r1`, else `READ_REF_UNSUPPORTED_VERSION` when it is `r` plus canonical decimal digits, otherwise `READ_REF_MALFORMED`. Fields 1 and 2 canonical decimal (no sign, no leading zero), field 3 exactly 64 lowercase hex, else `READ_REF_MALFORMED`. The result `{version, kind: prepared, digest, bytes}` must pass the existing private `ObjectRefDto::validate(&self, ObjectKindDto::Prepared)` (same file; today version 1, nonempty and at most 64 MiB: the 8/64 MiB Source/Prepared caps in that method are inherited until W3b removes them). If it fails and the same value with `version: 1` passes, the code is `READ_REF_UNSUPPORTED_VERSION`, otherwise `READ_REF_MALFORMED`; so W3b's acceptance of format 2 needs no parser change |
 | `ReadRequest::validate(&self) -> Result<(), ProtocolError>` | No targets: `READ_TARGET_EMPTY`. Per target in order: `parse_read_ref`, then exactly one of {`start` and `end` both present} / {`line_start` and `line_end` both present} with no field of the other form, else `READ_TARGET_FORM`. Nothing else: reversed or out-of-bounds ranges are per-target outcomes |
 | `ReadResult::validate_request(&self, &ReadRequest) -> Result<(), ProtocolError>` | The [result rules](#read-result-rules); any violation is `QUERY_MESSAGE_INVALID` (`ProtocolError::InvalidMessage`) |
 
@@ -385,7 +385,9 @@ deletes `MAX_CLIENT_FRAME_BYTES`, the same split uses `MAX_FRAME_BYTES`; the pub
 
 The reference spelling is `r1:<object-format>:<byte-length>:<blake3>`: Prepared kind is implied, numeric fields
 are canonical decimal without leading zeroes, and the digest is 64 lowercase hexadecimal characters. Validate
-against existing Prepared ObjectRef limits by calling `ObjectRefDto::validate` (currently object-format 1; W3b makes it accept 2, which then needs no Read change). Reject unknown versions/malformed refs
+against existing Prepared ObjectRef limits through the private `ObjectRefDto::validate(&self, ObjectKindDto::Prepared)`,
+which `parse_read_ref` can call because both live in dto.rs (currently object-format 1 and the inherited 64 MiB cap;
+W3b makes it accept format 2 and removes the cap, which then needs no Read change). Reject unknown versions/malformed refs
 before storage I/O. A reference emitter uses the actual Prepared ObjectRef from its checked source binding;
 Read verifies the addressed artifact and its embedded PreparedBinding. The ref is a locator, not a claim that the body was just
 verified. The binding supplies source namespace/ID, registration revision, input ObjectRef and settings.
@@ -793,6 +795,28 @@ produced that exact blob (`binding: "blob_bound"`), then earlier commits that to
 | `commit` | range | in | commits changing the location |
 | `commit` | commit | out | changed locations |
 
+<a id="code-relation-lookup"></a>
+**Code relations with `direction: "in"` (`call`, `reference`, `implementation`).** From a `range` origin:
+
+1. **Name.** Read the origin's Prepared artifact (the [Read verification](#read-verification)) and take the innermost
+   W9 OUTLINE record whose `def_start..def_end` contains the origin range; the name is the text at its
+   `name_start..name_end`. With no covering OUTLINE record the result is empty with a `gaps` entry
+   `PRODUCER_UNAVAILABLE`, `detail: "no outline definition covers the range"`.
+2. **Key.** Code relation points carry `target_key = "name:" + <target name>` (the RELATION record's `target_name`:
+   the tags `@name` text, or the graph's short name); the key is not collection-qualified because one source can
+   belong to several collections. Link points carry `target_key = <collection_id> + "/" + <normalized relative path>`;
+   the `name:` prefix cannot collide with a UUID.
+3. **Lookup.** Scroll Qdrant `relation` points by point id with `kind = "relation"`, `relation_kind` = the requested
+   kind, `target_key = "name:" + name`, the pinned validity filter and the request's compiled scope (the same
+   `scope_set_id` selector as Search; absent scope = every registered collection). Each point resolves through
+   `generation_evidence` (Relation location) and returns its `binding`, `relation_producer`, the origin
+   membership and a `read` target from `prepared_ref`, `range_start`, `range_end`; `unbound` points return no
+   `read`. `next` is the last point id. Name matching over-approximates (same-named definitions share callers)
+   and `coverage[].complete` stays false.
+
+`direction: "out"` from a range lists the RELATION records of the origin's own Prepared artifact whose origin lies
+inside the range (no Qdrant lookup), each with its `target_name`.
+
 `coverage[]` names, per requested relation, `{"relation", "labels": [present bindings], "producers": [...],
 "complete": false}` plus a `gaps` entry when a producer is absent (`PRODUCER_UNAVAILABLE`, `detail`: for instance the
 language has no tag query, or no graph import exists). `complete` is never true for `definition`, `reference`,
@@ -821,7 +845,7 @@ names and types; the query side uses:
 | `kind` | `relation` |
 | `relation_kind` | `link` \| `citation` \| `definition` \| `reference` \| `call` \| `implementation` \| `import` \| `commit` |
 | `source_key` | origin source (namespace+id), as for other points |
-| `target_key` | `collection_id` + normalized target path in that collection's native path semantics (links); resolved or not |
+| `target_key` | links: `<collection_id>/<normalized relative path>` in that collection's native path semantics, resolved or not; code: `name:<target name>` ([lookup](#code-relation-lookup)) |
 | `target_source_key` | set only while the target membership exists in the view |
 | `fragment`, `binding`, `strategy`, `confidence` | as carried on the link/relation record |
 | `path_key`, `blob_id` | history points |
