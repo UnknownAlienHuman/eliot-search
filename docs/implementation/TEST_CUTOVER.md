@@ -251,15 +251,49 @@ Search or Inspect call. A wrong or unsupported explanation fails even when the e
 | S12 | Read lines 85–100 of `layout.rs` from a `read_ref` emitted by a Search in an earlier, exited process, with Qdrant stopped | The same bytes as that revision, by `line_start/line_end` and by the emitted byte range | Direct Read after exit | W1 |
 | S13 | Which `validate` enforces the Prepared object size limit? | `impl ObjectRefDto { fn validate }` in `crates/search-provider-protocol/src/dto.rs` (line 361), distinguished from the other `validate` methods in that file | Duplicate names with owners | W9 |
 
-W7 adds one document collection when it lands: at least three openly licensed papers with text layers, one
-scanned (image-only) PDF, one encrypted PDF and one malformed PDF, recorded with SHA-256 in
-`qualification/pdf-corpus.md` together with these tasks' expected pages:
+W7 adds one document collection, the [PDF corpus](../../qualification/pdf-corpus.md): three CC BY 4.0 papers with
+text layers, one scanned (image-only) PDF, one encrypted PDF and one malformed PDF, each with its SHA-256:
 
 | # | Task | Expected evidence | Item |
 |---|---|---|---|
-| S14 | A question about one paper's method | The page range stating it, cited by page | W7 |
-| S15 | Which pages could not be read? | The scanned PDF's pages listed as `PDF_PAGE_NO_TEXT` and the encrypted PDF as `PDF_ENCRYPTED` | W7 |
-| S16 | Index the collection including the malformed PDF | The run completes; the malformed file has `PDF_PAGE_LOAD_FAILED` or `PRODUCER_CRASHED`, the others are searchable | W7 |
+| S14 | How does E5 filter the noisy CCPairs before training? *ranked* | `2212.03533v2.pdf` page 3 (consistency-based filter), cited by `page_number` 3 | W7 |
+| S15 | Which pages could not be read? | `scanned-mistral-p1-2.pdf` pages 1 and 2 as `pdf_page_no_text`; `encrypted-mistral-p1.pdf` as the source gap `pdf_encrypted` | W7 |
+| S16 | Index the collection including the malformed PDF | The run completes; `malformed.pdf` has the source gap `pdf_load_failed` (or `producer_crashed` if PDFium crashes on it); the three papers are searchable | W7 |
+
+<a id="seed-task-procedure"></a>
+### Seed-task procedure
+
+Setup (PowerShell; `$q` is any empty directory; commands as the [CLI recipe](../../bins/eliot-search/FUNCTIONS.md)
+defines them, each with `--data-root $q\root`, written once here as `$r`):
+
+```powershell
+git clone --no-checkout https://github.com/UnknownAlienHuman/eliot-search $q\repo
+git -C $q\repo checkout --detach 7ac7bd2e
+Remove-Item $q\repo\docs\implementation\TEST_CUTOVER.md; Remove-Item -Recurse $q\repo\docs\audit
+eliot-search initialize-data-root $r
+eliot-search collection add eliot $q\repo $r
+eliot-search history add eliot $q\repo $r          # W11
+eliot-search collection add papers $q\papers $r    # W7, after the corpus check in qualification/pdf-corpus.md
+eliot-search index $r
+```
+
+The deleted files are working-tree deletions only, so the repository's history (S11) is intact. Each task below is
+one CLI run per step; the MCP tools with the same names take the same fields. A step's output is checked by
+reading it, not by a script that searches for the expected answer.
+
+| # | Steps | Passes when |
+|---|---|---|
+| S4 | `search --query "Where is text split into chunks?" --documents --collection eliot` | `crates/search-prep/search-unitizer/src/layout.rs` is among the first five documents |
+| S6 | `inspect --scope`, then `read` of the guide entry it lists | The guide candidates include `README.md` and the Vision section of `docs/architecture/README.md`; the read text states the purpose |
+| S8 | `search --query "Как устроена публикация индекса?" --documents --collection eliot` | `published_corpus.rs` or `search-publication/FUNCTIONS.md` is among the first five documents |
+| S10 | `inspect --path crates/search-prep/search-unitizer/src/layout.rs --collection eliot --include outline`, then `follow --ref <its read_ref> --range <choose_end def range> --relation call --direction in` | The outline lists `choose_end` at line 85; Follow returns the call at line 50 with `binding: "name_resolved"` |
+| S11 | `search --query "refuse an empty selection" --collection eliot`, then `follow --commit <the commit's ref> --direction out` | Commit `3afe4155` is found and its message quoted; Follow lists `crates/search-provider-protocol/src/dto.rs` with a Read target |
+| S13 | `inspect --path crates/search-provider-protocol/src/dto.rs --collection eliot --include outline` | 24 `validate` entries, each with its owner type; the one at line 361 has owner `ObjectRefDto` |
+| S14 | `search --query "How does E5 filter the noisy CCPairs before training?" --documents --collection papers`, then `read` of the hit | `2212.03533v2.pdf` is among the first five; the citation carries page 3 |
+| S15 | `inspect --path scanned-mistral-p1-2.pdf --collection papers` and the same for `encrypted-mistral-p1.pdf` | Page gaps 1 and 2 `pdf_page_no_text`; source gap `pdf_encrypted` |
+| S16 | `index $r` exit status and the `malformed.pdf` source state from `inspect --path malformed.pdf --collection papers` | Exit 0; `pdf_load_failed` or `producer_crashed`; S14 still passes |
+
+Record each run under [result discipline](#result-discipline).
 
 W3 cases: at least 100,000 files; one file of at least 1 GiB; a one-file edit; a no-op run; two parallel searches
 during an Index run; a second MCP process searching during an Index run; an existing format-1 root opened by the
@@ -461,7 +495,8 @@ These are later behavior cases, not tests to write before implementation or evid
 | Model replacement and background embedding during Continue | No mixed vector spaces; prior rows stay fixed; new batches report their discovery/coverage semantics |
 | Failed subtree scan beside successfully edited sources | Successful changes publish; incomplete observation does not delete unseen members; failures remain visible |
 | Two MCPs plus CLI and an idle worker during maintenance | One background owner across idle; no duplicate polling; verified stop does not deadlock on shared-root admission |
-| Code graph built before a file edit; Unicode before a reported line | That file's imported relations stay `unbound`; own syntax relations of the new revision are `name_resolved`; line-to-byte conversion uses the retained text |
+| Code graph built before a file edit that inserts lines above a function; Unicode before a reported line | Imported facts whose anchor moved are `unbound`, facts above the edit stay `graph_resolved`; own syntax relations of the new revision are `name_resolved`; line-to-byte conversion uses the retained text |
+| A host killed during an in-process tree-sitter/ONNX run, then the same input crashing the producer twice | The first stale row is one strike and the input runs again; the second makes it `crashed`: text stays searchable (tree-sitter) or vectors stay missing with the cause (ONNX); `prepare-source --retry` runs it again |
 | A source beyond Tree-sitter's u32 coordinate range; PDF adjacent page end/start; very large Exact literal | Outline gap leaves text usable; synthetic page boundaries never fabricate text evidence; pattern and prefix-table memory stay paged |
 | Note cites its own prior revision; unresolved link becomes resolved after target recreation | Self-history adds no independent support; path/view-keyed reverse resolution and affected aggregates update |
 | Markdown navigation link versus version-bound note citation; target moved | Navigation resolves the selected view; citation preserves its original revision and note staleness; reverse aggregates update |

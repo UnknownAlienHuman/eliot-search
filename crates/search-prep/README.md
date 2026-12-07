@@ -34,7 +34,7 @@ Codec 2 appends three `u16` fields, 18 bytes in total; the first twelve bytes an
 
 | Field | Values (0 = none; also what every v1 artifact and old row decodes as) | Selects |
 |---|---|---|
-| `structural_profile` | 1 Markdown headings/sections/links; 2 Rust tags (definitions, owner, name-resolved references); further ids one per grammar + query | The structure producer. Never reinterpret an id; a semantic change takes a new id |
+| `structural_profile` | 1 Markdown headings/sections/links (and `eliot-citations` blocks); 2 Rust tags (definitions, owner, name-resolved references); 3 git commit record ([history](../search-source/README.md#history-acquisition)); further ids one per grammar + query, allocated in landing order | The structure producer. Never reinterpret an id; a semantic change takes a new id |
 | `extraction_profile` | 1 PDFium text, metadata and pages | The [extracted representation](#w7-pdf-extraction-memory-and-coordinates) |
 | `relation_profile` | 1 optional import from the user's codebase-memory-mcp graph | The graph import in [W10](search-code-enricher/FUNCTIONS.md#w10-code-relations) |
 
@@ -43,20 +43,25 @@ Codec 2 appends three `u16` fields, 18 bytes in total; the first twelve bytes an
 legacy row/mark decodes with three zeros and keeps matching its old artifact. Settings are a part of output
 identity: a changed field makes the current outcome stale and regenerates from retained Source. New sources get
 defaults by file name at first admission only (`.md`/`.markdown` → structural 1, `.rs` → structural 2, `.pdf` →
-extraction 1; everything else 0); existing settings are never changed implicitly. `prepare-source` gains
-`--structural-profile N`, `--extraction-profile N`, `--relation-profile N` for explicit selection under the
-existing revision/CAS guard; repeating the same input/profile reuses the outcome. Binary-incompatible old rows are
+extraction 1, a History-class commit source → structural 3; a `.rs` file also gets relation 1 when
+`[relations.graph]` is configured; everything else 0); existing settings are never changed implicitly. Both
+`eliot-search prepare-source` and `eliot-searchd --prepare-source` gain `--structural-profile N`,
+`--extraction-profile N`, `--relation-profile N` for explicit selection under the existing revision/CAS guard, and
+`--retry` (clears this source's crashed producer rows, [isolation](#native-producer-isolation)); repeating the same
+input/profile reuses the outcome. Binary-incompatible old rows are
 not migrated by a framework: the encoder writes the new tuple, the decoder accepts both.
 
 <a id="prepared-codec-2"></a>
 ## Prepared codec 2
 
 One stream of little-endian bytes, independent of object format. Offsets below are absolute positions in that stream
-(a range read of an object-format-2 object addresses the same positions). Constants: `MAGIC = "ELSPRP01"`,
-`NONE = u64::MAX`.
+(a range read of an object-format-2 object addresses the same positions). Every header, trailer, directory and
+record field is packed in the order listed, with no padding or alignment; integers are little-endian, `u8` booleans
+are exactly 0 or 1. Constants: `MAGIC = "ELSPRP01"`, `NONE = u64::MAX` (absent `u64` position), `NONE32 = u32::MAX`
+(absent `u32` line/page). Line numbers are 1-based; byte ranges are half-open.
 
 ```text
-[header 112 B][representation][aux text][record pages ...][directory][trailer 64 B]
+[header 112 B][representation][aux text][record pages ...][directory][trailer 96 B]
 ```
 
 | Header offset | Size | Field |
@@ -68,16 +73,20 @@ One stream of little-endian bytes, independent of object format. Offsets below a
 | 93 | 18 | settings tuple above |
 | 111 | 1 | `representation_kind`: 1 UTF-8 identity (representation bytes equal the input), 2 Extracted |
 
-| Trailer field (last 64 B) | Type | Meaning |
-|---|---|---|
-| `representation_start`, `representation_length` | u64, u64 | `representation_start` = 112 |
-| `aux_start`, `aux_length` | u64, u64 | Normalized UTF-8 strings that are not verbatim source text |
-| `directory_start`, `directory_entries` | u64, u64 | |
-| `complete` | u8 | 1 when every producer selected by the settings ran to the end of its input; 0 otherwise. Never 1 with an unfinished producer. Per-page gaps (listed below) do not clear it: they state the result |
-| zero pad, `ELSPEND2` | 7 B, 8 B | |
+| Trailer offset (last 96 B) | Field | Type | Meaning |
+|---|---|---|---|
+| 0 | `representation_start`, `representation_length` | u64, u64 | `representation_start` = 112 |
+| 16 | `aux_start`, `aux_length` | u64, u64 | Normalized UTF-8 strings that are not verbatim source text; `aux_start` = 112 + `representation_length` |
+| 32 | `directory_start`, `directory_entries` | u64, u64 | Directory length is 32 × `directory_entries`; it ends where the trailer starts |
+| 48 | `representation_blake3` | 32 B | BLAKE3 of the representation bytes, computed while streaming them. Kind 1: equals the input digest. It is the "representation digest" of the [vector cache](#w5-semantic-passage-preparation) |
+| 80 | `complete` | u8 | 1 when every producer selected by the settings ran to the end of its input; 0 otherwise. Never 1 with an unfinished producer. Per-page gaps (listed below) do not clear it: they state the result |
+| 81 | zero pad | 7 B | |
+| 88 | `ELSPEND2` | 8 B | |
 
-A reader seeks to the end, validates `ELSPEND2` and sizes, then verifies the representation BLAKE3 against the
-input digest for kind 1 (as v1 does) and UTF-8 validity. Header, trailer, directory and every record are checked with
+Record pages lie between `aux_start + aux_length` and `directory_start`, each at its directory entry's `offset`
+and `count × record_size` long, contiguous and in directory order. A reader seeks to the end, validates
+`ELSPEND2` and sizes, then verifies `representation_blake3` over the representation (and, for kind 1, that it equals
+the input digest, as v1 does) and UTF-8 validity. Header, trailer, directory and every record are checked with
 checked arithmetic before use. Trailing or overlapping bytes, a non-canonical boolean, a record page outside the
 stream or a count/size mismatch is `InvalidArtifact`.
 
@@ -89,8 +98,11 @@ search and range-reads one page. `record_size` must equal the table below. Unkno
 reader that only needs other types, but the artifact is not `complete`-checked by it.
 
 **TextRef** (17 B): `domain u8` (0 none, 1 representation, 2 aux), `start u64`, `end u64`, half-open bytes in that
-domain. Use domain 1 whenever the value is a verbatim source range; otherwise append the producer's normalized value
-once to aux. Display labels are navigation names, never body quotations.
+domain; domain 0 has `start = end = 0`. Use domain 1 whenever the value is a verbatim source range; otherwise append
+the producer's normalized value once to aux. Display labels are navigation names, never body quotations.
+
+**Producer ids** (`u16`, one table for every `producer` field): 1 unitizer, 2 Markdown (headings, links,
+`eliot-citations`), 3 tree-sitter tags, 4 PDF extraction, 5 codebase-memory graph import, 6 git commit record.
 
 | Type | Record | Size | Fields | Producer |
 |---|---|---|---|---|
@@ -101,27 +113,45 @@ once to aux. Display labels are navigation names, never body quotations.
 | 5 | PAGE_GAP | 6 | `page_number u32`, `cause u16` | W7 |
 | 6 | METADATA | 44 | `field u16` (1 title, 2 author, 3 subject, 4 keywords, 5 abstract, 6 bibliography entry, 7 creator, 8 producer, 9 creation date, 10 modification date), `state u8` (0 present, 1 missing, 2 unsupported by this profile), `occurrence u32`, `value TextRef`, `mapped_start u64, mapped_end u64` (genuine representation range or NONE), `page u32` (0 none) | W7 |
 | 7 | OUTLINE | 74 | `roles u16` bitmask (bit0 function, 1 method, 2 class, 3 interface, 4 module, 5 macro, 6 type, 15 other), `name_start u64, name_end u64, def_start u64, def_end u64`, `parent u64` (enclosing OUTLINE ordinal or NONE), `owner_type_start u64, owner_type_end u64`, `owner_trait_start u64, owner_trait_end u64` (NONE when absent) | W9 |
-| 8 | RELATION | 108 | `kind u8` mapped 1:1 to the bridge payload `relation_kind` strings: 1 `call`, 2 `implementation`, 3 `reference`, 4 `import`, 5 `definition`, 6 `citation` (W12a note citation); `link` comes from LINK records and `commit` from history sources, `coverage u8` (1 name_resolved, 2 graph_resolved, 3 unbound) = payload `binding`, `producer u16` (1 tree-sitter tags, 2 codebase-memory graph), `origin_start u64, origin_end u64` (use-site in representation; NONE when unbound), `target_name TextRef`, `target_qualified TextRef`, `target_path TextRef`, `target_line_start u32, target_line_end u32`, `confidence u16` (per mille, 0xFFFF none), `strategy TextRef`, `candidates u16` (0xFFFF none), `origin_line_start u32, origin_line_end u32` (graph coordinates, kept when unbound) | W10 |
-| 9 | PRODUCER_RUN | 29 | `producer u16` (1 unitizer, 2 markdown, 3 tree-sitter, 4 pdf, 5 graph), `profile u16`, `observed_modified_ms i64` (graph file `last_modified`, `i64::MIN` none), `detail TextRef` (library/grammar/query identity, e.g. `tree-sitter-rust <resolved version>; query <blake3>`) | every producer |
+| 8 | RELATION | 124 | `kind u8` mapped 1:1 to the bridge payload `relation_kind` strings: 1 `call`, 2 `implementation`, 3 `reference`, 4 `import`, 5 `definition`, 6 `citation`, 7 `commit` (`link` comes from LINK records), `coverage u8` (1 `name_resolved`, 2 `graph_resolved`, 3 `unbound`, 4 `recorded`: a fact the source itself states), `producer u16` (table above), `origin_start u64, origin_end u64` (use site in the representation; NONE when unbound), `target_name TextRef`, `target_qualified TextRef`, `target_path TextRef`, `target_start u64, target_end u64` (byte range in the target's own text; NONE when absent), `target_line_start u32, target_line_end u32` (NONE32 when absent), `confidence u16` (per mille, 0xFFFF none), `strategy TextRef`, `candidates u16` (0xFFFF none), `origin_line_start u32, origin_line_end u32` (graph coordinates, kept when unbound; NONE32 otherwise) | W10, W11, W12a |
+| 9 | PRODUCER_RUN | 21 | `producer u16`, `profile u16`, `detail TextRef` (library/grammar/query identity, e.g. `tree-sitter-rust <resolved version>; query <blake3>`, `codebase-memory-mcp <serverInfo.version>; project <name>`) | every producer |
 | 10 | GAP | 12 | `producer u16`, `cause u16`, `last_position u64` (last representation byte reached, or NONE) | every producer |
 | 11 | CITATION_BLOCK | 17 | `start u64, end u64` (the whole fenced `eliot-citations` block, fence lines included), `valid u8` (1 parsed, 0 malformed: its bytes stay ordinary text and a GAP records the cause) | W12a |
+| 12 | ANCHOR | 33 | `position u64` (start of the HTML element), `id TextRef` (the `id` or `name` attribute value of an `<a …>` element in an HTML block or inline HTML, domain 1), `heading u64` (ordinal of the HEADING that follows with only whitespace or other anchors between, else NONE) | W6 |
 
 The unitizer ends a unit before a CITATION_BLOCK and starts the next after it, so citation records never enter
 retrieval units, while Read still returns the block's bytes. Each valid citation line becomes a RELATION record
 of kind 6 and a Qdrant `relation` point, as the [notes recipe](../search-query/README.md#version-bound-notes) defines.
 
-Cause codes (`u16`, shown as these names in status): 1 `PARSE_ERRORS`, 2 `OFFSET_RANGE`, 3
-`MATCH_LIMIT_EXCEEDED`, 4 `PRODUCER_FAILED` (I/O or allocation at `last_position`), 5 `PRODUCER_CRASHED`, 6
-`EXTRACTOR_UNAVAILABLE`, 7 `PDF_ENCRYPTED`, 8 `PDF_PAGE_NO_TEXT`, 9 `PDF_PAGE_LOAD_FAILED`, 10
-`PDF_PAGE_TEXT_FAILED`, 11 `PRODUCER_UNAVAILABLE` (for example no graph configured; stated, not an error).
-Codes 5–7 with no usable representation are whole-source `PreparationGap` variants in CONTROL
-([current_preparation.rs](../search-control-redb/src/current_preparation.rs) `PreparationGap`, today
-BinaryContent/InvalidUtf8/ceilings) and need no artifact. Operational failures (deadline, cancel, I/O in the writer)
-never become a GAP record; they leave the previous outcome.
+RELATION fields per kind (a field not listed is NONE / NONE32 / domain 0 / 0xFFFF):
+
+| Kind (producer) | coverage | origin | target_name | target_qualified | target_path | target_start/end, target_line_* | strategy, confidence, candidates | origin_line_* |
+|---|---|---|---|---|---|---|---|---|
+| 1 call, 2 implementation (3 tags) | 1 | the `@reference.*` node range | the paired `@name` range (domain 1) | — | — | — | — | — |
+| 1 call, 2 implementation, 4 import, 5 definition (5 graph) | 2 bound, 3 unbound | bound: the anchored range ([W10](search-code-enricher/FUNCTIONS.md#w10-code-relations)) | short name (aux) | graph `qualified_name` (aux) | graph target `file_path` (aux) | target `start_line`/`end_line` | CALLS only: `strategy` (aux), `confidence`, `candidates` | the graph's lines |
+| 6 citation (2 Markdown) | 4 | the citation line, without its LF | `read_ref` string contents (domain 1) | — | `path` value, unescaped (aux) | `start`/`end` of the record (bytes in the cited Prepared text) | — | — |
+| 7 commit (6 history) | 4 | the path line, without its LF | old path (domain 1) for `R`, else none | new blob id hex (domain 1), none for `D` | path (domain 1) | — | status letter (domain 1) | — |
+
+Cause codes (`u16`); status and gap JSON spell them in lower case (`PRODUCER_CRASHED` → `producer_crashed`, the
+style of `PreparationGap::code()`): 1 `PARSE_ERRORS`, 2 `OFFSET_RANGE`, 3 `MATCH_LIMIT_EXCEEDED`, 4
+`PRODUCER_FAILED` (I/O or allocation at `last_position`), 5 `PRODUCER_CRASHED`, 6 `EXTRACTOR_UNAVAILABLE`, 7
+`PDF_ENCRYPTED`, 8 `PDF_PAGE_NO_TEXT`, 9 `PDF_PAGE_LOAD_FAILED`, 10 `PDF_PAGE_TEXT_FAILED`, 11
+`PRODUCER_UNAVAILABLE` (for example no graph configured; stated, not an error), 12 `PRODUCER_STALLED` (the
+extraction child sent no frame within `[extraction] idle_ms`), 13 `PDF_LOAD_FAILED` (PDFium rejected the document:
+`FormatError`/`FileError`, or an unknown error before the first page).
+
+A cause with no usable representation (5, 6, 7, 12, 13 from PDF extraction) is a whole-source `PreparationGap`
+outcome in CONTROL and needs no artifact. New variants of
+[current_preparation.rs](../search-control-redb/src/current_preparation.rs) `PreparationGap` (tag, `code()`):
+`ProducerCrashed` (9, `producer_crashed`), `ExtractorUnavailable` (10, `extractor_unavailable`), `PdfEncrypted`
+(11, `pdf_encrypted`), `ProducerStalled` (12, `producer_stalled`), `PdfLoadFailed` (13, `pdf_load_failed`). Tags
+3–8 (the ceiling gaps W3b removes) stay reserved and are never reused; old rows with them still decode. Operational
+failures (deadline, cancel, I/O in the writer) never become a GAP record or gap outcome; they leave the previous
+outcome.
 
 **v1 compatibility.** One decoder entry point reads magic + `codec_version`: 1 runs the existing decoder and
-reports `representation_kind` 1, profile 0/0/0, UNIT records from its descriptor array, `complete` true and nothing
-else; 2 runs the layout above. Writers produce codec 2 once it lands; a v1 artifact is never rewritten by
+reports `representation_kind` 1, profile 0/0/0, UNIT records from its descriptor array, `complete` true,
+`representation_blake3` = the input digest and nothing else; 2 runs the layout above. Writers produce codec 2 once it lands; a v1 artifact is never rewritten by
 reading. Old artifacts have unavailable structure until the selected source is prepared again with a new profile
 (ordinary Index reuses a matching Ready outcome, so a codec change alone does not regenerate it).
 `inspect_prepared_utf8` and the direct-read contract validate the binding and representation of both versions.
@@ -150,10 +180,19 @@ old artifacts while retained.
 Parse the exact retained UTF-8 once per input/profile. Emit HEADING records (level, normalized display label,
 heading range, parent, section end) and LINK records (use-site range, parsed destination, reference-definition
 span from the donor's `reference_definitions` map, enclosing paragraph range where the orientation consumer needs the
-authored reading cue). A parsed destination may be unescaped/normalized and is not its raw spelling; its definition
+authored reading cue) and ANCHOR records for every `<a>` element with an `id` or `name` attribute found in
+`Event::Html`/`Event::InlineHtml` text (attribute value in double or single quotes; other HTML is ignored). Parser
+options: `ENABLE_TABLES | ENABLE_FOOTNOTES | ENABLE_STRIKETHROUGH | ENABLE_TASKLISTS` (GitHub's set);
+`ENABLE_HEADING_ATTRIBUTES` stays off, so a `{#id}` suffix remains heading text, as GitHub renders it. A LINK's
+`paragraph_*` is its innermost enclosing paragraph or table cell, NONE when there is neither. A parsed destination may be unescaped/normalized and is not its raw spelling; its definition
 can be outside the use-site range. A heading event spans the heading, not its section: derive `section_end` from the
 next same-or-shallower heading or EOF. Keep code fences, Unicode, duplicate headings and reference-style links correct
-through the donor, not regexes. Titles/labels help selection; purpose and why-to-read passages come through the same
+through the donor, not regexes. A fenced code block whose info string is exactly `eliot-citations`
+(`Tag::CodeBlock(CodeBlockKind::Fenced(info))`) becomes one CITATION_BLOCK record spanning the fence lines; its
+lines are parsed by the [notes rules](../search-query/README.md#version-bound-notes) into RELATION kind 6 records
+(field use in the per-kind table above), and a version or record error writes a GAP (`producer` 2, cause
+`PARSE_ERRORS`, the bad line's start) with `valid` 0 only when the version line is wrong. Titles/labels help
+selection; purpose and why-to-read passages come through the same
 verified text reader. Records refer to the source text; do not store a body copy per node, extract intent with a
 model or serialize a complete AST.
 
@@ -184,15 +223,31 @@ Prepared range is a Read location.
 <a id="native-producer-isolation"></a>
 ## Native producer isolation
 
-Native code (PDFium, tree-sitter, the ONNX runtime) can crash the process. Before running one on an input, write an
-attempt marker keyed by `(input ObjectRef, producer profile)` through the CONTROL recipe's attempt-marker table
-("attempt markers (CONTROL)"); remove it in the same CONTROL transaction that records the outcome. A marker found at
-the next attempt means the previous attempt never recorded one: record `PRODUCER_CRASHED` for that key as a
-whole-source gap and do not retry automatically. A retry happens only when the input or profile changes, or on the
-explicit `prepare-source --retry`. PDFium (and later C/C++ document parsers) runs in a short-lived child extraction
-process ([protocol](#extraction-child-protocol)); a child that exits abnormally is recorded as `PRODUCER_CRASHED`
-by the parent at once. Tree-sitter and ONNX run in-process under markers; a crash there kills the host process and
-is found through the marker on the next attempt.
+Native code (PDFium, tree-sitter, the ONNX runtime) can crash the process. Every run of one on an input is guarded
+by a row of the CONTROL [`producer_attempts`](../search-control-redb/FUNCTIONS.md#producer-attempt-markers) table,
+keyed by `(input ObjectRef, producer profile)`; the CONTROL recipe owns the encoding and the two-strike rule. In
+short:
+
+- A run inserts a `running` row before it starts and deletes it in the transaction that records its result, or
+  in a transaction that changes no outcome when it ends by deadline, cancel or writer I/O failure.
+- A `running` row whose process is gone is a strike. The first strike lets the next normal attempt run once more,
+  because a killed or powered-off host is not the input's fault. The second strike turns the row `crashed`.
+- The parent observing its extraction child exit without DONE/FAIL, or the idle watchdog firing, is unambiguous:
+  the row turns `crashed` at once.
+- A `crashed` row is never retried automatically. A changed input or profile is a new key; `prepare-source --retry`
+  deletes this source's `crashed` rows.
+
+What a `crashed` row means per producer:
+
+| Producer | Effect while `crashed` |
+|---|---|
+| PDF extraction (child process) | Whole-source gap outcome `ProducerCrashed` / `ProducerStalled`; no artifact |
+| tree-sitter (in-process) | The artifact is produced without that structure producer: representation, units and a GAP record (`producer` 3, cause `PRODUCER_CRASHED`, `last_position` NONE), `complete` 0. Text stays searchable |
+| ONNX embedding (in-process; key = Prepared ObjectRef + `onnx@<profile_id>`, one row per artifact being embedded) | That artifact's passages get no vectors; they count as missing in `semantic_coverage` and status names the cause |
+
+PDFium (and later C/C++ document parsers) runs in a short-lived child extraction process
+([protocol](#extraction-child-protocol)). Tree-sitter and ONNX run in-process; a crash there kills the host
+process and is found through the row on the next writer open.
 
 <a id="reuse-without-merging-sources"></a>
 ## Reuse without merging sources
@@ -221,30 +276,37 @@ through the persistent query child defined by the [query recipe](../search-query
 creates a `QueryClient` per call ([server.rs](../../bins/eliot-search-mcp/src/server.rs), `QueryClient::new()` in the
 job loop), and this recipe assumes no persistent worker. A one-shot process pays and reports its real cold model load.
 
-**Embedding profile record.** One immutable file `models/<profile-name>/profile.json` in the package, written by the
-packaging script ([build-packages.ps1](../../integrations/eliot-search/scripts/build-packages.ps1)) at build time from
-the downloaded files; the runtime verifies the file SHA-256 values before first load. `profile_id` is the BLAKE3 of
-the canonical (sorted-key, no whitespace) JSON; it names the Qdrant vector slot, the cache directory and every key.
+**Model files.** The package carries the `embedding-model` component of
+[`components.json`](../../integrations/eliot-search/README.md#package-components): the directory
+`models/multilingual-e5-small` with exactly `onnx/model.onnx`, `tokenizer.json`, `config.json`,
+`special_tokens_map.json` and `tokenizer_config.json` from the Hugging Face repository `intfloat/multilingual-e5-small`
+(MIT), at the revision the builder downloaded and recorded with each file's SHA-256. These are the files
+fastembed's own built-in `MultilingualE5Small` uses (fastembed 7.8.0 `models/text_embedding.rs`: `onnx/model.onnx`,
+the repository-root tokenizer files, `Pooling::Mean`). The daemon verifies every hash before the first load.
+
+**Embedding profile identity** (the one definition; the bridge, CONTROL `published_view_profiles` and the cache use
+it). The profile is this JSON object, built at runtime from the `embedding-model` entry and the constants below:
 
 ```json
-{"name": "e5-small-1", "model_repository": "intfloat/multilingual-e5-small",
- "model_revision": "<40-hex commit recorded at packaging>",
- "onnx_file": "model.onnx", "onnx_sha256": "<64-hex recorded at packaging>",
- "tokenizer_file": "tokenizer.json", "tokenizer_sha256": "<64-hex recorded at packaging>",
- "passage_prefix": "passage: ", "query_prefix": "query: ",
- "pooling": "mean_attention_mask", "normalize": "l2", "dimensions": 384, "max_tokens": 512,
- "passage_overlap_tokens": 0}
+{"comparator":"max_sim","dimensions":384,"distance":"cosine",
+ "files":{"config.json":"<sha256>","onnx/model.onnx":"<sha256>","special_tokens_map.json":"<sha256>","tokenizer.json":"<sha256>","tokenizer_config.json":"<sha256>"},
+ "max_tokens":512,"model_repository":"intfloat/multilingual-e5-small","model_revision":"<40-hex>",
+ "normalize":"l2","passage_overlap_tokens":0,"passage_prefix":"passage: ","pooling":"mean","query_prefix":"query: "}
 ```
 
-The [model card](https://huggingface.co/intfloat/multilingual-e5-small) specifies the asymmetric prefixes,
-attention-mask-aware mean pooling, L2 normalization and truncation at 512 input tokens. The pinned repository
-revision and the two file hashes are the model identity; they are never "latest".
+Canonical bytes = `serde_json::to_vec` of that object held as nested `BTreeMap<String, serde_json::Value>` (keys
+sorted by bytes at every level, no whitespace, integers without fraction); `profile_id` = lowercase hex BLAKE3-256 of
+those bytes. The Qdrant slot name is `v-` + the first 16 hex characters of `profile_id`; the cache directory and
+every key use the full `profile_id`. The [model card](https://huggingface.co/intfloat/multilingual-e5-small)
+specifies the prefixes, attention-mask mean pooling, L2 normalization and the 512-token input. The recorded revision
+and file hashes are the model's identity (what produced the vectors), not a dependency pin: the builder records
+whatever current revision it downloaded. The ONNX Runtime library version is not part of the identity.
 
 **Token-counted splitting.** Never rely on truncation. The splitter counts the prefix and special tokens in the same
 budget (`max_tokens`), prefers line boundaries inside a unit, and splits an overlong line at a token-safe UTF-8
 boundary so its tail is indexed too. Tokenizer access is a direct dependency on the Hugging Face `tokenizers` crate
-loading the packaged `tokenizer.json` (the file passed to the embedding runtime, so counts agree); fastembed exposes
-no token counts. Token offsets give byte ranges. Persist each passage's half-open UTF-8 range relative to its unit.
+(`default-features = false, features = ["fancy-regex"]`, the version fastembed resolves) loading the packaged
+`tokenizer.json` (the file passed to the embedding runtime, so counts agree); fastembed exposes no token counts. Token offsets give byte ranges. Persist each passage's half-open UTF-8 range relative to its unit.
 Boundary overlap is a profile field (`passage_overlap_tokens`, default 0); assess cross-boundary tasks before changing
 it, accounting for duplicate vector work. Byte coverage across windows does not establish whole-input semantic
 equivalence; a relationship spanning boundaries can be missed.
@@ -255,18 +317,37 @@ coordinate domain and yields navigation, not a body quotation. Do not join unrel
 boundaries. Lexical name windows are independent of model windows; replacing a model never rechunks the BM25
 projection. Keep name/body vector coverage separate.
 
-**Runtime route.** Use the user-defined ONNX route of fastembed and make pooling explicit: `Pooling::Mean` only when
-the graph output is token-level, with the attention mask; do not pool a graph that returns pooled vectors.
-`UserDefinedEmbeddingModel::new` initializes `pooling` to `None`; built-in E5 defaults do not apply to this path
-([source](https://docs.rs/fastembed/7.8.0/src/fastembed/text_embedding/init.rs.html),
-[pooling API](https://docs.rs/fastembed/7.8.0/fastembed/pooling/enum.Pooling.html)). Verify vectors are finite and
-unit-normalized before publication. CPU execution; no downloads at build or run time; load packaged files.
+**Runtime route.** Dependency `fastembed` with `default-features = false, features = ["ort-load-dynamic",
+"fancy-regex"]`: the default features download ONNX Runtime at build time and pull `hf-hub`; neither is allowed.
+ONNX Runtime is the package's `onnxruntime` component (`onnxruntime.dll` from the `Microsoft.ML.OnnxRuntime` NuGet
+package, `runtimes/win-x64/native/`, MIT). fastembed 7.8.0 depends on `ort` 2.0.0-rc.15 with `api-24`, so the
+library must be ONNX Runtime 1.24 or later. Load order in the filling process, once:
+
+1. `ort::init_from(<absolute path of onnxruntime.dll>)?.build()?` gives the `Environment`; this must run before
+   any other `ort` call.
+2. `UserDefinedEmbeddingModel::new(onnx_bytes, TokenizerFiles { tokenizer_file, config_file,
+   special_tokens_map_file, tokenizer_config_file }).with_pooling(Pooling::Mean)`; `new` leaves `pooling` at
+   `None`, and built-in E5 defaults do not apply to this route
+   ([source](https://docs.rs/fastembed/7.8.0/src/fastembed/text_embedding/init.rs.html)).
+3. `TextEmbedding::try_new_from_user_defined(model, InitOptionsUserDefined { environment: Some(env),
+   max_length: 512, .. })`, CPU execution provider only.
+
+The ONNX graph outputs token-level `last_hidden_state`, which is why mean pooling with the attention mask is
+correct. Verify vectors are finite and unit-normalized before publication. No downloads at build or run time.
+
+**Required executed check before W5 lands: offline load.** On a machine with no network access, run the packaged
+daemon's embedding load against the packaged files. Check: three fixed inputs (`query: hello`, `passage: hello`,
+`passage: привет`) yield 384 finite values each, with L2 norm 1 ± 1e-5, and the dot product of `query: hello` with
+`passage: hello` is greater than with `passage: the tax rate on imported steel`. No file outside the package is opened (Process
+Monitor or the equivalent file trace). Record the outcome in the
+[Qdrant capabilities register](../../docs/audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#qdrant-capabilities-used-by-the-plan).
+A failed check stops W5: change this recipe first. Do not add a download, a second runtime or a fallback model.
 
 **Full-precision passage-vector cache** (rebuildable; the Qdrant int8 copy is only for nominations, not excerpt
 selection). Owner: the vector-filling process (Index now, W8 worker later). Key: BLAKE3 of `representation digest ||
 preferred_unit_bytes u32 || max_unit_bytes u32 || line_unitizer_version u16 || extraction_profile u16 ||
-profile_id`; the representation digest is the BLAKE3 of the representation bytes (the input digest for kind 1), so two
-sources with identical bytes share it while their bindings stay separate. File
+profile_id`; the representation digest is the Prepared trailer's `representation_blake3` (the input digest for kind
+1 and for every v1 artifact), so two sources with identical bytes share it while their bindings stay separate. File
 `cache/vectors/<profile_id hex>/<key hex>.elsvec` under the data root, written to a temp name and renamed no-clobber.
 
 | Offset | Size | Field |
@@ -283,9 +364,10 @@ A missing, short or hash-mismatched file is recomputed, never an error and never
 directory is deleted when its slot is retired (the retention rule below); maintenance also removes a file whose
 representation digest no longer belongs to any Prepared outcome referenced by a current, pending or pinned view.
 
-**Slots.** Give each immutable `profile_id` its own named-vector slot. Stage 2's vectorless Qdrant collection has
-`VectorsConfig::Multi(empty)`: W5 registers its first `passages` slot and each later profile adds its own through
-Qdrant 1.20 `create_vector_name` / `CreateVectorNameRequest` with `DenseVectorCreationConfig`. The
+**Slots.** Give each immutable `profile_id` its own named-vector slot (`v-` + 16 hex, above). Stage 2's vectorless
+Qdrant collection has `VectorsConfig::Multi(empty)`: W5 registers its first slot and each later profile adds its own
+through Qdrant 1.20 `create_vector_name` / `CreateVectorNameRequest` with `DenseVectorCreationConfig` (executed on a
+populated collection on 2026-12-07, see the bridge evidence table). The
 [bridge recipe](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#w5-named-vector-slots) owns schema,
 quantization, readback and uncertain-effect steps. A compatible slot is an additive extension; an incompatible
 physical schema/resource profile still uses a fresh generation. A slot never mixes models, and old readers select
@@ -295,7 +377,10 @@ Do not select a new profile through a guarded transition from `g` to the next re
 its slot's schema, declared dimensions/distance (384/Cosine), MaxSim multivector comparator, int8 scalar quantization,
 explicit HNSW/resource settings and exact Qdrant readback are settled through the existing publication/CONTROL
 pending-effect path. `update_vectors` writes point values only; embedding continues after selection and missing values
-stay visible as partial coverage. Keep the prior profile usable during staging. Retain each old slot, its model files
+stay visible as partial coverage. A batch that names a point deleted in the meantime fails with `Not found` while the
+other points of the batch are already written (executed 2026-12-07): the filler then retrieves the batch's IDs
+without payload or vectors, drops the absent ones and resends the rest. Resending is idempotent; never treat that
+error as "nothing written". Keep the prior profile usable during staging. Retain each old slot, its model files
 and its cache directory until no current, pending or pinned view can query that profile.
 
 <a id="w7-pdf-extraction-memory-and-coordinates"></a>
@@ -341,22 +426,40 @@ characters; do not call `all()` into a second full document string. PDFium docum
 page and parser data; record that profile and let real memory/I/O failures leave extraction incomplete without a PDF
 or page-size ceiling.
 
-**Library.** pdfium-render over PDFium binaries (pdfium-binaries packaging). The package carries
-`pdfium\pdfium.dll` beside `eliot-searchd.exe`; the parent passes its absolute path and the child binds with
-`Pdfium::bind_to_library` on that path only (no PATH or DLL search order, no system copy). A missing or unloadable
-file is the per-source `EXTRACTOR_UNAVAILABLE` gap; the product still runs and other formats are unaffected.
+**Library.** Dependency `pdfium-render` with `default-features = false, features = ["pdfium_latest",
+"thread_safe"]` (no image rendering). PDFium itself is the package's `pdfium` component
+([`components.json`](../../integrations/eliot-search/README.md#package-components)): `bin/pdfium.dll` from the
+`pdfium-win-x64.tgz` asset of a [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) release at or after
+the Chromium build that the resolved pdfium-render's `pdfium_latest` feature names (pdfium-render 0.9.7:
+`pdfium_8179`; release `chromium/8193` was current on 2026-11-30). The parent resolves the component's absolute path
+from `components.json` and verifies its SHA-256; the child binds with `Pdfium::bind_to_library(path)` on that path
+only (no PATH or DLL search order, no system copy). A missing, hash-mismatched or unloadable file is the per-source
+`EXTRACTOR_UNAVAILABLE` gap; the product still runs and other formats are unaffected.
+
+In the child: `load_pdf_from_reader(reader, None)`. `PdfiumError::PdfiumLibraryInternalError(PasswordError)` is
+`PDF_ENCRYPTED` (a document with only an owner password opens and is extracted); `FormatError`, `FileError` or any
+other error before the first page is `PDF_LOAD_FAILED`. Per page: `page.text()` failing is `PDF_PAGE_TEXT_FAILED`,
+loading the page failing is `PDF_PAGE_LOAD_FAILED`, zero characters from `text.chars()` is `PDF_PAGE_NO_TEXT`.
+Metadata: `document.metadata().get(PdfDocumentMetadataTagType::Title | Author | Subject | Keywords | Creator |
+Producer | CreationDate | ModificationDate)`; absent or empty is `state` 1.
 
 <a id="extraction-child-protocol"></a>
-**Extraction child protocol.** `eliot-searchd --extract-pdf`, spawned by the preparing process through the same owned
-child helper as the Search child: stdin/stdout piped, stderr null, no other inherited handle, killed with its parent
-(job object). PDFium is not thread-safe: the child runs one extraction thread and one document at a time; more
-throughput means more children (default one at a time, configurable). Frames reuse the existing 4-byte
-little-endian length prefix; the first body byte is the tag; strings are UTF-8.
+**Extraction child protocol.** The child is `eliot-searchd --extract-pdf`, a mode of `bootstrap::parse`
+([bootstrap.rs](../../bins/eliot-searchd/src/app/bootstrap.rs), a new `Parsed::ExtractPdf` variant; it opens no data
+root and takes no other argument). The preparing process spawns its own executable configured like `owned_command`
+in [child.rs](../search-provider-client/src/child.rs) (stdin and stdout piped, `kill_on_drop(true)`, no other
+inherited handle), with stderr set to null. The child exits on CANCEL, after sending DONE or FAIL, when stdin reaches
+EOF or when a stdout write fails, so a parent that dies takes its child down without a job object. Exit status 0
+after DONE, FAIL or CANCEL; anything else is a crash. PDFium is not thread-safe: the child runs one extraction thread
+and one document at a time; more throughput means more children (`[extraction] children`, default 1). Frames reuse
+the 4-byte little-endian length prefix of [frame.rs](../search-provider-protocol/src/frame.rs) with
+`MAX_FRAME_BYTES` as the frame size; the first body byte is the tag; a string field is UTF-8 and extends to the end
+of the body.
 
 | Dir | Tag | Body | Meaning |
 |---|---|---|---|
-| to child | 0x01 OPEN | `profile u16, source_length u64, library_path` | Start; child binds PDFium and opens the document through a `Read + Seek` adapter |
-| to child | 0x02 DATA | `offset u64, bytes` | Answer to a NEED; short only at EOF |
+| to child | 0x01 OPEN | `profile u16, source_length u64, library_path` | Start; child binds PDFium and opens the document through a `Read + Seek` adapter. A non-UTF-8 package path is `EXTRACTOR_UNAVAILABLE` in the parent, never sent |
+| to child | 0x02 DATA | `offset u64, bytes` | Answer to a NEED; short only at EOF. The child splits a PDFium read larger than one frame's body into several NEEDs |
 | to child | 0x03 CANCEL | — | Stop; child exits |
 | from child | 0x10 NEED | `offset u64, length u32` | PDFium reads a range of the source (the parent reads it with `read_object_range`, verified; a bounded byte-sized LRU of verified source segments keyed by Source ObjectRef + segment offset backs it; eviction only causes a re-read) |
 | from child | 0x11 PAGE_BEGIN | `page_number u32` | |
@@ -364,11 +467,15 @@ little-endian length prefix; the first body byte is the tag; strings are UTF-8.
 | from child | 0x13 PAGE_END | `state u8` (0 text, 1 no text, 2 load failed, 3 text failed) | |
 | from child | 0x14 META | `field u16, state u8, occurrence u32, value` | One METADATA value |
 | from child | 0x15 DONE | `page_count u32` | |
-| from child | 0x1F FAIL | `cause u16` | Whole-source cause (6 or 7) |
+| from child | 0x1F FAIL | `cause u16` | Whole-source cause: 6, 7 or 13 |
 
 The parent appends TEXT chunks to the Prepared writer as they arrive, inserts the separator, builds PAGE/PAGE_GAP/
-METADATA records, and writes a marker before spawning ([isolation](#native-producer-isolation)). EOF without DONE or
-FAIL is `PRODUCER_CRASHED`. The child holds no Prepared state.
+METADATA records, and inserts the `running` row before spawning ([isolation](#native-producer-isolation)). EOF or
+exit without DONE or FAIL is `PRODUCER_CRASHED`. If no frame arrives for `[extraction] idle_ms` (default 120000;
+0 disables), the parent kills the child and records `PRODUCER_STALLED`. This is a liveness default, not a size or
+lifetime limit: a child that keeps sending frames runs as long as it needs. The operation's own deadline or cancel
+sends CANCEL, waits up to the existing cleanup allowance, kills, and leaves the previous outcome (no strike). The
+child holds no Prepared state.
 
 <a id="existing-code-disposition"></a>
 <a id="boundaries"></a>

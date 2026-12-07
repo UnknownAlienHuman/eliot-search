@@ -700,7 +700,10 @@ structure and Search as the fallback.
 **Fragment slug dialect** (link fragments and heading anchors): GitHub's. Heading text content without markup,
 lowercased; remove everything except Unicode letters, digits, spaces, hyphens and underscores; spaces become `-`;
 the second and later identical slugs in one document get `-1`, `-2`, in document order. A fragment is
-percent-decoded and lowercased before comparison. Another dialect reports `fragment_unsupported`.
+percent-decoded and lowercased before comparison. Explicit anchors (Prepared ANCHOR records: `<a id="…">` or
+`<a name="…">`, compared case-sensitively after percent-decoding) are checked first and resolve to their heading's
+section when one follows, else to the anchor position; then the slugs. Another dialect reports
+`fragment_unsupported`.
 
 <a id="follow"></a>
 ### Follow
@@ -748,20 +751,20 @@ captures, and optional relations imported from `codebase-memory-mcp` (no SCIP). 
 |---|---|
 | `name_resolved` | Matched by name through ELIOT's tag captures within scope and imports; not compiler-resolved, may over- or under-approximate |
 | `graph_resolved` | From the imported graph; carries `strategy` (the importer's resolution method) and `confidence` (0..1) as given |
-| `unbound` | A relation record exists but its location cannot be bound to retained bytes (path or digest mismatch); no `read` target, reported rather than hidden |
+| `unbound` | A relation record exists but its location cannot be bound to retained bytes (path mismatch, or the anchor text is not at the stated line of this revision); no `read` target, reported rather than hidden |
 
 History (W11): each commit is a source in the repository's history namespace (message, author date, changed paths,
-each path's git blob id); `commit` relation points carry `path` and `blob_id`. From a `range` origin the daemon
+each path's git blob id); `commit` relation points carry `path_key` and `blob_id`. From a `range` origin the daemon
 computes the git blob id of the origin's verified retained Source bytes and returns first the commits that
 produced that exact blob (`binding: "blob_bound"`), then earlier commits that touched the same path
-(`binding: "path_only"`; also the whole result when line-level blame is unavailable). From a `commit` origin,
+(`binding: "path_only"`). From a `commit` origin,
 `direction: "out"` returns the changed locations, each with a Read target when the changed blob is retained.
 
 ```json
-{"relation": "reference", "direction": "in", "binding": "name_resolved", "producer": "tree-sitter-tags",
+{"relation": "call", "direction": "in", "binding": "name_resolved", "producer": "tree-sitter-tags",
  "name": "open_plain", "collection": "eliot", "path": "bins/eliot-searchd/src/framed_search.rs",
  "read": {"read_ref": "r1:1:9100:be01…", "start": 812, "end": 822}}
-{"relation": "reference", "direction": "in", "binding": "graph_resolved", "producer": "codebase-memory-mcp",
+{"relation": "call", "direction": "in", "binding": "graph_resolved", "producer": "codebase-memory-mcp",
  "strategy": "cross_file_calls", "confidence": 0.82, "read": {"read_ref": "r1:1:9100:be01…", "start": 2210, "end": 2220}}
 {"relation": "commit", "direction": "in", "binding": "blob_bound",
  "commit": {"id": "7ac7bd2e…", "author": "…", "author_date": "2026-11-30T12:00:00Z", "subject": "docs: …",
@@ -838,7 +841,7 @@ Prepared ref. This lookup is planned with the structural producer and does not b
 <a id="version-bound-notes"></a>
 ## Version-bound notes
 
-W12a notes are ordinary Markdown sources in a collection designated for notes. Citations are machine-readable in
+W12a notes are ordinary Markdown sources in any registered collection (a notes collection is a convention, not a mode). Citations are machine-readable in
 an optional fenced block:
 
 ````text
@@ -862,8 +865,10 @@ so Read, line ranges and DecodedUtf8 Exact still address them. Reuse the Read-re
 ([first public contract](#first-public-contract)).
 
 At note indexing, each valid record becomes a rebuildable Qdrant `relation` point (`relation_kind: "citation"`,
-`source_key` = the note, `target_source_key` resolved from the cited artifact's PreparedBinding, `cited` Prepared
-digest, `start`, `end`, `ordinal`) with the note's validity. These rows are derived from the block, not a sidecar
+`source_key` = the note, `target_source_key` read from the cited artifact's header (source namespace id and source
+id, bytes 10–42), `cited_ref`, `cited_start`, `cited_end`, `ordinal`; names owned by the
+[bridge payload table](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#physical-profile-identity)) with
+the note's validity. These rows are derived from the block, not a sidecar
 binding, new service or wire protocol. Status is computed at Inspect/Follow time against the pinned view, not stored,
 so editing a target needs no note reindex:
 

@@ -140,18 +140,27 @@ Native producers (PDFium in a short-lived child process, tree-sitter, ONNX) are 
 
 | Part | Encoding |
 |---|---|
-| key | encoded input `ObjectRef` (u16 format_version, u8 kind, 32-byte digest, u64 byte_length = 43 bytes) followed by `producer_profile`: u16 length + UTF-8 (for example `pdfium@<package version>`, `tree-sitter-rust@<grammar version>`, `onnx:e5-small@<profile id>`) |
-| value | `{schema u8 = 1, started_unix_ms u64, pid u32, process_creation u64}` of the process that runs the producer (the child for PDFium, the daemon otherwise) |
+| key | encoded input `ObjectRef` (u16 format_version, u8 kind, 32-byte digest, u64 byte_length = 43 bytes) followed by `producer_profile`: u16 length + UTF-8, exactly `pdfium@<components.json pdfium version>/<extraction_profile>`, `tree-sitter@<structural_profile>/<grammar crate version>` or `onnx@<profile_id>` (a new library release is a new key and therefore one fresh attempt) |
+| value | `{schema u8 = 1, state u8 (1 running, 2 crashed), strikes u8, cause u16, started_unix_ms u64, pid u32, process_creation u64}` = 25 bytes, little-endian; `pid`/`process_creation` name the process that runs the producer (the child for PDFium, the daemon otherwise); `cause` is the [preparation cause code](../search-prep/README.md#prepared-codec-2) of a `crashed` row (5 or 12), 0 while running |
 
-Rules: the marker is inserted and committed durably, under the same `writer.lock` hold that will commit the
-outcome, immediately before the producer starts; it is deleted in the same transaction that commits the outcome
-(`commit_preparation` Ready or Gap), or, for a normal producer failure that returns, in the transaction that
-commits that failure Gap. A marker found at the next writer open for which `(pid, process_creation)` names no live
-process means the producer crashed: the writer commits a `PRODUCER_CRASHED` Gap outcome for that exact
-`(input ObjectRef, producer_profile)` at its current outcome revision, deletes the marker, and does not retry
-automatically; only an explicit later `prepare-source` of that SourceId (new outcome revision) tries again. A marker
-whose process is still alive is another writer's work and is left alone (it cannot occur under writer.lock; it
-means `WRITER_BUSY` was bypassed and is reported as corruption).
+Rules ([preparation view](../search-prep/README.md#native-producer-isolation)):
+
+- **Start.** Under the same `writer.lock` hold that will commit the result, insert or replace the row with
+  `state` 1, keeping `strikes` from an existing row (0 for a new key), and commit durably immediately before the
+  producer starts.
+- **End.** Delete the row in the transaction that commits the result (`commit_preparation` Ready or Gap, or the
+  vector fill's batch commit), or, when the run ends by deadline, cancel or writer I/O failure, in a transaction
+  that changes no outcome.
+- **Stale row.** A `state` 1 row found at writer open whose `(pid, process_creation)` names no live process is a
+  strike: `strikes += 1`. At 1 the row stays `running`, and the next normal attempt for the key runs once more and
+  replaces it. At 2 it becomes `state` 2 with `cause` 5.
+- **Parent-observed failure.** A parent that sees its extraction child exit without DONE/FAIL, or kills it for
+  idleness, writes `state` 2 at once with `cause` 5 or 12.
+- **Crashed rows.** A `state` 2 row is terminal for that exact key; the producer's effect while it exists is in the
+  preparation recipe. Nothing retries it automatically. `prepare-source --retry` deletes the `state` 2 rows of that
+  SourceId's current input and Prepared refs; object collection deletes rows whose input object is collected.
+- **Live row.** A `state` 1 row whose process is still alive cannot occur under writer.lock; it means `WRITER_BUSY`
+  was bypassed and is reported as corruption.
 
 ## Source operation
 
