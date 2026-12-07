@@ -4,7 +4,9 @@
 
 The unused heuristic parser package remains removed. This policy describes the code slice after the
 [Markdown route](../README.md#first-structural-producer), not a delivered handler or a crate to restore.
-Put the producer beside the existing preparation/codec consumer and expose its saved locations through
+The producers go into existing workspace members, never into this directory (no `Cargo.toml` here):
+`search-unitizer/src/structure/rust_tags.rs` and `graph_facts.rs`, and the daemon's `code_graph.rs`, as the
+[code locations](../README.md#producer-code-locations) table lists. Expose saved locations through
 [Inspect and Read](../../search-query/README.md#from-a-fragment-to-its-reading-context).
 
 ## Selected donor
@@ -125,9 +127,9 @@ is not symbol identity (no cfg evaluation, macro expansion, shadowing or dynamic
 below were checked on 2026-12-07 against codebase-memory-mcp 0.9.0 (`cli get_graph_schema`/`cli query_graph` on an
 existing index); a later release that changes them is a recipe change.
 
-**Client.** The daemon spawns the configured executable with no arguments, as an owned stdio child configured like
-`owned_command` ([child.rs](../../search-provider-client/src/child.rs)), environment inherited (the tool finds its
-own index cache), stderr null. It speaks MCP through the workspace's `rmcp` dependency with the `client` feature
+**Client** (`bins/eliot-searchd/src/code_graph.rs`, [code locations](../README.md#producer-code-locations)). The
+daemon spawns the configured executable with no arguments through `owned_child::owned_command` (stdin and stdout
+piped, stderr null, `kill_on_drop(true)`), environment inherited (the tool finds its own index cache). It speaks MCP through the workspace's `rmcp` dependency with the `client` feature
 over the child's stdin/stdout (`transport-async-rw`; not rmcp's own process spawner). Calls: `initialize` (its
 `serverInfo.version` goes into PRODUCER_RUN `detail` as `codebase-memory-mcp <version>; project <name>`), once per
 Index `index_status {project}` (requires `status: "ready"`; `root_path` is the project root), then `query_graph`
@@ -161,7 +163,7 @@ CALLS the short callee (the text after the last `.` or `::` of `callee`) occurs 
 edit that moves or changes the anchored lines therefore unbinds exactly the facts it invalidates.
 
 Mapping to a record (field use in the [codec's per-kind table](../README.md#prepared-codec-2)): `kind` from the edge
-(CALLS 1, IMPLEMENTS 2, IMPORTS 4, DEFINES 5), `producer` 5, `confidence` per mille, `strategy` into aux,
+(CALLS 1, IMPLEMENTS 2, IMPORTS 4, DEFINES 5), `producer` 5, `confidence` per mille ([conversion](../README.md#relation-confidence)), `strategy` into aux,
 `candidates` as given, `target_name`/`target_qualified`/`target_path`/`target_line_*` from the target node (a
 target in another file resolves through that file's own retained revision at Follow time, never here). Bound
 origin: CALLS = the one occurrence of the short callee in `line` when exactly one exists, else that whole line;

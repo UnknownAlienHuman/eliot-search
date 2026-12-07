@@ -85,7 +85,7 @@ scope field below do not exist yet. W3d and W4 change the shared DTO once, which
 | `collections` | string[] (registered names, `eliot-search collection add NAME PATH`) | Union of these collections' memberships |
 | `collection_ids` | string[] (canonical `CollectionId` UUIDs) | Same, by stable identity; added to `collections` |
 | `path_prefixes` | string[] | Collection-relative directory prefixes on component boundaries, applied inside each selected membership; correlated with that membership, never across collections |
-| `classes` | `"primary"\|"documentation"\|"vendor"`[] | Source class of the matching membership |
+| `classes` | `"primary"\|"documentation"\|"vendor"\|"history"`[] (`history` from W11) | Source class of the matching membership |
 
 Rules: an absent `scope` is the default selection, which is every registered collection and compiles to `All` when
 the [scope compiler](search-access/FUNCTIONS.md#bounded-scope-compilation) proves that equality, otherwise `Pages`.
@@ -96,7 +96,7 @@ widened, never dropped); a malformed prefix fails with `SCOPE_PATH_INVALID`. Exa
 
 | Surface | Spelling |
 |---|---|
-| CLI | `eliot-search search --query TEXT [--limit N] [--documents] [--collection NAME]... [--collection-id UUID]... [--path-prefix DIR]... [--class primary\|documentation\|vendor]... [--query-file PATH\|-] [--source-info]`; repeated flags add entries; a flag cannot spell an empty list (use MCP/JSON for `Empty`) |
+| CLI | `eliot-search search --query TEXT [--limit N] [--documents] [--collection NAME]... [--collection-id UUID]... [--path-prefix DIR]... [--class primary\|documentation\|vendor\|history]... [--query-file PATH\|-] [--source-info]`; repeated flags add entries; a flag cannot spell an empty list (use MCP/JSON for `Empty`) |
 | MCP `eliot_search` | `{"query" \| "query_ref", "mode"?, "scope"?: {...as above}, "limit"? (default 5, no maximum), "timeout_ms"?, "include_source_info"?}`; `eliot_window_open.query.request` takes the same request object |
 | Daemon | `ClientFrame::Query {request_id, remaining_ms, request, page_size?, include_summary?, include_source_info?}` |
 
@@ -677,11 +677,12 @@ reading are internal steps of one operation under the same view; they are never 
 | Field | Meaning |
 |---|---|
 | `container` | Smallest recorded section/definition extent containing the whole range; `heading` (own span) and `section` (whole extent) are separate read choices; `alternatives` lists equally applicable containers; `crosses` lists the intersecting siblings when the range spans them (never attributed to the first). Absent when no container is recorded; the range itself stays readable |
-| `outline.entries` | Records in artifact order: `id` is the zero-based record index in this immutable Prepared artifact, `parent` an `id` or null, `kind` is `section`/`definition`/producer kinds, `read` the extent; paged by `after`. `total` counts records |
+| `outline.entries` | Records in artifact order: `id` is the zero-based record index in this immutable Prepared artifact, `parent` an `id` or null, `kind` is `section`/`definition`/producer kinds, `read` the extent; paged by `after`. `total` counts records. A `definition` entry (Prepared OUTLINE) adds `roles` (role names from the record's bitmask: `function`, `method`, `class`, `interface`, `module`, `macro`, `type`, `other`), `line_start` of its name, and `owner: {"type": text, "trait": text}` read from the record's owner ranges (`trait` omitted for an inherent impl; `owner` omitted when the record has none) |
 | `links[].index` | Occurrence index inside this artifact; the only handle `follow` accepts. `destination` is the authored text; `site` the use-site. Resolution happens at Follow time |
 | `guides[]` | Candidates, below |
+| `preparation` | For a `path` or `ref` origin: `{"state": "ready"\|"gap"\|"pending", "gap"?: cause, "complete": bool, "pages"?: {"total": n, "gaps": [{"page": n, "cause": cause}]}, "producer_gaps": [{"producer": relation_producer-style identity, "cause": cause}]}`. Causes are the [preparation cause names](../search-prep/README.md#prepared-codec-2) in lower case (`pdf_encrypted`, `pdf_page_no_text`, `producer_crashed`); `gap` is a whole-source CONTROL gap (no artifact), `pages` comes from PAGE/PAGE_GAP records of an Extracted artifact (gaps in page order, paged by the same `after`), `producer_gaps` from GAP records, `complete` from the artifact trailer |
 | `facets` | `{"collections": [{"name", "sources", "by_class": {...}}]}` from the catalogue |
-| `gaps[].missing` | `STRUCTURE_UNAVAILABLE` (Prepared v1 or no producer for this format), `LINKS_UNAVAILABLE`, `GUIDE_NONE`, `PRODUCER_ABSENT` with `detail` naming it |
+| `gaps[].missing` | `STRUCTURE_UNAVAILABLE` (Prepared v1 or no producer for this format), `LINKS_UNAVAILABLE`, `GUIDE_NONE`, `PRODUCER_UNAVAILABLE` with `detail` naming it |
 | `status` | `inspected`; `not_found` (path unknown in the view); `ambiguous` with `choices: [{collection, path, read_ref?}]` (all matches, none chosen) |
 
 Names, kinds and signatures appear only when the producer recorded them; a Prepared display label can be
@@ -757,7 +758,7 @@ captures, and optional relations imported from `codebase-memory-mcp` (no SCIP). 
 | `binding` | Meaning |
 |---|---|
 | `name_resolved` | Matched by name through ELIOT's tag captures within scope and imports; not compiler-resolved, may over- or under-approximate |
-| `graph_resolved` | From the imported graph; carries `strategy` (the importer's resolution method) and `confidence` (0..1) as given |
+| `graph_resolved` | From the imported graph; carries `strategy` (the importer's resolution method) and `confidence` (0..1, at most three decimals: the stored per-mille value / 1000, [conversion](../search-prep/README.md#relation-confidence)) |
 | `unbound` | A relation record exists but its location cannot be bound to retained bytes (path mismatch, or the anchor text is not at the stated line of this revision); no `read` target, reported rather than hidden |
 
 History (W11): each commit is a source in the repository's history namespace (message, author date, changed paths,
@@ -768,11 +769,11 @@ produced that exact blob (`binding: "blob_bound"`), then earlier commits that to
 `direction: "out"` returns the changed locations, each with a Read target when the changed blob is retained.
 
 ```json
-{"relation": "call", "direction": "in", "binding": "name_resolved", "producer": "tree-sitter-tags",
+{"relation": "call", "direction": "in", "binding": "name_resolved", "producer": "tree-sitter-tags@tree-sitter-rust 0.24.2",
  "name": "open_plain", "collection": "eliot", "path": "bins/eliot-searchd/src/framed_search.rs",
  "read": {"read_ref": "r1:1:9100:be01…", "start": 812, "end": 822}}
-{"relation": "call", "direction": "in", "binding": "graph_resolved", "producer": "codebase-memory-mcp",
- "strategy": "cross_file_calls", "confidence": 0.82, "read": {"read_ref": "r1:1:9100:be01…", "start": 2210, "end": 2220}}
+{"relation": "call", "direction": "in", "binding": "graph_resolved", "producer": "codebase-memory-mcp@0.9.0",
+ "strategy": "suffix_match", "confidence": 0.82, "read": {"read_ref": "r1:1:9100:be01…", "start": 2210, "end": 2220}}
 {"relation": "commit", "direction": "in", "binding": "blob_bound",
  "commit": {"id": "7ac7bd2e…", "author": "…", "author_date": "2026-11-30T12:00:00Z", "subject": "docs: …",
             "read": {"read_ref": "r1:1:310:c0de…", "start": 0, "end": 310}}}
@@ -793,7 +794,7 @@ produced that exact blob (`binding: "blob_bound"`), then earlier commits that to
 | `commit` | commit | out | changed locations |
 
 `coverage[]` names, per requested relation, `{"relation", "labels": [present bindings], "producers": [...],
-"complete": false}` plus a `gaps` entry when a producer is absent (`PRODUCER_ABSENT`, `detail`: for instance the
+"complete": false}` plus a `gaps` entry when a producer is absent (`PRODUCER_UNAVAILABLE`, `detail`: for instance the
 language has no tag query, or no graph import exists). `complete` is never true for `definition`, `reference`,
 `call`, `implementation`, `import` or `commit`: an empty target list is never proof that nothing uses or changed
 the location. `next` pages by relation-point key; it does not mean more exist.
@@ -824,6 +825,8 @@ names and types; the query side uses:
 | `target_source_key` | set only while the target membership exists in the view |
 | `fragment`, `binding`, `strategy`, `confidence` | as carried on the link/relation record |
 | `path_key`, `blob_id` | history points |
+| `cited_ref`, `cited_start`, `cited_end`, `ordinal` | citation points ([notes](#version-bound-notes)) |
+| `relation_producer` | producer identity, shown verbatim as Follow's `producer` |
 
 Key an incoming lookup by `(view, CollectionId, normalized target path)` with the collection's own path semantics
 (`target_key` filter); the origin's SourceId alone cannot choose among membership-relative bases. Validate the

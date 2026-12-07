@@ -286,14 +286,14 @@ reading it, not by a script that searches for the expected answer.
 | # | Steps | Passes when |
 |---|---|---|
 | S4 | `search --query "Where is text split into chunks?" --documents --collection eliot` | `crates/search-prep/search-unitizer/src/layout.rs` is among the first five documents |
-| S6 | `inspect --scope`, then `read` of the guide entry it lists | The guide candidates include `README.md` and the Vision section of `docs/architecture/README.md`; the read text states the purpose |
+| S6 | `inspect --scope --collection eliot --include guides`, then `read` of the guide entry it lists | The guide candidates include `README.md` and the Vision section of `docs/architecture/README.md`; the read text states the purpose |
 | S8 | `search --query "Как устроена публикация индекса?" --documents --collection eliot` | `published_corpus.rs` or `search-publication/FUNCTIONS.md` is among the first five documents |
 | S10 | `inspect --path crates/search-prep/search-unitizer/src/layout.rs --collection eliot --include outline`, then `follow --ref <its read_ref> --range <choose_end def range> --relation call --direction in` | The outline lists `choose_end` at line 85; Follow returns the call at line 50 with `binding: "name_resolved"` |
 | S11 | `search --query "refuse an empty selection" --collection eliot`, then `follow --commit <the commit's ref> --direction out` | Commit `3afe4155` is found and its message quoted; Follow lists `crates/search-provider-protocol/src/dto.rs` with a Read target |
-| S13 | `inspect --path crates/search-provider-protocol/src/dto.rs --collection eliot --include outline` | 24 `validate` entries, each with its owner type; the one at line 361 has owner `ObjectRefDto` |
+| S13 | `inspect --path crates/search-provider-protocol/src/dto.rs --collection eliot --include outline` | 24 `definition` entries named `validate`, each with `owner.type`; the one with `line_start` 361 has `owner.type` `ObjectRefDto` |
 | S14 | `search --query "How does E5 filter the noisy CCPairs before training?" --documents --collection papers`, then `read` of the hit | `2212.03533v2.pdf` is among the first five; the citation carries page 3 |
-| S15 | `inspect --path scanned-mistral-p1-2.pdf --collection papers` and the same for `encrypted-mistral-p1.pdf` | Page gaps 1 and 2 `pdf_page_no_text`; source gap `pdf_encrypted` |
-| S16 | `index $r` exit status and the `malformed.pdf` source state from `inspect --path malformed.pdf --collection papers` | Exit 0; `pdf_load_failed` or `producer_crashed`; S14 still passes |
+| S15 | `inspect --path scanned-mistral-p1-2.pdf --collection papers` and the same for `encrypted-mistral-p1.pdf` | `preparation.pages.gaps` lists pages 1 and 2 with `pdf_page_no_text`; the encrypted file has `preparation.gap` `pdf_encrypted` |
+| S16 | `index $r` exit status and the `malformed.pdf` source state from `inspect --path malformed.pdf --collection papers` | Exit 0; `preparation.gap` is `pdf_load_failed` or `producer_crashed`; S14 still passes |
 
 Record each run under [result discipline](#result-discipline).
 

@@ -136,7 +136,7 @@ is a nomination primitive, not a pagination API.
 
 The one private result combiner uses `score(key) = Σ 1 / (2 + rank0)` with unit lane weights. Document ranks are
 the original group-list positions; passage ranks are original point-list positions. Preserve lane/rank/query
-window/selector page as provenance. Apply `primary=1`, `documentation=0.65`, `vendor=0.35` once after fusion,
+window/selector page as provenance. Apply `primary=1`, `documentation=0.65`, `vendor=0.35` (W11: `history=0.65`) once after fusion,
 using the highest-preference membership that actually satisfies the full request. Sort within that batch by
 adjusted score and stable result identity. Do not compact ranks after validation or combine group ranks and
 point ranks into one lane. This only fuses donor-ranked lists; it does not implement BM25 or vector scoring.

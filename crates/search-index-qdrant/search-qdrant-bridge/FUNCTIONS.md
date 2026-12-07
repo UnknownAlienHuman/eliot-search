@@ -280,9 +280,9 @@ payload. W4, W5, W9 and W10 add kinds/fields to this one table, usable by either
 | `source_locator_key` | string, lossless component-delimited native locator | all | keyword with `prefix=true` set at creation | scope1 |
 | `candidate_bucket` | integer, `u32(BLAKE3(16-byte point ID)[0..4])` (exact in the integer type), computed by the codec from `PointInput.id` | all | integer, `range=true` | bucket1 |
 | `relation_kind` | string: `link`, `citation`, `definition`, `reference`, `call`, `implementation`, `import`, `commit` | `relation` | keyword | relation1 |
-| `relation_producer` | string (`tree-sitter-tags@<grammar version>`, `codebase-memory-mcp@<graph version>`, `markdown@<profile>`, `history@<profile>`) | `relation` | keyword | relation1 |
+| `relation_producer` | string `<producer>@<identity>`, exactly: `tree-sitter-tags@<grammar crate> <resolved version>` (`tree-sitter-tags@tree-sitter-rust 0.24.2`), `codebase-memory-mcp@<serverInfo.version>` (`codebase-memory-mcp@0.9.0`), `markdown@<structural_profile>` (`markdown@1`), `history@<structural_profile>` (`history@3`). Follow's `producer` and `coverage[].producers` show it verbatim | `relation` | keyword | relation1 |
 | `binding` | string: `name_resolved`, `graph_resolved`, `unbound` (code relations; Prepared RELATION `coverage` 1–3). Absent on `citation` and `commit` points (`coverage` 4 `recorded`); history Follow computes `blob_bound`/`path_only` per result by comparing `blob_id` with the file revision's git blob id, never stored | `relation` | keyword | relation1 |
-| `strategy`, `confidence` | string, float: the imported graph's resolver strategy/confidence (`graph_resolved` only) | `relation` | none | relation1 |
+| `strategy`, `confidence` | string; float = the RELATION per-mille value / 1000, at most three decimals ([conversion](../../search-prep/README.md#relation-confidence)): the imported graph's resolver strategy and confidence (`graph_resolved` only) | `relation` | none | relation1 |
 | `prepared_ref` | string `r1:<object-format>:<byte-length>:<blake3>` | `relation` | none | relation1 |
 | `range_start`, `range_end` | integer, byte range in the Prepared artifact | `relation` | none | relation1 |
 | `target_key` | string: `collection_id` + normalized target path (links) or target name (code) | `relation` | keyword | relation1 |
@@ -362,7 +362,7 @@ payload bytes before allocation/output.
 ## Query-scoring profile
 
 The shipped bridge currently multiplies BM25 scores by the source-class factor in each class lane. W4 keeps the
-existing factors (`primary=1.0`, `documentation=0.65`, `vendor=0.35`) as a preference after fixed unit-weight RRF;
+existing factors (`primary=1.0`, `documentation=0.65`, `vendor=0.35`; W11 adds `history=0.65`) as a preference after fixed unit-weight RRF;
 it does not use class as an RRF lane weight. For one bounded batch, compute RRF with `k=2`, then apply the class
 factor once using the pinned catalogue membership facts that match this request's exact scope. When a source has
 several matching classes, choose its highest-preference matching class deterministically. Apply explicit class
