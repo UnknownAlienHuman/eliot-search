@@ -255,21 +255,20 @@ recipe does not claim those gates or installed client configurations passed.
 
 ## Automatic freshness (planned W8)
 
-On a rooted MCP operation, W8 ensures one internal background mode of the same `eliot-searchd` executable is
-running while the caller holds shared root admission. `worker/start.lock` serializes launch; the worker owns
-exclusive `worker/owner.lock` for its full lifetime, including idle periods. Concurrent CLI/MCP launchers check
-that owner lock and exit if another incarnation owns it; they never attach to or inherit its pipes. This is
-distinct from W3's `writer.lock` and W2's `qdrant/start.lock`, and adds no MCP tool, public daemon command,
-socket or supervisor platform.
+On a rooted MCP operation (Search or window Open), the operation's `eliot-searchd` child ensures one internal
+background mode of the same executable is running, while that child holds its root guard. The MCP process itself
+never opens the root or spawns the worker ([the one launch rule](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#who-launches-the-worker)).
+`worker/start.lock` serializes launch; the worker owns exclusive `worker/owner.lock` for its full lifetime,
+including idle periods. A launcher that finds it held returns without spawning and never attaches to or inherits
+its pipes. This is distinct from W3's `writer.lock` and W2's `qdrant/start.lock`, and adds no MCP tool, public
+daemon command, socket or supervisor platform.
 
-The worker persists preparation/desired work in existing CONTROL, uses a bounded in-memory queue and periodic
-reconcile; queue pressure defers work in CONTROL rather than refusing corpus members. It holds the shared root
-only while applying a real batch and releases the root while idle; `worker/owner.lock` prevents a second poller.
-No active-client registry is required. It stays available after the
-initiating MCP call or connection exits until explicit stop or stopped-root maintenance. Maintenance acquires
-the exclusive root first, writes a stop request bound to this worker incarnation (which an idle worker can read
-without root access), then waits for verified process exit and lock release before stopping a verified owned
-Qdrant process. See the [central W8 contract](../../docs/implementation/README.md#w8) and
+The worker runs the existing bare-Index path over the stored admissions on its interval, holding the shared root
+and writer lock only for a real batch; `worker/owner.lock` prevents a second poller. No active-client registry is
+required. It stays available after the initiating MCP call or connection exits until explicit stop or stopped-root
+maintenance, which follows the [one stop sequence](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#maintenance-stop-sequence):
+pre-signal without the root lock, exclusive root, re-signal, verified exit and lock release, then stores or the
+verified owned Qdrant process. See the [central W8 contract](../../docs/implementation/README.md#w8) and
 [CLI owner recipe](../eliot-search/FUNCTIONS.md#root-owned-freshness-worker).
 
 W5 reuses the loaded embedding runtime in the root worker for corpus work and in the

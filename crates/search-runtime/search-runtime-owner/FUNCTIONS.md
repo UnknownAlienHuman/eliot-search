@@ -162,7 +162,9 @@ directory, not a sandbox against malicious code running as the same account.
 
 Every lock below is a nonblocking `try_lock*`. root.lock, writer.lock and worker/owner.lock are tried once and
 report contention at once, as `acquire_lock` does today. The two start locks, which are held only for a short
-launch, are polled every 25 ms (default poll; internal constant, not an API) until the caller's deadline. Because
+launch, are polled every 25 ms (default poll; internal constant, not an API) until the caller's deadline.
+There is one exception: a maintenance command retries its exclusive open the same way after its worker pre-signal
+([stop sequence](#maintenance-stop-sequence)). Because
 nothing blocks, an order cannot deadlock; the order is the sequence a holder may acquire, and a holder never
 acquires an earlier lock while holding a later one.
 
@@ -200,12 +202,14 @@ All files are under `worker/` and are created by the launcher or the worker:
   same-directory stage and replaced;
 - `stop`: exactly `stop-v1:` followed by the 32-hex incarnation, no newline, written the same way.
 
-**Who launches, and when.** CLI and MCP never open the root. The launcher is the `eliot-searchd` process of an
-operation that already holds a root guard. It calls
+<a id="who-launches-the-worker"></a>
+**Who launches, and when (the one rule).** The CLI and MCP processes never open the root and never spawn the
+worker themselves. The launcher is always the `eliot-searchd` child of a CLI/MCP operation, while that child holds
+its own root guard. It calls
 
 ```rust
 pub(crate) struct WorkerLaunch { pub config_file: Option<PathBuf>, pub qdrant_url: Option<String> }
-pub(crate) enum WorkerState { Running([u8; 16]), Started([u8; 16]), NoSelections }
+pub(crate) enum WorkerState { Running([u8; 16]), Started([u8; 16]), NoSelections, NoEndpoint }
 pub(crate) fn ensure_worker(root: &PlainRootGuard, launch: &WorkerLaunch, deadline: Instant,
                             cancelled: &AtomicBool) -> Result<WorkerState, &'static str>
 ```
@@ -215,10 +219,42 @@ at three points:
 - Search and window Open, after the root opens (framed_search.rs:213, framed_search/window.rs:59);
 - `--worker-status` ([below](#worker-status)).
 
-`launch` carries the operation's own `--config-file` and explicit `--qdrant-url`. A worker that is already running
-keeps the settings it was started with. `ensure_worker` returns `NoSelections` without spawning when
-`capture_selections` finds no stored admission: a root that indexes nothing gets no background process. A launch
-failure never fails the hosting Search or Index. Its code is reported by `--worker-status` as `launch_failed`.
+`launch` carries the operation's own config file and explicit URL. The config file needs a new field:
+`RootInvocation` (bins/eliot-searchd/src/app.rs) gains `config_file: Option<PathBuf>`, set by `resolve`
+(bootstrap.rs:463-497) to the already resolved absolute path. The URL comes from:
+- Index: `RootInvocation.publication`'s endpoint;
+- Search, window and `--worker-status`: `RootInvocation.search_endpoint`.
+
+`native_root_command::run` (native_root_command.rs:542) builds the `WorkerLaunch` once from the invocation. It hands
+it to `index_command`, to `crate::framed_search::run` and `run_session` (today called at :607 and :627 with only
+`data_root` and `search_endpoint`; each gains a `&WorkerLaunch` parameter) and to the `--worker-status` handler.
+
+A worker that is already running keeps the settings it was started with; a launcher that finds it alive returns
+`Running` without spawning and never attaches to or inherits its pipes. `ensure_worker` returns without spawning in
+two cases:
+- `NoSelections`: `capture_selections` finds no stored admission, so a root that indexes nothing gets no
+  background process;
+- `NoEndpoint`: before W2, `qdrant_url` is `None`. Every launcher has a URL before W2, because Index requires one
+  and CLI Search, MCP and `watch` pass one.
+
+A launch failure never fails the hosting Search or Index. Its code is reported by `--worker-status` as
+`launch_failed`.
+
+<a id="worker-request"></a>
+**Worker argv, request and endpoint.** `ensure_worker` builds the argv `--worker --data-root <root>`, adds
+`--config-file <path>` and `--qdrant-url <url>` only when `launch` has them, and spawns. In the worker,
+bootstrap.rs's `PublicationOptions::finish` (bootstrap.rs:195-214) treats `RootCommand::Worker` exactly like
+`RootCommand::Index`. The parsed `--qdrant-url` becomes `RootInvocation.publication = Some(PublicationRequest {
+endpoint })` (`PublicationRequest`, bins/eliot-searchd/src/app.rs:67-69):
+
+| | `PublicationRequest.endpoint` | `--qdrant-url` for `--worker` |
+|---|---|---|
+| Before W2 | `String` | required, as for Index (`publication_selection` otherwise) |
+| After W2 | `Option<String>`; `None` resolves the managed server through `managed_qdrant::resolve` inside publication ([start algorithm](../../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#managed-start-algorithm)) | optional |
+
+The worker constructs no request of its own. It passes that one `&PublicationRequest` unchanged to every batch's
+`index_sources(&root, None, request, batch_deadline)`. `RootCommand::WorkerStatus` is treated like
+`RootCommand::Search` by `finish`: its optional `--qdrant-url` becomes `search_endpoint`.
 
 Launch steps:
 
@@ -262,11 +298,12 @@ the start of one reconcile to the start of the next. It is a default, not a limi
    foreground Index repairs through `open_plain_writer_with_recovery`, and the worker resumes.
 4. Batch, under that writer guard:
    1. write `reconcile_status.last_started_unix_ms` (short transaction);
-   2. run `index_sources(&root, None, &request, batch_deadline)` (native_root_command.rs:422), the same code path as
-      a bare `eliot-search index` over the stored admissions. Size/time observations are hints; a changed digest
+   2. run `index_sources(&root, None, request, batch_deadline)` (native_root_command.rs:422-427), where `request`
+      is the worker's `RootInvocation.publication` ([above](#worker-request)). This is the same code path as a bare
+      `eliot-search index` over the stored admissions. Size/time observations are hints; a changed digest
       is an observed content change ([source observations](../../search-source/README.md#identity-and-current-state));
-   3. once W5 has landed, run W5's vector fill for the published generation until its `vector_fill_progress` is
-      complete or the stop signal arrives;
+   3. only when W5's vector fill exists in the tree, run it for the published generation until its
+      `vector_fill_progress` is complete or the stop signal arrives. Without W5, the batch has no step 3;
    4. write `last_completed_unix_ms` and `last_error_code`. `INDEX_SELECTION_REQUIRED` counts as success with
       nothing to do.
 
@@ -299,15 +336,17 @@ so a probe never makes a starting worker lose its own lock. Probes:
 
 Status never stats, hashes or scans the corpus.
 
-**Stopped-root maintenance** (`stop-backend`, `collect-objects`, `archive-export`, the exclusive repair) stops the
-worker in this order:
+<a id="maintenance-stop-sequence"></a>
+**Stopped-root maintenance stop sequence (the one sequence).** `stop-backend`, `collect-objects`, `archive-export`
+and the exclusive repair stop the worker in this order; every other recipe points here:
 
-1. **Pre-signal, without the root lock.** If `owner.lock` is held, read `worker/incarnation` and publish
-   `worker/stop` for it. A worker in a long batch sees the marker within one stop-poll period, cancels and exits,
-   so the exclusive root becomes free.
-2. Acquire the exclusive root.lock, polled every 25 ms until the caller's deadline. Past it, return `ROOT_BUSY`
-   and remove the marker written in step 1. Removing it is safe: the worker exits only on an exact match and
-   retries nothing.
+1. **Pre-signal, without the root lock.** Run the status probe (under `worker/start.lock`). If a worker is
+   running, read `worker/incarnation` and publish `worker/stop` for it. A worker in a long batch sees the marker
+   within one stop-poll period, cancels and exits, so the exclusive root becomes free.
+2. Acquire the exclusive root: retry the command's exclusive open (`open_plain_with_recovery`) every 25 ms while it
+   returns `Busy`, until the caller's deadline. This is the one place where root.lock is polled. Past the deadline,
+   return `ROOT_BUSY` and remove the marker written in step 1. Removing it is safe: the worker exits only on an
+   exact match and retries nothing.
 3. While holding it: if `owner.lock` is still held (a worker started between 1 and 2), publish `worker/stop` for the
    current incarnation. New launches need shared admission, so none can enter now.
 4. Wait until `owner.lock` becomes lockable, within the deadline; past it, `WORKER_STOP_TIMEOUT` with nothing

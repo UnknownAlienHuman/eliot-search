@@ -46,18 +46,19 @@ poller election. This one-bare-Index-child-per-iteration loop remains the curren
 
 W8 adds one on-demand owner per data root for automatic CLI/MCP freshness. The worker is an internal background
 mode of the existing `eliot-searchd` executable, not a new public CLI command, socket, RPC service or supervisor
-platform. W8 adds `worker/` to the allowed root layout. CLI and MCP launch it on demand while holding their
-shared root admission. `worker/start.lock`
-serializes launch; the worker owns exclusive `worker/owner.lock` for its entire lifetime, including idle periods.
-A concurrent launcher checks that owner lock under the shared root and exits if another incarnation owns it; it
-never attaches to or inherits the winner's pipes. These locks are distinct from W3's `writer.lock` and Qdrant's
+platform. W8 adds `worker/` to the allowed root layout. The CLI itself never opens the root or spawns the worker:
+the `eliot-searchd` child of an Index, Search, window Open or `watch` status call launches it while that child
+holds its root guard ([the one launch rule](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#who-launches-the-worker)).
+`worker/start.lock` serializes launch; the worker owns exclusive `worker/owner.lock` for its entire lifetime,
+including idle periods. A launcher that finds `owner.lock` held returns `Running` without spawning; it never
+attaches to or inherits the running worker's pipes. These locks are distinct from W3's `writer.lock` and Qdrant's
 `qdrant/start.lock`.
 
-The worker keeps durable pending preparation/desired state in existing CONTROL and uses a bounded in-memory
-queue plus periodic reconcile; queue pressure defers work in CONTROL rather than refusing corpus members. It
-takes the shared root lock only for a real reconcile/write batch and releases it while idle; W3's writer lock
-serializes those publication effects. There is no active-client registry. The worker remains available after the
-initiating command exits until explicitly stopped or stopped by maintenance.
+The worker reconciles by running the existing bare-Index path (`index_sources`) over the stored admissions every
+`[worker] interval_ms`, using the existing CONTROL desired-state and pending-preparation rows; it adds no queue or
+second store. It takes the shared root and writer lock only for a real batch and releases them while idle. There is
+no active-client registry. The worker remains available after the initiating command exits until explicitly
+stopped or stopped by maintenance.
 One-shot CLI work stays cold-started; MCP reuses its existing persistent query worker for warm query-model use.
 W5 owns model/profile identity and reuse; do not add a separate common model service.
 
@@ -73,18 +74,20 @@ whenever it differs from the previous one. Here `--interval-ms` is only the poll
 client; the worker's own reconcile interval is the `[worker] interval_ms` setting. It must not spawn a bare-Index child per interval or run an
 independent reconcile loop, even when another CLI/MCP client already started the worker. Ctrl-C stops the
 foreground watch client's wait and returns its signal status; it does not terminate the shared worker. The worker
-continues under its root-owner lifetime until a supported explicit stop or stopped-root maintenance. If the
-planned `stop-backend` operation exposes that stop, it uses the same stopped-root sequence below: acquire the
-exclusive root, write the current incarnation-bound stop marker, wait for verified worker exit and
-`worker/owner.lock` release, then stop only the verified owned Qdrant process. Do not add a worker-specific
-socket, control transport, or direct process-kill path.
+continues under its root-owner lifetime until a supported explicit stop or stopped-root maintenance. Do not add a
+worker-specific socket, control transport, or direct process-kill path.
 
-Stopped-root maintenance first acquires the exclusive root lock, then writes a stop request bound to the current
-worker incarnation. An idle worker can observe it without acquiring the root lock. Maintenance waits for verified
-worker exit and `worker/owner.lock` release before stopping only a verified ELIOT-owned Qdrant process.
-There is no inverse lock order. A dead/stale owner marker is not proof of process exit; process identity and
-lock release are checked before reusing root/backend state. Until W8 lands, there is no client-triggered
-persistent worker; the only periodic refresh loop is the manually started foreground `watch` command.
+`stop-backend` and every other stopped-root maintenance command stop the worker by the
+[one stop sequence](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#maintenance-stop-sequence):
+1. pre-signal: write the incarnation-bound stop marker without the root lock, so a worker in a long batch cancels;
+2. acquire the exclusive root;
+3. re-signal a worker that started in between;
+4. wait for verified worker exit and `worker/owner.lock` release;
+5. only then touch stores or stop the verified owned Qdrant process.
+
+There is no inverse lock order. A dead/stale owner marker is not proof of process exit; process identity and lock
+release are checked before reusing root/backend state. Until W8 lands, there is no client-triggered persistent
+worker; the only periodic refresh loop is the manually started foreground `watch` command.
 
 ## Syntax
 

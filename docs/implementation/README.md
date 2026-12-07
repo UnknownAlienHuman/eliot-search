@@ -151,7 +151,9 @@ lists `eliot_read`.
 Needs: Existing ranked-query bootstrap; independent of W1.
 
 Read: [local connection](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#local-connection),
-[root layout](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#layout-and-classification);
+[root layout](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#layout-and-classification),
+[package components](../../integrations/eliot-search/README.md#package-components) (`components.json` and the
+`-QdrantBinary` builder parameter, which W2 adds: build-packages.ps1 does not have it yet);
 [Windows runtime](../runtime/QDRANT_NATIVE_WINDOWS.md) when changing process/storage handling.
 
 Code: [bootstrap](../../bins/eliot-searchd/src/app/bootstrap.rs) (`PublicationOptions::finish`, which today
@@ -180,8 +182,8 @@ Change:
   `qdrant-x86_64-pc-windows-msvc.zip`) next to the ELIOT binaries, at a version the bridge accepts (1.20 or later).
 - **Start on demand.** Without an explicit endpoint override, when a ranked operation finds that the saved owned
   endpoint does not answer `readyz`, it
-  takes an exclusive `qdrant/start.lock` in the data root (after the root and writer locks, in the
-  [lock order](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#lock-order-and-failure-codes)), checks again,
+  takes an exclusive `qdrant/start.lock` in the data root (after root.lock, and after writer.lock when the operation
+  holds one, in the [lock order](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#lock-order-and-failure-codes)), checks again,
   and otherwise the `eliot-searchd` daemon starts the packaged binary with a configuration it writes to
   `qdrant/config.yaml` ([files](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#managed-qdrant-files),
   [start algorithm](../runtime/QDRANT_NATIVE_WINDOWS.md#managed-start-algorithm)): loopback listeners on ports chosen at each start,
@@ -199,14 +201,16 @@ Change:
   per-user directory, `%LOCALAPPDATA%\eliot\q\<id>`, using a short random directory component. Create the directory
   without replacement and store its full server/root identity; a name collision selects another unused name,
   never another root's data. A data root keeps the lock, configuration and endpoint/process record. A start failure
-  reports Qdrant's captured diagnostic; there is no silent fallback location.
+  returns `BACKEND_START_FAILED` and leaves Qdrant's own diagnostic in `qdrant/server.log`; there is no silent
+  fallback location.
   The two observed path lengths are not a proven maximum. Qualify the expanded per-user storage path, including
   long/custom profiles. An explicit short parent can be selected before creation with the `[qdrant] storage_parent`
   setting; it follows the same ownership/no-clobber checks and never relocates an existing store
   (`BACKEND_STORAGE_MISMATCH`).
 - **Identity.** At first start ELIOT draws a random 128-bit server identity (an identifier, not a credential),
   saves it in `qdrant/endpoint` and creates an empty marker collection `eliot-server-<identity>` in the new
-  server. A server that answers at the saved endpoint is used only if that collection exists. Otherwise the port
+  server. A server that answers at the saved endpoint is used only if it passes the
+  [identity proof](../runtime/QDRANT_NATIVE_WINDOWS.md#process-identity-and-ownership-proof). Otherwise the port
   now belongs to another program or another root's server. Before choosing a new endpoint, establish that the
   previously owned process has exited and no process still owns this storage; a failed readiness probe alone is
   insufficient. An uncertain live owner is reported and retained, never overlapped or killed by port/PID alone.
@@ -221,7 +225,8 @@ Change:
 - **Existing servers.** An explicit `--qdrant-url` is operator-owned: connect or report its failure; do not start,
   adopt or stop another server for that override.
 - **Stop and recovery.** The server keeps running for later calls. `stop-backend` and stopped-root maintenance
-  hold exclusive root ownership, drain request tasks/channels, stop the idle worker, then stop the current
+  stop the worker by the [one stop sequence](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#maintenance-stop-sequence)
+  (a no-op before W8), hold exclusive root ownership, drain request tasks/channels, then stop the current
   verified owned server and observe actual process death. Record that outcome in exact pending/retirement
   obligations before reopening admission. On next startup, full WAL recovery and exact readback can settle
   lost-response uncertainty; the [publisher](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md#managed-server-dispatch-fence)
@@ -520,7 +525,12 @@ Change:
 Done: a query without the source's words (S4) and a Russian query over English sources (S8) reach their
 evidence in the first five results, and lexical tasks still pass (commands in the
 [seed-task procedure](TEST_CUTOVER.md#seed-task-procedure)). Evaluate cross-boundary questions and actual
-ANN recall/cost after the connected product exists; byte coverage alone is not semantic equivalence.
+ANN recall/cost after the connected product exists; byte coverage alone is not semantic equivalence. Without W8,
+the fill's resume is tested through the foreground Index: interrupt an Index during the fill, and the next Index
+continues from `vector_fill_progress`. **Second of W5/W8:** if W8 has already landed, W5 also runs the
+[W8 runbook](TEST_CUTOVER.md#w8-continuous-freshness)'s "embedding resumes after worker exit" case and moves the fill
+into the worker as the [worker batch](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#w5w8-worker-lifetime-and-stopped-root-maintenance)
+step 3 says.
 
 <a id="w6"></a>
 ### W6 — Structure and guided navigation
@@ -602,9 +612,13 @@ stopping the run.
 ### W8 — Continuous freshness
 
 Needs: W3a's shared root and writer lock. It publishes through whichever publisher exists (source-local once W3c
-lands, so a small edit stays cheap). W8 introduces the background worker and takes over W5's vector fill.
+lands, so a small edit stays cheap) and whichever endpoint rule exists: before W2 the worker requires the
+launcher's `--qdrant-url`, and after W2 it may resolve the managed server
+([worker request](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#worker-request)). W8 introduces the
+background worker. If W5 is in the tree, the worker also runs W5's vector fill; otherwise its batch has no fill step.
 
 Read: [worker lifetime](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#w5w8-worker-lifetime-and-stopped-root-maintenance),
+[watch client cutover](../../bins/eliot-search/FUNCTIONS.md#w8-watch-client-cutover),
 [source observations](../../crates/search-source/README.md#identity-and-current-state).
 
 Code: [foreground watch](../../bins/eliot-search/src/app/watch.rs), [Index/reconcile](../../bins/eliot-searchd/src/native_root_command.rs)
@@ -637,10 +651,12 @@ The launch points, the batch (`index_sources` over stored admissions, then W5's 
 cooperative stop, the stop pre-signal and the status probe are all in the
 [worker recipe](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#w5w8-worker-lifetime-and-stopped-root-maintenance).
 
-Done: edits become searchable without a command, multiple clients cause one reconcile loop, embedding
-resumes after exit, maintenance stops an idle worker and a worker in a long batch, and observed staleness is
-visible in `watch` output and `QuerySummary.freshness`. Every step of the
-[W8 runbook](TEST_CUTOVER.md#w8-continuous-freshness) gives its expected output.
+Done: edits become searchable without a command, multiple clients cause one reconcile loop, maintenance stops an
+idle worker and a worker in a long batch, a stopped or killed worker is replaced by the next launch, and observed
+staleness is visible in `watch` output and `QuerySummary.freshness`. Every W8 step of the
+[W8 runbook](TEST_CUTOVER.md#w8-continuous-freshness) gives its expected output. **Second of W5/W8:** whichever of
+W5 and W8 lands second also runs the runbook's "embedding resumes after worker exit" case, which needs both W5's
+`vector_fill_progress` and W8's worker. The program that lands first does not test it.
 
 <a id="w9"></a>
 ### W9 — Code outline

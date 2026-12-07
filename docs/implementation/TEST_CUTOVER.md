@@ -153,8 +153,9 @@ function Invoke-McpSearch([string]$Query) {
 <a id="w8-continuous-freshness"></a>
 ## W8 — continuous freshness
 
-Uses the W2 setup with W3a landed, and `[worker]` / `interval_ms = 5000` in `C:\t\w.toml`, passed as
-`--config-file C:\t\w.toml` on every command below. Workers are counted with
+Needs W3a. With W2 in the tree, use the W2 setup above. Before W2, start `C:\t\qdrant\qdrant.exe` yourself and add
+`--qdrant-url http://127.0.0.1:6334` to every command below. Put `[worker]` / `interval_ms = 5000` in `C:\t\w.toml`
+and pass `--config-file C:\t\w.toml` on every command. Workers are counted with
 `Get-CimInstance Win32_Process -Filter "Name='eliot-searchd.exe'" | Where-Object CommandLine -match '--worker( |$)'`.
 
 | Case | Commands | Expected |
@@ -162,11 +163,12 @@ Uses the W2 setup with W3a landed, and `[worker]` / `interval_ms = 5000` in `C:\
 | Launch | `index 'C:\t\corpus' ...`, then count workers | exactly 1; `C:\t\root\worker\incarnation` holds 32 hex characters |
 | Edit without a command | `$tok = "zebra$(Get-Random)"; Add-Content 'C:\t\corpus\README.md' $tok`, then a search for `$tok` every 5 s for up to 120 s | the token is found without running `index` |
 | One loop for many clients | two CLI searches, one `Invoke-McpSearch`, then `watch --interval-ms 2000 ...` for 10 s (Ctrl-C) | still exactly 1 worker; `watch` printed `{"worker":"running",...}` lines and exited 130; the worker is still alive |
-| Staleness visible | `search ... ` output | its summary contains `"freshness"` with `worker_running` true and a recent `last_completed_unix_ms` |
+| Staleness visible | `search ...` output | its summary contains `"freshness"` with `worker_running` true and a recent `last_completed_unix_ms` |
 | No selections, no worker | a fresh initialized root with nothing indexed: one search attempt | no worker process for it |
-| Embedding resumes (once W5 landed) | `Stop-Process -Id <worker pid>` during a fill, then one search | a new incarnation; the fill continues from the saved `vector_fill_progress`, not from zero |
-| Maintenance stops a long batch | `Add-Content 'C:\t\big\f3.txt' x` so the worker reconciles `C:\t\big`, then `stop-backend` while it runs | `{"result":"stopped",...}` within seconds; 0 workers; `worker\stop` cleared afterwards |
-| Restart after stop | one search | a new worker starts; the server starts again |
+| Killed worker is replaced | `Stop-Process -Id <worker pid>`, then one search | exactly 1 worker again, with a new `incarnation` |
+| Maintenance stops a long batch | `Add-Content 'C:\t\big\f3.txt' x` so the worker reconciles `C:\t\big`, then `collect-objects ...` while it runs | the collection completes within seconds instead of `busy`; 0 workers; `worker\stop` cleared afterwards |
+| With W2: stop-backend | same as above with `stop-backend ...`, then one search | `{"result":"stopped",...}` within seconds and 0 workers; the search starts a new worker and the server again |
+| Second of W5/W8 only: embedding resumes after worker exit | `Stop-Process -Id <worker pid>` during a vector fill, then one search | a new incarnation; the fill continues from the saved `vector_fill_progress`, not from zero. Run by whichever of W5 and W8 lands second ([W5](README.md#w5), [W8](README.md#w8)) |
 
 ## Later stages
 
