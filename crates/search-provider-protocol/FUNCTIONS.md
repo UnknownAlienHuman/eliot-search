@@ -45,9 +45,16 @@ frames follow the request frame under its `request_id`:
 |---|---|
 | `field` | `query`, `literal` (Exact), `scope.collections`, `scope.collection_ids`, `scope.path_prefixes`, `scope.source_ids` (Exact) |
 | `seq` | u64 from 0, contiguous per field; fields may interleave |
-| `text` | UTF-8 string, for `query` and `literal`; chunk boundaries are scalar boundaries chosen by the sender, any size whose frame fits `MAX_FRAME_BYTES` |
+| `text` | UTF-8 string, for `query` and `literal`; chunk boundaries are scalar boundaries chosen by the sender, any size whose frame fits `MAX_FRAME_BYTES`; the SDK and CLI send 1 MiB of text per chunk (worst-case JSON escaping stays under 8 MiB) |
 | `items` | string array, for the list fields |
 | `last` | true on a field's final chunk; an empty list is one chunk `items: []`, `last: true` |
+
+**Inbound frame size (W3d).** Every client-to-daemon frame, one-shot or session, is read and decoded against
+`MAX_FRAME_BYTES`: the daemon's inbound buffers (`FrameBuffer::new` in [framed_search.rs](../../bins/eliot-searchd/src/framed_search.rs)
+and [session.rs](../../bins/eliot-searchd/src/framed_search/session.rs)), `encode_client_frame`/`decode_client_frame` and
+`encode_session_frame`/`decode_session_frame` switch from `MAX_CLIENT_FRAME_BYTES` to `MAX_FRAME_BYTES`, and
+`MAX_CLIENT_FRAME_BYTES` is deleted with `MAX_QUERY_BYTES`/`MAX_SCOPE_PATH_BYTES`. W1's client-side Read split then
+uses `MAX_FRAME_BYTES`; MCP `preflight_ids` loses its frame-size check.
 
 Execution starts when every staged field has delivered `last`. Cancel, EOF or deadline discards uncommitted
 staging. The request deadline `remaining_ms` is chosen by the caller (u64 >= 1, no maximum) and keeps counting

@@ -380,8 +380,8 @@ chunk in order, and merges the results: target indices are offset back to the ca
 `read_ref` merge their spans by the [span rule](#read-spans) and `header` indices are renumbered. The next chunk is
 sent only after the previous one returned `Read` without `next`; a chunk result with `next` ends the call with that
 `next` mapped to caller indices. A `Failed`/`Cancelled` terminal or client error of any chunk is the whole call's
-outcome and earlier chunks are discarded (unfinished work is never presented as a smaller success). W3d's paged
-request input later replaces this split without changing the public shapes.
+outcome and earlier chunks are discarded (unfinished work is never presented as a smaller success). After W3d
+deletes `MAX_CLIENT_FRAME_BYTES`, the same split uses `MAX_FRAME_BYTES`; the public shapes do not change.
 
 The reference spelling is `r1:<object-format>:<byte-length>:<blake3>`: Prepared kind is implied, numeric fields
 are canonical decimal without leading zeroes, and the digest is 64 lowercase hexadecimal characters. Validate
@@ -392,7 +392,13 @@ verified. The binding supplies source namespace/ID, registration revision, input
 No generation, session, current-state lookup or new reference registry is needed to read it.
 
 <a id="read-verification"></a>
-**Verification.** Read reads the Prepared object with
+**Verification.** The daemon turns each target's validated `ObjectRefDto` (from `parse_read_ref`) into the store's
+`ObjectRef` with `retained_object_ref(&ObjectRefDto) -> Result<ObjectRef, QueryFailure>`, added to
+[exact_literal.rs](../../bins/eliot-searchd/src/exact_literal.rs) beside its inverse `object_ref`: `format_version =
+version`, kind mapped, `byte_length = bytes`, and the digest decoded by the new
+`Blake3Digest32::from_hex(&str) -> Option<Blake3Digest32>` in [ids.rs](../search-contracts/src/ids.rs) (exactly 64 lowercase
+hex characters, else `None`; the workspace's only hex-to-digest decoder). A `None` there is `QUERY_MESSAGE_INVALID`,
+unreachable after `parse_read_ref`. Read then reads the Prepared object with
 [`read_object(root, reference, maximum_bytes, deadline, cancel)`](../search-source/search-revision-store/src/lib.rs),
 passing `maximum_bytes = reference.byte_length` (Read adds no ceiling; the 64 MiB Prepared cap applies only through
 `parse_read_ref` until W3b), then calls
@@ -539,13 +545,14 @@ changing this contract.
 2. **SDK** ([child.rs](../search-provider-client/src/child.rs), [lib.rs](../search-provider-client/src/lib.rs)):
    `child::Request::Read(ReadRequest)` builds `ClientFrame::Read` without the forced `include_summary`/source-info
    flags and decodes with `requested_limit = MAX_ITEMS` (`Terminal::validate` uses the limit only for
-   Complete/RawExact/DecodedUtf8); `QueryClient::read_owned_child(exe, args, ReadRequest, deadline, cancelled)` runs
+   Complete/RawExact/DecodedUtf8; after W3d replaces it with `page_size`, Read passes 1); `QueryClient::read_owned_child(exe, args, ReadRequest, deadline, cancelled)` runs
    `ReadRequest::validate` and the chunking above. Re-export `read_ref_of`/`parse_read_ref`.
 3. **Daemon**: `Request::Read(ReadRequest)` in the framed worker's `Request`; `accept` maps `ClientFrame::Read`
    to it; `worker_result` branches after `open_plain` and before `pin_published`, calling
    `retained_read::execute(&root, &request, deadline, cancel) -> Encoded`, and keeps the root guard through
    terminal flush/stream closure as for the other requests. `execute` follows the verification, line, span and
-   page rules above and encodes with `prepare_read`. Read needs neither Qdrant nor a view.
+   page rules above and encodes with `prepare_read`; refs reach `read_object` through `retained_object_ref` and
+   `Blake3Digest32::from_hex` ([verification](#read-verification)). Read needs neither Qdrant nor a view.
 4. **CLI** ([app.rs](../../bins/eliot-search/src/app.rs), [search_command.rs](../../bins/eliot-search/src/search_command.rs)):
    `parse_read` dispatched from `standalone_invocation` like `parse_exact`; `Parsed::Read {settings, daemon, request}`;
    `run_read` beside `run_raw_exact` (same `COMMAND_TIMEOUT`, daemon path and `--search-stdio` arguments) calling

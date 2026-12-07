@@ -258,8 +258,8 @@ A physical profile is a sorted set of feature tokens recorded as a string with t
 (`physical_generations.profile`, for example `"text1+validity1"`; absent = the legacy Stage-2 profile, empty set).
 The bridge builds exactly the collection, indexes and payload fields each token implies and verifies them by
 readback before a view is installed. Each program adds its own token in the same change, so programs land in any
-order and nothing renumbers: `text1` (the BM25 text index above, always), `validity1` (W3c), `scope1` (W4: kind
-`name`, scope/locator fields and indexes), `relation1` (W10). W5 vectors are additive slots, not a token. A token
+order and nothing renumbers: `text1` (the BM25 text index above, always), `validity1` (W3c), `bucket1` (W3d:
+`candidate_bucket`), `scope1` (W4: kind `name`, scope/locator fields and indexes), `relation1` (W10). W5 vectors are additive slots, not a token. A token
 change or removal is an incompatible physical-profile change: the next Index builds a fresh physical generation
 through the complete-generation route.
 
@@ -271,14 +271,14 @@ payload. W4, W5, W9 and W10 add kinds/fields to this one table, usable by either
 | Field | Qdrant payload type | Points | Payload index (explicit Cached residency, HNSW off unless stated) | Token |
 |---|---|---|---|---|
 | `retrieval_text` | string | `body` | text: Code tokenizer, BM25, `Memory::Pinned` (profile above) | text1 |
-| `kind` | string `body`, `name` or `relation` | all | keyword; payload-aware HNSW enabled (W5 filters) | validity1 |
-| `source_key` | string, hex of namespace bytes ‖ source bytes | all | keyword (grouping and exact selection) | validity1 |
+| `kind` | string `body`, `name` or `relation` | all | keyword; payload-aware HNSW enabled (W5 filters) | validity1 or scope1 (whichever the profile has; both imply it) |
+| `source_key` | string, hex of namespace bytes ‖ source bytes | all | keyword (grouping and exact selection) | validity1 or scope1 |
 | `valid_from` | integer (i64) = PublicationSeq at birth | all | integer, `range=true`, `lookup=false` | validity1 |
 | `valid_to` | integer (i64) = PublicationSeq at close; **absent while the point is open** | all | integer, `range=true`, `lookup=false` | validity1 |
 | `name_text` | string, bounded name unit | `name` | text, same params as `retrieval_text` | scope1 |
 | `scope_set_id` | integer (u64 allocator, kept below 2^63) | `body`, `name`, `relation` | integer, `lookup=true`; payload-aware HNSW enabled | scope1 |
 | `source_locator_key` | string, lossless component-delimited native locator | all | keyword with `prefix=true` set at creation | scope1 |
-| `candidate_bucket` | integer, `u32(BLAKE3(16-byte point ID)[0..4])` (exact in the integer type) | all | integer, `range=true` | scope1 |
+| `candidate_bucket` | integer, `u32(BLAKE3(16-byte point ID)[0..4])` (exact in the integer type), computed by the codec from `PointInput.id` | all | integer, `range=true` | bucket1 |
 | `relation_kind` | string: `link`, `citation`, `definition`, `reference`, `call`, `implementation`, `import`, `commit` | `relation` | keyword | relation1 |
 | `relation_producer` | string (`tree-sitter-tags@<grammar version>`, `codebase-memory-mcp@<graph version>`, `markdown@<profile>`, `history@<profile>`) | `relation` | keyword | relation1 |
 | `binding` | string: `name_resolved`, `graph_resolved`, `unbound` (code relations; Prepared RELATION `coverage` 1–3). Absent on `citation` and `commit` points (`coverage` 4 `recorded`); history Follow computes `blob_bound`/`path_only` per result by comparing `blob_id` with the file revision's git blob id, never stored | `relation` | keyword | relation1 |
