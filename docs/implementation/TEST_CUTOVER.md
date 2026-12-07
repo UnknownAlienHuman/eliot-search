@@ -150,6 +150,45 @@ function Invoke-McpSearch([string]$Query) {
 }
 ```
 
+<a id="w5-fill-resume"></a>
+## W5 — vector fill resumes after an interrupted Index
+
+Needs W5 without W8 (with W8 present, its runbook's "embedding resumes after worker exit" case replaces this one). The
+root `$q\root` has the seed corpus indexed by a build before W5, so the first W5 `index` finds every lexical point
+and no vectors. `$cache` is `$q\root\cache\vectors\<profile_id>`. Coverage is the `progress.semantic` object of the
+printed search result (`state`, `body.covered`, `body.total`; [protocol](../../crates/search-provider-protocol/FUNCTIONS.md),
+[counting](../../crates/search-query/README.md#semantic-coverage)); `Get-Semantic` finds it wherever the terminal
+nests it.
+
+```powershell
+function Get-Semantic {
+  $todo = [System.Collections.Stack]::new()
+  $todo.Push((eliot-search search --query "unit" --data-root "$q\root" | ConvertFrom-Json -Depth 64))
+  while ($todo.Count) { $o = $todo.Pop()
+    if ($o -is [pscustomobject]) { if ($o.PSObject.Properties['semantic']) { return $o.semantic }
+      $o.PSObject.Properties.Value | ForEach-Object { $todo.Push($_) } }
+    elseif ($o -is [array]) { $o | ForEach-Object { $todo.Push($_) } } } }
+$cli = Start-Process eliot-search -ArgumentList @('index', '--data-root', "$q\root") -PassThru -NoNewWindow
+do { Start-Sleep -Milliseconds 200 } until ((Get-ChildItem $cache -Filter *.elsvec -ErrorAction SilentlyContinue).Count -gt 0)
+$daemon = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($cli.Id) AND Name='eliot-searchd.exe'"
+Stop-Process -Id $daemon.ProcessId -Force; Stop-Process -Id $cli.Id -Force -ErrorAction SilentlyContinue
+$before = Get-ChildItem $cache -Filter *.elsvec | Select-Object Name, LastWriteTimeUtc
+$c1 = Get-Semantic
+eliot-search index --data-root "$q\root"
+$c2 = Get-Semantic
+$after = Get-ChildItem $cache -Filter *.elsvec | Select-Object Name, LastWriteTimeUtc
+```
+
+| Check | Expected |
+|---|---|
+| `$c1` | `body.covered < body.total` (the kill landed during the fill), `state` `lexical_only` or `partial_hybrid`, and the search still returns lexical results |
+| The second `index` | exit 0 |
+| `$c2` | `body.covered = body.total`, `state` `full_hybrid` |
+| `Compare-Object $before $after -Property Name, LastWriteTimeUtc` | only new files, none of `$before` rewritten: the rerun continued from `vector_fill_progress` and the cache instead of recomputing from zero |
+
+The poll watches the cache directory, not a search, so it needs no concurrent reader (W3a). If the fill finished
+before the kill (`$c1` already full), repeat with a larger corpus; that is a test-input change, not a pass.
+
 <a id="w8-continuous-freshness"></a>
 ## W8 — continuous freshness
 
@@ -251,7 +290,7 @@ Search or Inspect call. A wrong or unsupported explanation fails even when the e
 | S10 | Which function decides where a retrieval unit ends, and what calls it? | `choose_end` (`layout.rs:85`) and its caller at `layout.rs:50` | Definition and caller | W9, W10 |
 | S11 | Why does Exact refuse an empty explicit source selection? | Commit `3afe4155` message ("refuse an empty selection instead of proving absence") and its changed `dto.rs` validators | History | W11 |
 | S12 | Read lines 85–100 of `layout.rs` from a `read_ref` emitted by a Search in an earlier, exited process, with Qdrant stopped | The same bytes as that revision, by `line_start/line_end` and by the emitted byte range | Direct Read after exit | W1 |
-| S13 | Which `validate` enforces the Prepared object size limit? | `impl ObjectRefDto { fn validate }` in `crates/search-provider-protocol/src/dto.rs` (line 361), distinguished from the other `validate` methods in that file | Duplicate names with owners | W9 |
+| S13 | Which `validate` enforces the Prepared object size limit? | `impl ObjectRefDto { fn validate }` in `crates/search-provider-protocol/src/dto.rs` (line 361 at `7ac7bd2e`; 24 methods there are named exactly `validate`), distinguished from the other `validate` methods in that file | Duplicate names with owners | W9 |
 
 W7 adds one document collection, the [PDF corpus](../../qualification/pdf-corpus.md): three CC BY 4.0 papers with
 text layers, one scanned (image-only) PDF, one encrypted PDF and one malformed PDF, each with its SHA-256:
@@ -262,6 +301,14 @@ text layers, one scanned (image-only) PDF, one encrypted PDF and one malformed P
 | S15 | Which pages could not be read? | `scanned-mistral-p1-2.pdf` pages 1 and 2 as `pdf_page_no_text`; `encrypted-mistral-p1.pdf` as the source gap `pdf_encrypted` | W7 |
 | S16 | Index the collection including the malformed PDF | The run completes; `malformed.pdf` has the source gap `pdf_load_failed` (or `producer_crashed` if PDFium crashes on it); the three papers are searchable | W7 |
 
+W12 adds three tasks over the same root (the `notes` collection holds one note written by S17's steps):
+
+| # | Task | Expected evidence | Item |
+|---|---|---|---|
+| S17 | Orient in a directory without a guide; return to a note after its cited file changed | `map` of the whole collection and of a guide-less directory; the note's citation `changed`, its original bytes still readable | W12a |
+| S18 | Which names does this repository call most? | `map.most_referenced.names` from code relations, with binding labels | W12b (W10) |
+| S19 | What changed most recently? | `map.recent_changes`: `7ac7bd2e`, then `7eb16447`, then `c7af75be` | W12b (W11) |
+
 <a id="seed-task-procedure"></a>
 ### Seed-task procedure
 
@@ -269,17 +316,24 @@ Setup (PowerShell; `$q` is any empty directory; commands as the [CLI recipe](../
 defines them, each with `--data-root $q\root`, written once here as `$r`):
 
 ```powershell
-git clone --no-checkout https://github.com/UnknownAlienHuman/eliot-search $q\repo
+git clone --no-checkout --no-tags https://github.com/UnknownAlienHuman/eliot-search $q\repo
 git -C $q\repo checkout --detach 7ac7bd2e
+git -C $q\repo for-each-ref --format='%(refname)' refs/heads refs/remotes | ForEach-Object { git -C $q\repo update-ref -d $_ }
 Remove-Item $q\repo\docs\implementation\TEST_CUTOVER.md; Remove-Item -Recurse $q\repo\docs\audit
 eliot-search initialize-data-root $r
 eliot-search collection add eliot $q\repo $r
 eliot-search history add eliot $q\repo $r          # W11
 eliot-search collection add papers $q\papers $r    # W7, after the corpus check in qualification/pdf-corpus.md
+eliot-search collection add notes $q\notes $r      # W12a; $q\notes starts empty, S17 writes the note
 eliot-search index $r
 ```
 
-The deleted files are working-tree deletions only, so the repository's history (S11) is intact. Each task below is
+The deleted files are working-tree deletions only, so the repository's history (S11) is intact. Deleting every
+branch and remote ref leaves only the detached `HEAD`, so history is exactly the ancestors of `7ac7bd2e`. Line numbers and
+counts below are those of the corpus commit `7ac7bd2e` (check with `git show 7ac7bd2e:<path>`), not of today's
+tree. `--documents` and `--collection` arrive with W4: a program that lands before W4 runs its tasks without those
+flags on a root that holds only the corpus the task needs (one root for the repository, a separate root for the
+papers). Each task below is
 one CLI run per step; the MCP tools with the same names take the same fields. A step's output is checked by
 reading it, not by a script that searches for the expected answer.
 
@@ -289,11 +343,14 @@ reading it, not by a script that searches for the expected answer.
 | S6 | `inspect --scope --collection eliot --include guides`, then `read` of the guide entry it lists | The guide candidates include `README.md` and the Vision section of `docs/architecture/README.md`; the read text states the purpose |
 | S8 | `search --query "Как устроена публикация индекса?" --documents --collection eliot` | `published_corpus.rs` or `search-publication/FUNCTIONS.md` is among the first five documents |
 | S10 | `inspect --path crates/search-prep/search-unitizer/src/layout.rs --collection eliot --include outline`, then `follow --ref <its read_ref> --range <choose_end def range> --relation call --direction in` | The outline lists `choose_end` at line 85; Follow returns the call at line 50 with `binding: "name_resolved"` |
-| S11 | `search --query "refuse an empty selection" --collection eliot`, then `follow --commit <the commit's ref> --direction out` | Commit `3afe4155` is found and its message quoted; Follow lists `crates/search-provider-protocol/src/dto.rs` with a Read target |
-| S13 | `inspect --path crates/search-provider-protocol/src/dto.rs --collection eliot --include outline` | 24 `definition` entries named `validate`, each with `owner.type`; the one with `line_start` 361 has `owner.type` `ObjectRefDto` |
+| S11 | `search --query "refuse an empty selection"`, then `follow --commit <the commit's ref> --direction out` | Commit `3afe4155` is found and its message quoted; Follow lists `crates/search-provider-protocol/src/dto.rs` with a Read target |
+| S13 | `inspect --path crates/search-provider-protocol/src/dto.rs --collection eliot --include outline` | At `7ac7bd2e` the outline has 24 `definition` entries named exactly `validate` (the file has 35 functions whose name begins with `validate`), each with `owner.type`; the one with `line_start` 361 has `owner.type` `ObjectRefDto` |
 | S14 | `search --query "How does E5 filter the noisy CCPairs before training?" --documents --collection papers`, then `read` of the hit | `2212.03533v2.pdf` is among the first five; the citation carries page 3 |
 | S15 | `inspect --path scanned-mistral-p1-2.pdf --collection papers` and the same for `encrypted-mistral-p1.pdf` | `preparation.pages.gaps` lists pages 1 and 2 with `pdf_page_no_text`; the encrypted file has `preparation.gap` `pdf_encrypted` |
 | S16 | `index $r` exit status and the `malformed.pdf` source state from `inspect --path malformed.pdf --collection papers` | Exit 0; `preparation.gap` is `pdf_load_failed` or `producer_crashed`; S14 still passes |
+| S17 | (1) `inspect --path crates/search-prep/search-unitizer/src/layout.rs --collection eliot --include outline`; take the `choose_end` entry's `read` (`read_ref`, `start`, `end`). (2) Write `$q\notes\layout.md`: a heading, one sentence, and an `eliot-citations` block with `{"eliot_citations": 1}` and one record `{"path": "crates/search-prep/search-unitizer/src/layout.rs", "read_ref": <it>, "start": <it>, "end": <it>}`. (3) `index $r`; `inspect --path layout.md --collection notes`. (4) `Add-Content $q\repo\crates\search-prep\search-unitizer\src\layout.rs '// edit'`; `index $r`; `inspect --path layout.md --collection notes`; `read <read_ref> --range <start> <end>`. (5) `inspect --scope --collection eliot --include map`, and the same with `--path-prefix crates/search-prep/search-unitizer/src` | (3) the citation's `status` is `unchanged`; (4) it is `changed`, and the read returns the same bytes as step 1's range (the original revision); (5) whole collection: `entry_guides` has `README.md`, `responsibility_cues` has `crates/search-prep` with both its `README.md` and `AGENTS.md` cues, `most_referenced.files` is non-empty; guide-less directory: `entry_guides` empty with a `GUIDE_NONE` gap, and the other parts still answer. The first `most_referenced.files` entry's `incoming` equals the number of `link`, `citation` and `import` results of `follow` on that target with `--direction in`, paged to the end |
+| S18 | `inspect --scope --collection eliot --include map` on a build with W10 | `most_referenced.names` is non-empty; each entry has `by_kind` and `labels` (at least `name_resolved`); `coverage.producers` lists a `tree-sitter-tags@` value. On a W12a build without W10 the same call has a `coverage.missing` entry for `most_referenced.names` with `PRODUCER_UNAVAILABLE` |
+| S19 | `inspect --scope --collection eliot --include map` on a build with W11 | `recent_changes` starts `7ac7bd2e`, `7eb16447`, `c7af75be`, each with its subject and a `read` of its commit record |
 
 Record each run under [result discipline](#result-discipline).
 

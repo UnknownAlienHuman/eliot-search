@@ -112,7 +112,7 @@ the producer's normalized value once to aux. Display labels are navigation names
 | 4 | PAGE | 21 | `page_number u32` (1-based), `start u64, end u64` (page text excluding separator; empty for a page without text), `state u8` (0 text, 1 gap) | W7 |
 | 5 | PAGE_GAP | 6 | `page_number u32`, `cause u16` | W7 |
 | 6 | METADATA | 44 | `field u16` (1 title, 2 author, 3 subject, 4 keywords, 5 abstract, 6 bibliography entry, 7 creator, 8 producer, 9 creation date, 10 modification date), `state u8` (0 present, 1 missing, 2 unsupported by this profile), `occurrence u32`, `value TextRef`, `mapped_start u64, mapped_end u64` (genuine representation range or NONE), `page u32` (0 none) | W7 |
-| 7 | OUTLINE | 74 | `roles u16` bitmask (bit0 function, 1 method, 2 class, 3 interface, 4 module, 5 macro, 6 type, 15 other), `name_start u64, name_end u64, def_start u64, def_end u64`, `parent u64` (enclosing OUTLINE ordinal or NONE), `owner_type_start u64, owner_type_end u64`, `owner_trait_start u64, owner_trait_end u64` (NONE when absent) | W9 |
+| 7 | OUTLINE | 74 | `roles u16` bitmask (bit0 function, 1 method, 2 class, 3 interface, 4 module, 5 macro, 6 type, 15 other; capture mapping in the [outline producer](search-code-enricher/FUNCTIONS.md#owner-capture)), `name_start u64, name_end u64, def_start u64, def_end u64`, `parent u64` (enclosing OUTLINE ordinal or NONE), `owner_type_start u64, owner_type_end u64`, `owner_trait_start u64, owner_trait_end u64` (NONE when absent) | W9 |
 | 8 | RELATION | 124 | `kind u8` mapped 1:1 to the bridge payload `relation_kind` strings: 1 `call`, 2 `implementation`, 3 `reference`, 4 `import`, 5 `definition`, 6 `citation`, 7 `commit` (`link` comes from LINK records), `coverage u8` (1 `name_resolved`, 2 `graph_resolved`, 3 `unbound`, 4 `recorded`: a fact the source itself states), `producer u16` (table above), `origin_start u64, origin_end u64` (use site in the representation; NONE when unbound), `target_name TextRef`, `target_qualified TextRef`, `target_path TextRef`, `target_start u64, target_end u64` (byte range in the target's own text; NONE when absent), `target_line_start u32, target_line_end u32` (NONE32 when absent), `confidence u16` (per mille, 0xFFFF none), `strategy TextRef`, `candidates u16` (0xFFFF none), `origin_line_start u32, origin_line_end u32` (graph coordinates, kept when unbound; NONE32 otherwise) | W10, W11, W12a |
 | 9 | PRODUCER_RUN | 21 | `producer u16`, `profile u16`, `detail TextRef` (library/grammar/query identity, e.g. `tree-sitter-rust <resolved version>; query <blake3>`, `codebase-memory-mcp <serverInfo.version>; project <name>`) | every producer |
 | 10 | GAP | 12 | `producer u16`, `cause u16`, `last_position u64` (last representation byte reached, or NONE) | every producer |
@@ -280,9 +280,12 @@ status, including when no Prepared body exists.
 W5 fills vectors in the foreground Index after lexical publication; a vector missing at the end of an Index stays
 visible as partial coverage and is filled by the next Index (resumable by the cache below). W8 later moves the same
 fill into the background worker. The loaded runtime lives in the process that fills; a query process loads it only
-through the persistent query child defined by the [query recipe](../search-query/README.md); today the MCP server
-creates a `QueryClient` per call ([server.rs](../../bins/eliot-search-mcp/src/server.rs), `QueryClient::new()` in the
-job loop), and this recipe assumes no persistent worker. A one-shot process pays and reports its real cold model load.
+through the [persistent query child](../../bins/eliot-search-mcp/FUNCTIONS.md#persistent-query-child) (one
+`eliot-searchd --session-stdio` per MCP process). There is no embedding frame: the child embeds a query while it
+handles the session's `SessionClientFrame::Open` (each query window is encoded once, with `query: ` and the
+profile's token budget) and reuses those encodings for the window's later `Continue` and `Expand` frames; `Cancel`
+and `Close` end the window, not the loaded model. Today the MCP server creates a `QueryClient` per call
+([server.rs](../../bins/eliot-search-mcp/src/server.rs), `QueryClient::new()` in the job loop). A one-shot process pays and reports its real cold model load.
 
 **Model files.** The package carries the `embedding-model` component of
 [`components.json`](../../integrations/eliot-search/README.md#package-components): the directory
@@ -489,9 +492,10 @@ or page-size ceiling.
 **Library.** Dependency `pdfium-render` with `default-features = false, features = ["pdfium_latest",
 "thread_safe"]` (no image rendering). PDFium itself is the package's `pdfium` component
 ([`components.json`](../../integrations/eliot-search/README.md#package-components)): `bin/pdfium.dll` from the
-`pdfium-win-x64.tgz` asset of a [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) release at or after
-the Chromium build that the resolved pdfium-render's `pdfium_latest` feature names (pdfium-render 0.9.7:
-`pdfium_8179`; release `chromium/8193` was current on 2026-11-30). The parent resolves the component's absolute path
+`pdfium-win-x64.tgz` asset of a [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) release whose
+Chromium build is at or after the build that the resolved pdfium-render's `pdfium_latest` feature names. (Evidence
+only, not a requirement: on 2026-12-07 pdfium-render 0.9.7 mapped `pdfium_latest` to `pdfium_8179`, and
+pdfium-binaries `chromium/8193` was the current release.) The parent resolves the component's absolute path
 from `components.json` and verifies its SHA-256; the child binds with `Pdfium::bind_to_library(path)` on that path
 only (no PATH or DLL search order, no system copy). A missing, hash-mismatched or unloadable file is the per-source
 `EXTRACTOR_UNAVAILABLE` gap; the product still runs and other formats are unaffected.
@@ -512,8 +516,10 @@ root and takes no other argument). The preparing process spawns its own executab
 EOF or when a stdout write fails, so a parent that dies takes its child down without a job object. Exit status 0
 after DONE, FAIL or CANCEL; anything else is a crash. PDFium is not thread-safe: the child runs one extraction thread
 and one document at a time; more throughput means more children (`[extraction] children`, default 1). Frames reuse
-the 4-byte little-endian length prefix of [frame.rs](../search-provider-protocol/src/frame.rs) with
-`MAX_FRAME_BYTES` as the frame size; the first body byte is the tag; a string field is UTF-8 and extends to the end
+the 4-byte little-endian length prefix of [frame.rs](../search-provider-protocol/src/frame.rs): a frame is at most
+`search_contracts::MAX_FRAME_BYTES` ([bounds.rs](../search-contracts/src/bounds.rs) line 2, 8 MiB, a page size) and
+its body at most `search_provider_protocol::MAX_BODY_BYTES` ([lib.rs](../search-provider-protocol/src/lib.rs) line
+31), the existing constants; the first body byte is the tag; a string field is UTF-8 and extends to the end
 of the body.
 
 | Dir | Tag | Body | Meaning |
@@ -521,13 +527,20 @@ of the body.
 | to child | 0x01 OPEN | `profile u16, source_length u64, library_path` | Start; child binds PDFium and opens the document through a `Read + Seek` adapter. A non-UTF-8 package path is `EXTRACTOR_UNAVAILABLE` in the parent, never sent |
 | to child | 0x02 DATA | `offset u64, bytes` | Answer to a NEED; short only at EOF. The child splits a PDFium read larger than one frame's body into several NEEDs |
 | to child | 0x03 CANCEL | — | Stop; child exits |
-| from child | 0x10 NEED | `offset u64, length u32` | PDFium reads a range of the source (the parent reads it with `read_object_range`, verified; a bounded byte-sized LRU of verified source segments keyed by Source ObjectRef + segment offset backs it; eviction only causes a re-read) |
+| from child | 0x10 NEED | `offset u64, length u32` | PDFium reads a range of the source (the parent reads it with W3b's `read_object_range`, [specified](../search-source/search-revision-store/FUNCTIONS.md#w3b-api) in the object-store recipe; before W3b lands, the parent reads the whole Source once with today's `read_object` ([lib.rs](../search-source/search-revision-store/src/lib.rs) line 163) and serves NEEDs from that verified buffer, and whichever of W3b and W7 lands second switches it; a bounded byte-sized LRU of verified source segments keyed by Source ObjectRef + segment offset backs it; eviction only causes a re-read) |
 | from child | 0x11 PAGE_BEGIN | `page_number u32` | |
 | from child | 0x12 TEXT | `bytes` (UTF-8 chunk, default 64 KiB, split at scalar boundaries) | Page text |
 | from child | 0x13 PAGE_END | `state u8` (0 text, 1 no text, 2 load failed, 3 text failed) | |
 | from child | 0x14 META | `field u16, state u8, occurrence u32, value` | One METADATA value |
 | from child | 0x15 DONE | `page_count u32` | |
 | from child | 0x1F FAIL | `cause u16` | Whole-source cause: 6, 7 or 13 |
+
+| PAGE_END `state` | PAGE record `state` | PAGE_GAP written | Cause |
+|---|---|---|---|
+| 0 text | 0 | none | — |
+| 1 no text (zero characters from `text.chars()`) | 1 | yes | 8 `PDF_PAGE_NO_TEXT` |
+| 2 load failed (loading the page failed) | 1 | yes | 9 `PDF_PAGE_LOAD_FAILED` |
+| 3 text failed (`page.text()` failed) | 1 | yes | 10 `PDF_PAGE_TEXT_FAILED` |
 
 The parent appends TEXT chunks to the Prepared writer as they arrive, inserts the separator, builds PAGE/PAGE_GAP/
 METADATA records, and inserts the `running` row before spawning ([isolation](#native-producer-isolation)). EOF or
@@ -551,10 +564,11 @@ codec. Anything that spawns a process, opens a repository or loads a native runt
 | W9, W10 own relations | `search-unitizer/src/structure/rust_tags.rs` (outline, owner capture, `@reference.*`) | `tree-sitter`, `tree-sitter-rust`, `streaming-iterator` in `search-unitizer` |
 | W10 graph facts | `search-unitizer/src/structure/graph_facts.rs`: rows plus retained text in, anchored RELATION records out (pure) | — |
 | W10 graph client | `bins/eliot-searchd/src/code_graph.rs`: spawn, MCP calls, paging; hands rows to `graph_facts` | `rmcp` with `client` and `transport-async-rw` in `eliot-searchd` |
-| W11 acquisition | `bins/eliot-searchd/src/history.rs`: gix reading, canonical records, tips | `gix`, `gix-diff` (for `Rewrites`) in `eliot-searchd` |
+| W11 acquisition | `bins/eliot-searchd/src/history.rs`: gix reading, canonical records, tips | `gix` in `eliot-searchd` (features in the [history recipe](../search-source/README.md#history-acquisition)) |
 | W11 record producer | `search-unitizer/src/structure/commit_record.rs`: path lines to RELATION kind 7 (pure) | — |
 | W7 | `bins/eliot-searchd/src/pdf_extract.rs`: the `--extract-pdf` child loop and the parent driver | `pdfium-render` in `eliot-searchd` |
 | W5 | `bins/eliot-searchd/src/embedding.rs` ([offline check](#w5-offline-load-check)) | `fastembed`, `tokenizers`, `ort` in `eliot-searchd` |
+| W2, W5, W7 | `bins/eliot-searchd/src/components.rs`: the `components.json` reader ([who adds it](../../integrations/eliot-search/README.md#package-components)) | — |
 | W7, W10 | `bins/eliot-searchd/src/owned_child.rs`: `pub(crate) fn owned_command(executable: &Path, args: &[OsString]) -> tokio::process::Command` | `tokio` feature `process` in `eliot-searchd` |
 
 `owned_command` mirrors the private helper of the same name in

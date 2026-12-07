@@ -489,7 +489,8 @@ usable after publication.
 
 Needs: the shared point projection for vector slots; W4's name lanes for the semantic name side (body-lane
 semantic search works without them). Vectors are filled by the foreground Index after its lexical publication,
-resumable by the next Index; W8 later moves the same fill into its background worker.
+resumable by the next Index; W8 later moves the same fill into its background worker. The package's `components.json` (writer in build-packages.ps1, reader `bins/eliot-searchd/src/components.rs`) is
+created by whichever of W2, W5 and W7 lands first; the others add only their entries ([ownership](../../integrations/eliot-search/README.md#package-components)).
 
 Read: [passage preparation](../../crates/search-prep/README.md#w5-semantic-passage-preparation),
 [named vector slots](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#w5-named-vector-slots),
@@ -536,7 +537,7 @@ evidence in the first five results, and lexical tasks still pass (commands in th
 [seed-task procedure](TEST_CUTOVER.md#seed-task-procedure)). Evaluate cross-boundary questions and actual
 ANN recall/cost after the connected product exists; byte coverage alone is not semantic equivalence. Without W8,
 the fill's resume is tested through the foreground Index: interrupt an Index during the fill, and the next Index
-continues from `vector_fill_progress`. **Second of W5/W8:** if W8 has already landed, W5 also runs the
+continues from `vector_fill_progress` ([procedure](TEST_CUTOVER.md#w5-fill-resume)). **Second of W5/W8:** if W8 has already landed, W5 also runs the
 [W8 runbook](TEST_CUTOVER.md#w8-continuous-freshness)'s "embedding resumes after worker exit" case and moves the fill
 into the worker as the [worker batch](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#w5w8-worker-lifetime-and-stopped-root-maintenance)
 step 3 says.
@@ -568,8 +569,10 @@ This route supports document links into code, not compiler-resolved callers.
 Done: purpose and why-to-read cues lead to the right section and source for the explanation task (S6), and old
 references still read after a new publication. CLI `inspect`/`follow`, MCP `eliot_inspect`/`eliot_follow` and
 `ClientFrame::Inspect`/`Follow` use the shapes of the query recipe's [Inspect](../../crates/search-query/README.md#inspect)
-and [Follow](../../crates/search-query/README.md#follow); the existing root command becomes
-`RootCommand::InspectDataRoot` (CLI `inspect-data-root` unchanged). W6 ships forward links; reverse links,
+and [Follow](../../crates/search-query/README.md#follow); the existing variant `RootCommand::Inspect` is renamed `RootCommand::InspectDataRoot` in both enums, the CLI's
+([eliot-search app.rs](../../bins/eliot-search/src/app.rs) line 29) and the daemon's
+([eliot-searchd app.rs](../../bins/eliot-searchd/src/app.rs) line 17); CLI `inspect-data-root` and daemon
+`--inspect-data-root` are unchanged. W6 ships forward links; reverse links,
 incoming counts and the map (`include: "map"`) belong to W12a.
 
 <a id="w7"></a>
@@ -577,6 +580,8 @@ incoming counts and the map (`include: "map"`) belong to W12a.
 
 Needs: Prepared codec 2 and W1's Read targets. Large PDFs stream through object format 2 (W3b); where it has
 not landed, the existing per-object ceiling is a W3b defect, never a W7 policy. PDF and W9 code depth are independent.
+The package's `components.json` (writer in build-packages.ps1, reader `bins/eliot-searchd/src/components.rs`) is
+created by whichever of W2, W5 and W7 lands first; the others add only their entries ([ownership](../../integrations/eliot-search/README.md#package-components)). `owned_child.rs` is created by whichever of W7 and W10 lands first.
 
 Read: [PDF memory/coordinates](../../crates/search-prep/README.md#w7-pdf-extraction-memory-and-coordinates),
 [representation and Exact](../../crates/search-query/search-exact/FUNCTIONS.md#retained-decodedutf8-identity-mode).
@@ -704,7 +709,8 @@ Done: the duplicate-name task (S13) reaches the right definition with its owning
 ### W10 — Code relations
 
 Needs: Prepared codec 2 (relation records), the shared point projection (`relation` kind) and the Follow shape;
-W9's definitions when present.
+W9's definitions when present. The graph client spawns through `bins/eliot-searchd/src/owned_child.rs`, which
+whichever of W7 and W10 lands first creates ([code locations](../../crates/search-prep/README.md#producer-code-locations)).
 
 Read: [code relations](../../crates/search-prep/search-code-enricher/FUNCTIONS.md#w10-code-relations),
 [Follow](../../crates/search-query/README.md#guide-outline-and-link-navigation).
@@ -798,13 +804,16 @@ Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/
 
 Change: Keep notes as ordinary Markdown sources in any registered collection (a notes collection is a convention). The optional `eliot-citations` fenced
 block carries versioned JSON Lines with the path, emitted Read reference and half-open range. Stream it through
-the existing decoder; derive rebuildable citation rows at preparation. The note remains the original binding,
+the existing decoder; preparation writes the citation records into the note's Prepared artifact and the Index
+publication projects them into `relation` points ([timing](../../crates/search-query/README.md#version-bound-notes)). The note remains the original binding,
 not a sidecar/CONTROL-only record or new note RPC. Mark changed/deleted/unavailable/unchecked references without
 rebinding to today's head. Same-source citations across revisions are self-history, not independent support;
 a note alone does not promise perpetual retention.
 
-Inspect projects catalogue, Prepared structure and reverse relations: per-collection entry guides, authored
-directory/module responsibility cues, and the most-linked/referenced files, definitions and documents.
+Inspect `include: ["map"]` projects catalogue, Prepared structure and reverse relations as the
+[orientation map](../../crates/search-query/README.md#orientation-map) defines: `entry_guides`,
+`responsibility_cues` and `most_referenced.files` in W12a (request, response, CLI/MCP mapping and selection rules
+are there).
 Maintain target resolution (`target_source_key` on relation points) on Index, including unchanged neighbours when
 targets move, disappear, reappear or change structure/fragments; counts are not stored. Keys include
 collection/view, origin membership and normalized target path, with unresolved destinations retained. Links and
@@ -813,26 +822,31 @@ incoming counts are Qdrant counts over those points in that view, so old Inspect
 aggregates. No second map document, summary cache or per-request whole-corpus map build. Authored responsibility
 cues remain quoted source facts.
 
-Done: Orientation works without a guide, and a returning session sees a note's cited sources marked stale after
-an edit while exact retained citations still identify their original revisions.
+Done: S17 ([procedure](TEST_CUTOVER.md#seed-task-procedure)): orientation works without a guide, and a returning
+session sees a note's cited source marked `changed` after an edit while the exact retained citation still reads its
+original revision.
 
 <a id="w12b"></a>
 ### W12b — Enrich the same map with delivered producers
 
-Needs: W12a and the particular delivered W7/W9/W10/W11 producer being connected; not every producer at once.
+Needs: W12a and the producer being connected. W12b applies to two producers, each landing on its own: W10 (code
+relations) adds `map.most_referenced.names`; W11 (history) adds `map.recent_changes`. W7 and W9 add nothing to the
+map beyond the W4 name units they already feed.
 
-Read: The selected producer's rule plus [map/navigation](../../crates/search-query/README.md#guide-outline-and-link-navigation).
+Read: the [orientation map](../../crates/search-query/README.md#orientation-map) and the connected producer's rule.
 
 Code: [prepare](../../bins/eliot-searchd/src/prepared_source.rs), [published facts](../../crates/search-control-redb/src/publication.rs),
-[query dispatch](../../bins/eliot-searchd/src/framed_search.rs) and the actual delivered producer. Extend the W12a
+[query dispatch](../../bins/eliot-searchd/src/framed_search.rs) and the delivered producer. Extend the W12a
 handlers through these paths; no separate map engine.
 Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
 
-Change: Feed available document citations, definitions, precise relations and history into the same facts and
-incremental indexes. Keep provenance, coordinate meaning, producer coverage and conflicting guidance visible.
+Change: fill the map part that belongs to the connected producer, with its provenance (`coverage.producers`) and
+its binding labels. Conflicting guidance stays visible in the defined shape: every guide candidate of one directory
+is listed in `responsibility_cues[].cues`, none marked authoritative, each with its own read target and revision.
 Reuse ordinary notes and retained reads for explanations.
 
-Done: Inspect/Follow exposes the added producer's real facts and gaps without another catalogue or parallel note/map lifecycle.
+Done: S18 (W10) and S19 (W11) in the [seed-task procedure](TEST_CUTOVER.md#seed-task-procedure), each run when its
+producer lands; before that, the same call reports the part as `coverage.missing` with `PRODUCER_UNAVAILABLE`.
 
 <a id="minimal-cross-owner-values"></a>
 ## Cross-owner values

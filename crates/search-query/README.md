@@ -624,6 +624,7 @@ complete; it never means "unseen matches exist" for relations (see [coverage](#f
 | `CURSOR_INVALID` | `after` malformed, for another request, or for another view |
 | `INSPECT_ORIGIN_FORM` / `FOLLOW_ORIGIN_FORM` | `origin.kind` missing/unknown or fields of two forms |
 | `INSPECT_INCLUDE_UNKNOWN` / `FOLLOW_RELATION_UNKNOWN` | unknown `include` or `relations` token |
+| `INSPECT_MAP_NEEDS_SCOPE` | `include: ["map"]` with a `path` or `ref` origin ([orientation map](#orientation-map)) |
 | `FOLLOW_RECORD_INVALID` | `record.index` outside the verified artifact's records, or kind mismatch |
 | `READ_RANGE_*`, `READ_REF_*` | the [Read codes](#first-public-contract), reused for `ref` origins |
 | `SCOPE_COLLECTION_UNKNOWN`, `SCOPE_PATH_INVALID` | as for [Search scope](#search-request) |
@@ -649,8 +650,7 @@ Per-item conditions are not failures: an unknown path is `status: "not_found"`, 
 | `ref` | `read_ref`, optionally `start`+`end` or `line_start`+`line_end` | no range: `outline`, `links`; range: `container` |
 
 `include` tokens: `container`, `outline`, `siblings`, `links`, `guides`, `facets` (collection/type counts from the
-catalogue). Orientation from reverse relations (`map`, incoming counts, `most_referenced`) belongs to W12a and is
-a distinct token `map` added there; a W6 response contains none of it. Path resolution, outline loading and cue
+catalogue), and from W12a `map` ([orientation map](#orientation-map)). A W6 response contains no `map`. Path resolution, outline loading and cue
 reading are internal steps of one operation under the same view; they are never separate RPCs.
 
 ```json
@@ -840,6 +840,49 @@ normal source-local publication, so old pinned views keep their own results. Nev
 SourceId alone and never rescan every source. The bridge recipe owns the physical schema; any change to this key
 set changes both recipes together.
 
+<a id="orientation-map"></a>
+### Orientation map (W12a; W12b enriches)
+
+**Request.** Inspect with `origin.kind = "scope"` and `include` containing `"map"`: CLI
+`eliot-search inspect --scope [scope flags] --include map [--page-size N] [--after C]`, MCP
+`eliot_inspect {"origin": {"kind": "scope", "scope": {...}}, "include": ["map"], "page_size"?, "after"?}`, wire
+`ClientFrame::Inspect` with the same fields. `map` with a `path` or `ref` origin is `INSPECT_MAP_NEEDS_SCOPE`
+(failure, exit 2). It works without any guide: absent parts are empty lists, never invented.
+
+**Response** (`result.map`; every `read` is an ordinary verified Read target in the pinned view):
+
+```json
+"map": {
+  "entry_guides": [{"collection": "eliot", "path": "README.md", "basis": "filename",
+                    "first_paragraph": {"text": "…", "read": {"read_ref": "r1:1:4096:…", "start": 120, "end": 610}}}],
+  "responsibility_cues": [{"collection": "eliot", "directory": "crates/search-prep",
+                           "cues": [{"path": "crates/search-prep/README.md", "basis": "filename",
+                                     "first_paragraph": {"text": "…", "read": {"…": "…"}}},
+                                    {"path": "crates/search-prep/AGENTS.md", "basis": "filename",
+                                     "first_paragraph": {"text": "…", "read": {"…": "…"}}}]}],
+  "most_referenced": {"files": [{"collection": "eliot", "path": "docs/architecture/README.md", "resolved": true,
+                                 "incoming": 41, "by_kind": {"link": 40, "citation": 1}}],
+                      "names": [{"name": "open_plain", "incoming": 7, "by_kind": {"call": 7},
+                                 "labels": ["name_resolved", "graph_resolved"]}]},
+  "recent_changes": [{"collection": "eliot", "commit": "3afe4155…", "author_date": "2026-11-21T09:30:00+01:00",
+                      "subject": "fix(exact): …", "read": {"…": "…"}}],
+  "coverage": {"producers": ["markdown@1", "tree-sitter-tags@tree-sitter-rust 0.24.2"],
+               "missing": [{"part": "most_referenced.names", "reason": "PRODUCER_UNAVAILABLE", "detail": "…"}]},
+  "next": {"after": "c1:…"}
+}
+```
+
+**Selection rules** (deterministic; each list is paged by `page_size`, default 10, one shared `after` cursor):
+
+| Part | Rule |
+|---|---|
+| `entry_guides` | Per collection in the scope (collection name order), its first [guide candidate](#guide-candidates) in candidate order; none when the collection has no candidate (then a `GUIDE_NONE` gap) |
+| `responsibility_cues` | Per directory of the scope (collection-relative path order), excluding each collection root: every guide candidate located directly in that directory, in candidate order. Several cues for one directory are all listed, none marked authoritative: this is how conflicting guidance stays visible. A directory without a candidate is omitted; nothing is generated or summarized |
+| `most_referenced.files` | Exact Qdrant facet over `target_key` of `relation` points with `relation_kind` in `link`, `citation`, `import`, under the pinned validity filter, over points whose origin is in the scope (the scope selector applies to origins, as in every lane): what the scope references most. Order `incoming` descending, then `target_key`; `resolved` is false when no target membership exists; `by_kind` splits the count |
+| `most_referenced.names` | W12b, once W9/W10 relations exist: the same facet over `relation_kind` in `call`, `implementation`, `reference`, `definition`; `labels` lists the bindings present among those points |
+| `recent_changes` | W12b, once W11 exists: per collection, its history sources in the scope by `author-date` instant descending (offsets compared as instants), then commit id |
+| `coverage` | `producers`: the `relation_producer` values present in the scope; `missing`: one entry per part whose producer is not in the scope (`PRODUCER_UNAVAILABLE`) |
+
 <a id="from-a-fragment-to-its-reading-context"></a>
 ### Inspect over a Search or Exact hit
 
@@ -874,7 +917,9 @@ name unit and vector input, so opaque digests never enter retrieval. The bytes s
 so Read, line ranges and DecodedUtf8 Exact still address them. Reuse the Read-ref parser and range validation
 ([first public contract](#first-public-contract)).
 
-At note indexing, each valid record becomes a rebuildable Qdrant `relation` point (`relation_kind: "citation"`,
+Timing, one phase each: preparation of the note writes each valid record as a Prepared RELATION kind 6 record
+([codec](../search-prep/README.md#prepared-codec-2)); the Index publication that publishes that Prepared artifact
+projects each record into a rebuildable Qdrant `relation` point (`relation_kind: "citation"`,
 `source_key` = the note, `target_source_key` read from the cited artifact's header (source namespace id and source
 id, bytes 10–42), `cited_ref`, `cited_start`, `cited_end`, `ordinal`; names owned by the
 [bridge payload table](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#physical-profile-identity)) with

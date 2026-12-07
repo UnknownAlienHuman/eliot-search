@@ -80,7 +80,7 @@ Steps:
    - (d) Something answers the readiness probe on the recorded ports but fails I2: it is foreign. Keep it and never
      kill it. Continue as (b) if the ownership proof holds, otherwise (e).
    - (e) Any proof is uncertain: return `BACKEND_START_UNCERTAIN`, change nothing.
-5. Verify the package. Read `components.json` beside `std::env::current_exe()`
+5. Verify the package. Read `components.json` beside `std::env::current_exe()` through `components.rs`
    ([format](../../integrations/eliot-search/README.md#package-components)).
    - It is missing or unparsable, has no `qdrant` entry, `qdrant.exe` is missing, or `qdrant.exe --version` fails,
      exceeds 5 s or reports below 1.20.0: `BACKEND_PACKAGE_INVALID`. The version is the last whitespace-separated

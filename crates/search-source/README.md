@@ -187,8 +187,15 @@ namespace's locator index (not a path).
 
 | Command | Behavior |
 |---|---|
-| `eliot-search history add COLLECTION PATH` | PATH must be a work-tree or bare repository root. Allocates a history `SourceNamespaceId` for it, records it in the collection's `member_namespace` list, and admits its commits |
+| `eliot-search history add COLLECTION PATH` | PATH must be a work-tree or bare repository root. Allocates a history `SourceNamespaceId` for it, records it in the collection's `member_namespaces` list, and admits its commits |
 | `eliot-search history remove COLLECTION PATH` / `history list` | Detach (sources leave the inventory like `collection remove`) / one JSON line per repository with namespace, root, refs and last tip |
+
+**Dependency.** `gix` in `bins/eliot-searchd/Cargo.toml` with `default-features = false, features = ["blob-diff",
+"sha1"]` (add `sha256` when a SHA-256 repository must be read); `gix::diff::Rewrites` is re-exported, so no
+separate `gix-diff`. No network, credential or worktree-mutation feature. If `cargo check -p eliot-searchd` needs
+another feature for the calls below, add it here in the same change. The choice and its evidence are recorded in
+the [donor register](../../docs/audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#code-and-history-donors); this
+project has no separate dependency-policy file, and the register is where dependency decisions go.
 
 **Reading.** Before opening, read `<git dir>/objects/info/alternates` if it exists: any entry that resolves outside
 the repository's own directory refuses that repository with `HISTORY_ALTERNATES_EXTERNAL` (gix follows alternates
