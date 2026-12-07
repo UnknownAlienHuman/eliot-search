@@ -100,10 +100,10 @@ lives under a `vendor` directory (every file becomes `Vendor`). Target shape:
 
 | Surface | Behavior |
 |---|---|
-| `eliot-search collection add NAME PATH` | Allocates a `CollectionId` (128-bit random from the OS source, as SourceId), stores NAME and the root locator, and admits PATH (a directory tree or one file) through the same admission as `index PATH`. NAME is non-empty, has no control characters and is unique after Unicode lowercase; duplicates fail. Prints the id (32 hex), name and root. |
+| `eliot-search collection add NAME PATH` | Allocates a `CollectionId` (128-bit random from the OS source, as SourceId), stores NAME and the root locator, and admits PATH (a directory tree or one file) through the same admission as `index PATH`. NAME is non-empty, has no control characters and is unique after Unicode lowercase; duplicates fail. Prints the id (canonical lowercase hyphenated UUID text, as source IDs on the query wire), name and root. |
 | `eliot-search collection rename OLD NEW` | Changes only the name in the same row; id, membership and points are untouched. |
 | `eliot-search collection remove NAME` | Deletes the collection row and its memberships under one CONTROL guard. A source with no remaining membership leaves the selected inventory for new generations; retained objects stay until maintenance; user files are never touched. |
-| `eliot-search collection list` | One JSON object per line: `{"id": "<32 hex>", "name": "...", "root": "<native path>", "namespace": "<32 hex>"}`. |
+| `eliot-search collection list` | One JSON object per line: `{"id": "<uuid>", "name": "...", "root": "<native path>", "namespace": "<uuid>"}` (canonical UUID text). |
 
 CONTROL table `collections` (the [CONTROL recipe](../search-control-redb/FUNCTIONS.md) owns key/row bytes and the
 CAS; logical shape here): key = `CollectionId`; value = `{name: UTF-8, root_locator: native path bytes,

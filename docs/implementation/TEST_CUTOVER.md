@@ -181,20 +181,111 @@ during an Index run; a second MCP process searching during an Index run; an exis
 new build with its old refs still readable; an interrupted managed-server start. Each completes correctly. These
 sizes are test inputs, not limits.
 
-Direct Read (W1): read known references with Qdrant stopped and after the emitting session/process exits. Test
-missing Source/Prepared, binding mismatch, UTF-8/range boundaries and cancellation through actual CLI/MCP.
-Emitted references can still name unavailable evidence; Read must report its real missing/corrupt state, not a
-new revision or a fabricated quotation. Standalone Read performs no corpus-summary/source-info lookup. Two
-overlapping ranges whose complete response fits the real transport take one Read call, return all requested bytes
-and omit repeated overlap. Include same-ref targets [0,2), [4,6), [1,5): shared spans cover [0,6) once while every
-target remains correlated. No model-size or aggregate-read quota can omit a target.
+<a id="s12-procedure"></a>
+**S12 procedure (W1).** Placeholders: `<REPO>` this repository, `<CORPUS>` and `<ROOT>` new directories,
+`<BIN>` = `.\target\release`, `<QDRANT_EXE>`, `<QDRANT_CONFIG>`, `<QDRANT_URL>` (gRPC) and `<QDRANT_HTTP>` an
+operator-owned Qdrant ([operator storage](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#operator-qdrant-storage)).
+After W2, omit `--qdrant-url` and the `Start-Process`/`Stop-Process` lines and stop the server with
+`<BIN>\eliot-search.exe stop-backend --data-root <ROOT>`.
 
-Exercise real transport paging separately with oversized requested ranges. Preserve the original target set,
-exact delivered spans and the usable remainder; consume it and verify that the combined delivery contains every
-requested byte. A gap cannot be hidden by later spans. A fitting partial page stays incomplete through the codec;
-no serialized clipping or false Complete. Check the actual new navigation/read result shapes through the real
-codec. Hard capacity errors and deadlines remain failures/unfinished work, not successful smaller queries. Do not
-introduce artificial context caps to make tests pass. Exact scanning keeps its separate coverage contract.
+```powershell
+cargo build --release --locked -p eliot-search -p eliot-searchd -p eliot-search-mcp --bins
+git -C <REPO> worktree add --detach <CORPUS> 7ac7bd2e
+Set-Content -Path <CORPUS>\.ignore -Value "docs/implementation/TEST_CUTOVER.md", "docs/audit/"
+<BIN>\eliot-search.exe initialize-data-root --data-root <ROOT> --daemon <BIN>\eliot-searchd.exe
+$qdrant = Start-Process <QDRANT_EXE> -ArgumentList '--config-path', '<QDRANT_CONFIG>', '--disable-telemetry' -PassThru
+<BIN>\eliot-search.exe index <CORPUS> --data-root <ROOT> --qdrant-url <QDRANT_URL> --daemon <BIN>\eliot-searchd.exe
+<BIN>\eliot-search.exe search --query "choose_end" --limit 10 --source-info --data-root <ROOT> --qdrant-url <QDRANT_URL> --daemon <BIN>\eliot-searchd.exe > search.json
+Stop-Process -Id $qdrant.Id
+Invoke-WebRequest <QDRANT_HTTP>/readyz
+<BIN>\eliot-search.exe read <REF> --lines 85 100 --data-root <ROOT> --daemon <BIN>\eliot-searchd.exe
+<BIN>\eliot-search.exe read <REF> --range <START> <END> --data-root <ROOT> --daemon <BIN>\eliot-searchd.exe
+```
+
+The `.ignore` file is honored by the Index walk (`standard_filters(true)`, `require_git(false)` in
+[native_root_command.rs](../../bins/eliot-searchd/src/native_root_command.rs)); at `7ac7bd2e` only `layout.rs` contains
+`choose_end`. `<REF>`, `<START>`, `<END>` are the `read_ref` and `excerpt.start`/`excerpt.end` of a `search.json` item
+whose `source_info.saved_path_hint` ends with `crates\search-prep\search-unitizer\src\layout.rs`; the Search process
+has exited when its command returns. Expected: `readyz` fails (Qdrant is down); each `read` exits 0 with one header
+whose `read_ref` is `<REF>` and one `complete` target. The line read's span has `line_start: 85`, `line_end: 100` and
+`text` equal to the bytes of `<CORPUS>\crates\search-prep\search-unitizer\src\layout.rs` from the start of line 85
+through the end of line 100 including its terminator (compare with `[IO.File]::ReadAllBytes`; the checkout may use
+CRLF). The byte read's span text equals that file's bytes `[<START>, <END>)` and the Search item's `excerpt.text`.
+Then start `<BIN>\eliot-search-mcp.exe --data-root <ROOT> --qdrant-url <QDRANT_URL>` from an MCP host (before W2 the
+flag is required; Read never contacts it) and call `eliot_read` with
+`{"targets": [{"read_ref": "<REF>", "line_start": 85, "line_end": 100}, {"read_ref": "<REF>", "start": <START>, "end": <END>}]}`:
+both targets are `complete` against one header whose spans hold the same bytes.
+
+<a id="w1-read-cases"></a>
+**W1 cases**, on the S12 root with Qdrant stopped, through the CLI unless MCP is named:
+
+| Case | Expected |
+|---|---|
+| Same-ref targets `[0,2)`, `[4,6)`, `[1,5)` in one call | One header, one span `[0,6)`, three `complete` outcomes with their own ranges; exit 0 |
+| `<REF>` with the last digest character changed (valid shape, absent object) beside a valid target | That target `unavailable` with `PREPARED_OBJECT_MISSING`, the other `complete`; exit 3 |
+| `--range 5 3`; `--range 0 <length + 1>`; a byte offset inside `—` in `docs/implementation/README.md`; `--lines 0 1`; `--lines 1 <line count + 1>`; `--range 7 7` | `READ_RANGE_REVERSED`; `READ_RANGE_OUT_OF_BOUNDS`; `READ_RANGE_NOT_UTF8_BOUNDARY`; `READ_LINE_OUT_OF_BOUNDS`; `READ_LINE_OUT_OF_BOUNDS`; `complete` with `start = end = 7` and no span; exit 3 when any target is invalid |
+| `r2:1:2048:<hex>`; `r1:01:2048:<hex>`; MCP `{"targets": []}`; MCP target with `start` only | `READ_REF_UNSUPPORTED_VERSION`; `READ_REF_MALFORMED`; `READ_TARGET_EMPTY`; `READ_TARGET_FORM`; exit 2 / MCP error reply; no daemon process is started |
+| One byte of the Prepared object's file under the root's object directory changed | `Failed` with `OBJECT_INTEGRITY_FAILURE`; exit 2 |
+| A copy of a real Prepared object with one saved-text byte changed, stored under the name `object_name` gives for its new BLAKE3 (`b3sum`) and length, read by its new ref | `Failed` with `READ_BINDING_MISMATCH`; exit 2 |
+| A directory with two generated 5 MiB UTF-8 files, indexed into a second root; both read whole in one call | First target `complete`, second `partial` with `next = {target_index: 1, start, end}`; exit 3. Resubmitting `{read_ref, start, end}` from `next` completes it, and the concatenated text equals the file's bytes |
+| `read` while an `index` holds the root | `Failed` with `ROOT_BUSY`; exit 2 |
+| Ctrl-C during the two-file read | Exit 130; no stdout |
+| `layout.rs` edited in `<CORPUS>` and indexed again; then `<REF>` read | The old bytes, unchanged |
+| Any Read terminal | No `summary`, no `source_info` |
+
+No model-size or aggregate-read quota can omit a target, and no serialized JSON or text is clipped. Exact scanning
+keeps its separate coverage contract.
+
+<a id="w3d-procedure"></a>
+**W3d procedure**, on the S12 root with Qdrant running (`<S>` = `--data-root <ROOT> --qdrant-url <QDRANT_URL> --daemon <BIN>\eliot-searchd.exe`;
+after W2 without `--qdrant-url`):
+
+```powershell
+-join (1..20000 | ForEach-Object { "where is choose_end called " }) | Set-Content big-query.txt
+<BIN>\eliot-search.exe search --query-file big-query.txt --limit 100 --timeout-ms 600000 <S>
+@'
+{"type":"open","request_id":1,"remaining_ms":600000,"page_size":50,"query":{"mode":"search","request":{"query":"fn"}}}
+{"type":"continue","request_id":2,"remaining_ms":600000,"window_id":1,"page_size":50}
+{"type":"continue","request_id":3,"remaining_ms":600000,"window_id":1,"page_size":50}
+{"type":"close","request_id":4}
+'@ | <BIN>\eliot-search.exe session <S>
+<BIN>\eliot-search.exe exact --decoded-utf8 --literal-file <CORPUS>\crates\search-prep\search-unitizer\src\layout.rs --data-root <ROOT> --daemon <BIN>\eliot-searchd.exe
+Get-ChildItem $env:LOCALAPPDATA\eliot\spool\q-*.redb
+```
+
+| Step | Expected |
+|---|---|
+| 540 KB query file, `--limit 100`, 600 s deadline | Exit 0; `progress.query.input_eof` true and `windows_nominated` >= 2; contiguous ranks from 1; no `QUERY_FRAME_TOO_LARGE`/`QUERY_DURATION_INVALID` |
+| Session Open + two Continue of 50 | Pages with `start_index` 0, 50, 100 and `next_index` 50, 100, 150 while `has_more`; no point id appears twice across pages; `progress.frontier` is `pending` until `has_more` is false |
+| Whole `layout.rs` as a DecodedUtf8 literal (more than 4096 bytes) | `found_matches` >= 1 including that file; scan complete |
+| Spool listing after the session ended, and after a session killed with `Stop-Process` while open | No `q-*.redb` remains |
+| MCP `eliot_search` `{"query": "fn", "limit": 100}` and `eliot_window_open` with `page_size` 100 | 100 items each; no `limit`/`page_size` maximum error |
+
+<a id="w4-procedure"></a>
+**W4 procedure.** Before indexing, add `<CORPUS>\empty-probe.txt` (zero bytes) and `<CORPUS>\binary-probe.bin` (the
+bytes 0–255), then:
+
+```powershell
+<BIN>\eliot-search.exe collection add eliot <CORPUS> --data-root <ROOT> --daemon <BIN>\eliot-searchd.exe
+<BIN>\eliot-search.exe collection add docs <CORPUS>\docs --data-root <ROOT> --daemon <BIN>\eliot-searchd.exe
+<BIN>\eliot-search.exe index <S>
+<BIN>\eliot-search.exe search --query "framed_search.rs" --limit 5 <S>
+<BIN>\eliot-search.exe search --query "empty-probe.txt" --limit 5 <S>
+<BIN>\eliot-search.exe search --query "binary-probe.bin" --limit 5 <S>
+<BIN>\eliot-search.exe search --query "publication" --documents --limit 10 <S>
+<BIN>\eliot-search.exe search --query "publication" --collection docs --path-prefix architecture/ --limit 10 <S>
+<BIN>\eliot-search.exe search --query "publication" --collection nosuch --limit 10 <S>
+```
+
+| Step | Expected |
+|---|---|
+| `framed_search.rs` (S7) | Rank 1 is a `source_location` with `signals: ["catalogue_path"]` and membership `{collection: "eliot", path: "bins/eliot-searchd/src/framed_search.rs"}`; `framed_search/window.rs` is not before it |
+| `empty-probe.txt`, `binary-probe.bin` | A `source_location` with `status` `empty`, respectively `unsupported`; no excerpt or `read_ref` |
+| `--documents` | One item per source (no `source_id` repeats) and at least five distinct sources in the first 10 |
+| `--collection docs --path-prefix architecture/` | Every item's membership is in `docs` with a path under `architecture/`; a file also in `eliot` reports only its `docs` membership |
+| `--collection nosuch` | `Failed` with `SCOPE_COLLECTION_UNKNOWN`; exit 2 |
+| MCP `eliot_search` with `"scope": {"collections": []}` | Complete empty result, `progress.frontier` `exhausted`, `nomination` `complete` |
+| A session Open with `"scope": {"collections": {"staged": true}}` and 3 `input` chunks naming `docs`, `eliot`, `nosuch` | `Failed` with `SCOPE_COLLECTION_UNKNOWN` before any item (the unknown tail fails admission) |
 
 ### Cases that distinguish the selected mechanisms
 

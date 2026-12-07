@@ -116,24 +116,34 @@ before claiming those lexical capabilities, without changing identifier semantic
 
 Needs: Existing retained Search/Exact; independent of W2.
 
-Read: [direct-read contract](../../crates/search-query/README.md#next-slice-direct-retained-read).
+Read: [direct-read contract](../../crates/search-query/README.md#next-slice-direct-retained-read): its
+[Rust shapes](../../crates/search-query/README.md#read-dto), [verification](../../crates/search-query/README.md#read-verification),
+[lines](../../crates/search-query/README.md#read-lines), [batch and delivery page](../../crates/search-query/README.md#batch-and-failure-behavior)
+and [touchpoints](../../crates/search-query/README.md#existing-execution-path).
 
-Code: [frames](../../crates/search-provider-protocol/src/dto.rs), [SDK](../../crates/search-provider-client/src/lib.rs),
-[daemon dispatch](../../bins/eliot-searchd/src/framed_search.rs), [excerpt producer](../../bins/eliot-searchd/src/verified_query.rs),
-[decoded emitter](../../bins/eliot-searchd/src/decoded_exact.rs), [CLI adapter](../../bins/eliot-search/src/search_command.rs),
-[MCP](../../bins/eliot-search-mcp/src/server.rs) and [public query wiring](CODE_MAP.md#public-query-wiring).
-New daemon module: `bins/eliot-searchd/src/retained_read.rs`.
+Code: protocol [dto.rs](../../crates/search-provider-protocol/src/dto.rs), [frame.rs](../../crates/search-provider-protocol/src/frame.rs),
+[error.rs](../../crates/search-provider-protocol/src/error.rs); SDK [child.rs](../../crates/search-provider-client/src/child.rs),
+[lib.rs](../../crates/search-provider-client/src/lib.rs); daemon [entry.rs](../../bins/eliot-searchd/src/entry.rs) (declares the
+new module) and [framed_search.rs](../../bins/eliot-searchd/src/framed_search.rs) (`Request`, `accept`, `worker_result`);
+readers [`read_object`](../../crates/search-source/search-revision-store/src/lib.rs) and
+[`inspect_prepared_utf8`](../../crates/search-prep/search-unitizer/src/prepared.rs); CLI [app.rs](../../bins/eliot-search/src/app.rs)
+(`standalone_invocation`, `Parsed`, help) and [search_command.rs](../../bins/eliot-search/src/search_command.rs) (`render`);
+[MCP server.rs](../../bins/eliot-search-mcp/src/server.rs); [Skill](../../integrations/eliot-search/skills/eliot-search/SKILL.md).
+New daemon module: `bins/eliot-searchd/src/retained_read.rs`. The Search and Exact producers
+([verified_query.rs](../../bins/eliot-searchd/src/verified_query.rs), [decoded_exact.rs](../../bins/eliot-searchd/src/decoded_exact.rs))
+do not change: the adapters render `read_ref` from their existing `prepared` field.
 
 Change:
 
-Add `ClientFrame::Read`/`QueryOutcome::Read` to the one-shot wire, SDK and worker exactly as the recipe's tables
-define them; render `read_ref` from each Search/DecodedUtf8 Exact `prepared` value in the SDK, CLI and MCP output;
-ship `eliot_read` and `eliot-search read` with byte and line targets. Read needs neither Qdrant nor a published
-view; until W3a it takes today's exclusive root admission. Keep current Search/Exact/window meaning.
+Add `ClientFrame::Read`/`QueryOutcome::Read` to the one-shot wire, SDK and worker exactly as the recipe defines
+them; render `read_ref` from each Search/DecodedUtf8 Exact `prepared` value in the CLI and MCP output; ship
+`eliot_read` and `eliot-search read` with byte and line targets. Read needs neither Qdrant nor a published view;
+until W3a it takes today's exclusive root admission. Keep current Search/Exact/window meaning.
 
-Done: a reference from an earlier process is read by bytes and by lines after that process exited, with Qdrant
-stopped; batches, per-target statuses, codes and `next` behave as the recipe's tables say; schemas, examples and the
-Skill are updated (S12).
+Done: S12 passes by its [procedure](TEST_CUTOVER.md#s12-procedure): a `read_ref` printed by a Search in an earlier,
+exited process is read by bytes and by lines with Qdrant stopped, through the CLI and through MCP `eliot_read`; the
+[W1 cases](TEST_CUTOVER.md#w1-read-cases) give the recipe's statuses, codes, merged spans and `next` resume; the Skill
+lists `eliot_read`.
 
 <a id="w2"></a>
 ### W2 — Search is always there
@@ -323,14 +333,18 @@ interruption/recovery cannot expose a mixed publication. Idle windows keep no re
 Needs: the existing pinned view (W3c's fixed views when present). W3d creates the continuation over the existing
 body lane; W4 adds its name lanes, scope and documents mode into the same frames.
 
-Read: [continuation](../../crates/search-query/search-continuation/FUNCTIONS.md),
-[wire cutover](../../crates/search-provider-protocol/FUNCTIONS.md#selected-wire-cutover),
+Read: [continuation](../../crates/search-query/search-continuation/FUNCTIONS.md) and its
+[spool tables](../../crates/search-query/search-continuation/FUNCTIONS.md#spool-tables),
+[wire cutover](../../crates/search-provider-protocol/FUNCTIONS.md#selected-wire-cutover) with its
+[Rust shapes](../../crates/search-provider-protocol/FUNCTIONS.md#w3d-w4-rust-shapes),
 [Exact input](../../crates/search-query/search-exact/FUNCTIONS.md#input-semantics-are-part-of-the-request).
 
 Code: [wire bounds](../../crates/search-provider-protocol/src/lib.rs), [client](../../crates/search-provider-client/src/lib.rs),
 [framed input](../../bins/eliot-searchd/src/framed_search.rs), [window](../../bins/eliot-searchd/src/framed_search/window.rs),
 [Qdrant query](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/query.rs),
-[Exact literal](../../bins/eliot-searchd/src/exact_literal.rs).
+[Exact literal](../../bins/eliot-searchd/src/exact_literal.rs), CLI [app.rs](../../bins/eliot-search/src/app.rs) and
+[search_command.rs](../../bins/eliot-search/src/search_command.rs) (`--query-file`, `--literal-file`, `--timeout-ms`,
+session frames), MCP [server.rs](../../bins/eliot-search-mcp/src/server.rs) and [window.rs](../../bins/eliot-search-mcp/src/window.rs).
 Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
 
 Change: Page request/query/selection input, exact matching state and further discovery through real CLI/MCP
@@ -352,8 +366,9 @@ retained ranges; a large request is streamed/staged before execution. Working pa
 batches bound simultaneous work, not admitted data. CLI argument/environment/diagnostic guards remain engineering
 boundaries with file/stream input for large user payloads. Unsupported syntax and real I/O/resource failure stay explicit.
 
-Done: Long query/scope/result streams continue without silent truncation or fixed lifetime/result ceilings;
-complete output commits progress, unknown selection never widens, and approximate exhaustion remains distinct from Exact coverage.
+Done: the [W3d procedure](TEST_CUTOVER.md#w3d-procedure) passes: long query/scope/result streams continue without
+silent truncation or fixed lifetime/result ceilings; complete output commits progress, unknown selection never
+widens, and approximate exhaustion remains distinct from Exact coverage.
 
 <a id="w4"></a>
 ### W4 — Names, paths and scope
@@ -363,8 +378,10 @@ scope and documents mode into W3d's continuation frames; if W4 lands first it cr
 protocol recipe defines them.
 
 Read: [catalogue](../../crates/search-source/README.md#catalogue-collections-and-source-outcomes),
-[exact scope](../../crates/search-query/search-access/FUNCTIONS.md#bounded-scope-compilation) and
-[name/body evidence](../../crates/search-query/search-candidate-validator/FUNCTIONS.md#shared-point-evidence-and-name-origins-w4w5).
+[exact scope](../../crates/search-query/search-access/FUNCTIONS.md#bounded-scope-compilation),
+[name/body evidence](../../crates/search-query/search-candidate-validator/FUNCTIONS.md#shared-point-evidence-and-name-origins-w4w5),
+[placement](../../crates/search-query/README.md#placement) with its [catalogue lookup input](../../crates/search-query/README.md#catalogue-lookup-input)
+and the wire's [Rust shapes](../../crates/search-provider-protocol/FUNCTIONS.md#w3d-w4-rust-shapes).
 
 Code: [source publication](../../crates/search-control-redb/src/publication.rs),
 [Qdrant query](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/query.rs),
@@ -383,7 +400,9 @@ Change:
   input, has a published source row. SourceCard is its output projection, not a separate persisted entity.
 - **Names.** Index bounded `name_unit` fields from catalogue or exact Prepared metadata/structure; preserve the
   original field owner and optional genuine body mapping. Do not copy Prepared names into CONTROL or fabricate a
-  body quote. Body/name points share one ID allocator, evidence lookup and source-current-point root.
+  body quote. Body/name points share one ID allocator, evidence lookup and source-current-point root. At W4 the only
+  name field is the catalogue basename (origin `CatalogueField`, field `basename`: the last component of the source
+  locator); W6 headings, W7 titles/authors and W9 symbols add theirs through the same name producer.
 - **Scope.** The [scope compiler](../../crates/search-query/search-access/FUNCTIONS.md#bounded-scope-compilation)
   resolves validated `Empty`, proven `All` or paged exact selectors. It preserves collection/path/class correlation;
   scalar membership-set IDs and proven native prefixes keep common queries compact. Arbitrary logical scopes use
@@ -393,9 +412,10 @@ Change:
   nominations, fixed fusion, group-underfill checks and further discovery. Backend work size is not a result cap;
   later approximate batches preserve the emitted prefix without claiming one global ranking.
 
-Done: asking for a file returns that source, unsupported/empty sources are found by name, a dominant large
-file does not hide other first-page documents, and long metadata/overlapping scopes continue without caps or
-cross-membership leakage. Selected body/name evidence remains usable after publication.
+Done: the [W4 procedure](TEST_CUTOVER.md#w4-procedure) passes: asking for a file returns that source,
+unsupported/empty sources are found by name, a dominant large file does not hide other first-page documents, and
+overlapping scopes stay correlated without caps or cross-membership leakage. Selected body/name evidence remains
+usable after publication.
 
 <a id="w5"></a>
 ### W5 — Semantic discovery

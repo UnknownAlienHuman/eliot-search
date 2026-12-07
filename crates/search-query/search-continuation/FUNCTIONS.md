@@ -61,7 +61,34 @@ without a cleanup protocol. Residue (power loss, kill of the whole tree before t
 at the next child start: every `q-*.redb` in the directory that can be opened exclusively is deleted, a held one
 belongs to a live process and is left alone. No age rule applies (lifetimes have no maximum). Spooled data is
 never needed after the owning process exits: windows do not survive it. Staged request input lives in the same
-file. A window's spool cannot be adopted by another process.
+file. A window's spool cannot be adopted by another process. A one-shot `Query`, `RawExact` or `DecodedUtf8` that
+stages input or keeps frontier/KMP state uses the same file layout, created at admission and deleted on close.
+
+<a id="spool-tables"></a>
+### Spool tables
+
+W3d creates these redb tables; W4 and W5 add only new lane codes and rows, never a second store. Keys are tuples
+of redb fixed-width types; values marked JSON are `serde_json` bytes of private structs with exactly the listed
+fields (they never leave the child, so they have no version field: the file dies with its window).
+
+| Table | Key | Value | Writer |
+|---|---|---|---|
+| `meta` | `&str`: `request`, `view`, `profile`, `counters`, `cursor` | JSON: the validated request (staged markers resolved to field codes); the pinned `{namespace, publication_seq, generation}`; the captured profile id (W5); `{windows_opened, pages_opened, query_eof, scope_eof, next_task, next_result}`; `{committed_index}` | W3d |
+| `staged_input` | `(u8 field, u64 seq)`; field 1 query, 2 literal, 3 scope.collections, 4 scope.collection_ids, 5 scope.path_prefixes, 6 scope.source_ids | the chunk: UTF-8 text bytes, or a JSON string array | W3d |
+| `query_windows` | `u64` window ordinal | JSON `{byte_start, byte_end}` (exact query-byte range); W5 adds `vector` (`&[u8]`, little-endian f32) in `query_vectors` keyed the same | W3d, W5 |
+| `selector_pages` | `u64` page ordinal | JSON `{"form": "all"}` (W3d, and W4 for a proven `All`), `{"form": "sets", "scope_set_ids": [u64], "locator_prefix": string or null}` or `{"form": "source_keys", "source_keys": [hex64]}` (W4) | W3d, W4 |
+| `pairs` | `(u64 window, u64 page)` | `u8`: 0 scheduled, 1 root nomination done | W3d |
+| `tasks` | `u64` FIFO sequence | JSON `{"kind": "root"\|"bucket"\|"probe"\|"scroll", "window", "page", "lane", "lo", "hi", "after": hex32 or null}` | W3d |
+| `seen_points` | `(u8 lane, [u8; 16] point id)` | `()` | W3d |
+| `seen_results` | `(u8 kind, &[u8] id)`: kind 1 passage (16-byte body point id), 2 document (32-byte `source_key`: namespace ‖ source bytes) | `()` | W3d, W4 |
+| `seen_locations` | `([u8; 32] source_key, [u8; 32] BLAKE3 of the membership's `(CollectionId, relative path)` binding)` | `()`; the `(source_key, membership)` deduplication of catalogue `source_location` items | W4 |
+| `deferred` | `([u8; 32] source_key, u64 seq)` | the same JSON as `results` (diversity queue) | W3d |
+| `results` | `u64` emitted index | JSON `{"point_id": hex32 or null, "source_key": hex64, "lanes": [{"lane", "rank"}], "window", "page", "location": membership hash or null}`; the [evidence row](../search-candidate-validator/FUNCTIONS.md#shared-point-evidence-and-name-origins-w4w5) is resolved when the page is emitted, never copied here | W3d |
+
+Lane codes (`u8`): 1 lexical body (W3d), 2 lexical name (W4), 3 catalogue lookup, unranked (W4), 4 semantic body
+(W5), 5 semantic name (W5). `lo`/`hi` are inclusive `candidate_bucket` bounds (`u32`); `after` is the Scroll offset
+point id. Each work step commits its consumed task, new tasks, `seen_*` rows and `results` rows in one write
+transaction; `cursor.committed_index` advances only after the page's complete flush.
 
 ### Open, query windows and selection
 
@@ -85,6 +112,8 @@ expand into every `scope_set_id`. `Pages` schedules the exact bounded selectors 
 ### Ranked nominations and document diversity
 
 For passage mode, one bounded `QueryBatchPoints` returns independent body lexical/semantic lists with limit `B`.
+`B` is `BackendLimits.max_hits` ([model.rs](../../search-index-qdrant/search-qdrant-bridge/src/model.rs); default 64, the value of
+today's `MAX_HITS`), the nomination work unit of one lane call, never a result cap.
 Fuse body lanes by body-unit point ID. Name lanes fuse by `source_key`: a name nomination of a source that already has a passage in the batch is absorbed as a `signals` entry on that passage, and a name-only source becomes a `source_location` item (never a fabricated passage). Exact catalogue path/basename/prefix matches precede every fused entry of the first batch ([placement](../README.md#placement)).
 For document mode, request each active lane through `QueryPointGroups` with `group_by=source_key`, `group_size=1`
 and `limit=B`. This nominates distinct sources before truncation: taking B units and then deduplicating can let
