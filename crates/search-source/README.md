@@ -49,6 +49,29 @@ current count/byte bounds, including locator bytes; bounded legacy reconciliatio
 W3 replaces those bounds with paging/segmentation, not a new maximum. The Unix OsString import correction alone
 is not Unix runtime qualification.
 
+<a id="w3b-scan-staging"></a>
+### W3b scan staging
+
+Today Index collects every selected locator in `BTreeMap<Vec<u8>, PathBuf>` (`record_index_file`,
+native_root_command.rs:185-195, with the `INDEX_SOURCE_LIMIT` check at :192) and compares two such maps in
+`verify_index_scan` (:407-420). W3b replaces the map with a scratch redb, in a new daemon module
+`bins/eliot-searchd/src/scan_staging.rs`:
+
+| Part | Shape |
+|---|---|
+| File | `<parent of the data root>/.eliot-scan-<32 lowercase hex random>.redb`, created with `create_new` and removed on drop, the same placement and cleanup as `ObjectMarks::scratch` (object_marks.rs:279-330). Never inside the root, never CONTROL |
+| Table | `scan_files: TableDefinition<&[u8], &[u8]>`; key = exact native locator bytes from `source_locator_bytes` (current_source.rs:723), value = `[1]` (schema byte). The path is recovered with `source_path_from_locator` |
+| Order and dedup | redb byte order of the key, the same order as today's `BTreeMap<Vec<u8>, _>`; inserting an existing key is a no-op (today's `or_insert_with`) |
+| Writes | inserts commit every `SCAN_BATCH = 4096` keys (a working-set default) and once at the end of the walk |
+| API | `ScanStaging::create(scratch_dir, deadline, cancel)`, `insert(&mut self, locator: &[u8])`, `contains(&self, locator: &[u8]) -> bool`, `page(&self, after: Option<&[u8]>, rows: usize) -> Vec<Vec<u8>>` (cursor = last key, exclusive), `same_keys(&self, other: &ScanStaging) -> bool` (walks both in pages and compares), `len(&self) -> u64`, `close(self)` |
+
+The Index flow keeps its order with these replacements: `scan_selections` fills staging A; `verify_index_scan`
+fills staging B and calls `A.same_keys(&B)`; `confirmed_removals` uses `A.contains(locator)` per CONTROL page;
+`preflight_current_sources(observed, removed)` takes no selected list
+([CONTROL paging](../search-control-redb/FUNCTIONS.md#w3b-paged-catalogue-and-capture)); the retain/prepare loop
+walks `A.page(..)`; the final `verify_index_scan` fills a fresh staging and compares again. `INDEX_SOURCE_LIMIT`
+is deleted. Memory is one page of locators plus one source in flight.
+
 ## Catalogue, collections and source outcomes
 
 `CurrentSourceRecord` is the retained source head: a source identity, verified native file key, immutable Source
@@ -87,7 +110,21 @@ failure, unsupported representation and preparation Gap distinguishable. A parti
 inventory does not prove deletion; preserve prior membership and state it as stale/unavailable. Remove unseen
 members only after a complete authoritative observation. A failed source/subtree must not discard independent
 complete observations. Current Index abort behavior is current implementation; W3/W8 define the per-source
-publication and truthful status contract. Catalogue reconciliation and wire shape belong to the [central
+publication and truthful status contract.
+
+<a id="source-status"></a>
+**Source status** (W4), derived from the published source row and shown as `source.status` on
+[`source_location` items](../search-provider-protocol/FUNCTIONS.md#items):
+
+| Status | Published source row |
+|---|---|
+| `ready` | retained Source, nonzero length, Ready preparation outcome |
+| `empty` | retained zero-byte Source with its Ready outcome (a complete zero-unit artifact) |
+| `unsupported` | retained Source whose preparation Gap is a content refusal: binary content (`PREPARATION_BINARY_CONTENT`) or invalid UTF-8 |
+| `preparation_gap` | retained Source with any other Gap: execution ceilings, producer failures, `PRODUCER_CRASHED` |
+| `acquisition_failed` | no retained head: observation or acquisition failed (inaccessible path, unsupported native identity, read failure) |
+
+A published row always has one of these: a retained head has a Ready or Gap outcome before publication. Catalogue reconciliation and wire shape belong to the [central
 plan](../../docs/implementation/README.md#w3), not this value/acquisition owner.
 
 <a id="collections-registration-membership-and-class"></a>
@@ -100,10 +137,10 @@ lives under a `vendor` directory (every file becomes `Vendor`). Target shape:
 
 | Surface | Behavior |
 |---|---|
-| `eliot-search collection add NAME PATH` | Allocates a `CollectionId` (128-bit random from the OS source, as SourceId), stores NAME and the root locator, and admits PATH (a directory tree or one file) through the same admission as `index PATH`. NAME is non-empty, has no control characters and is unique after Unicode lowercase; duplicates fail. Prints the id (32 hex), name and root. |
+| `eliot-search collection add NAME PATH` | Allocates a `CollectionId` (128-bit random from the OS source, as SourceId), stores NAME and the root locator, and admits PATH (a directory tree or one file) through the same admission as `index PATH`. NAME is non-empty, has no control characters and is unique after Unicode lowercase; duplicates fail. Prints the id (canonical lowercase hyphenated UUID text, as source IDs on the query wire), name and root. |
 | `eliot-search collection rename OLD NEW` | Changes only the name in the same row; id, membership and points are untouched. |
 | `eliot-search collection remove NAME` | Deletes the collection row and its memberships under one CONTROL guard. A source with no remaining membership leaves the selected inventory for new generations; retained objects stay until maintenance; user files are never touched. |
-| `eliot-search collection list` | One JSON object per line: `{"id": "<32 hex>", "name": "...", "root": "<native path>", "namespace": "<32 hex>"}`. |
+| `eliot-search collection list` | One JSON object per line: `{"id": "<uuid>", "name": "...", "root": "<native path>", "namespace": "<uuid>"}` (canonical UUID text). |
 
 CONTROL table `collections` (the [CONTROL recipe](../search-control-redb/FUNCTIONS.md) owns key/row bytes and the
 CAS; logical shape here): key = `CollectionId`; value = `{name: UTF-8, root_locator: native path bytes,
@@ -125,7 +162,8 @@ absolute path.
 
 The collection root and its ancestors do not take part, so a collection located inside a `vendor` directory keeps
 its own files `Primary`. Change `classify_path` to take the relative path and `source_class` to strip the membership's
-root first. W11 adds a fourth class `History` that is assigned only to sources of a history namespace (never by path).
+root first. W11 adds a fourth class `History` that is assigned only to sources of a history namespace (never by path); its
+ranking factor is 0.65 and the scope value is `history`.
 A different rule is a new rule version and rewrites membership rows through ordinary reconciliation.
 
 ## Identity and current state
@@ -163,14 +201,23 @@ namespace's locator index (not a path).
 
 | Command | Behavior |
 |---|---|
-| `eliot-search history add COLLECTION PATH` | PATH must be a work-tree or bare repository root. Allocates a history `SourceNamespaceId` for it, records it in the collection's `member_namespace` list, and admits its commits |
+| `eliot-search history add COLLECTION PATH` | PATH must be a work-tree or bare repository root. Allocates a history `SourceNamespaceId` for it, records it in the collection's `member_namespaces` list, and admits its commits |
 | `eliot-search history remove COLLECTION PATH` / `history list` | Detach (sources leave the inventory like `collection remove`) / one JSON line per repository with namespace, root, refs and last tip |
 
-**Reading.** Open with `gix` read-only and isolated configuration: isolated open options (no system, global, user or
-environment config), no hooks (none are run on read), no filters, textconv or diff drivers (only objects are read,
-never worktree files or attributes), no external alternates (read `objects/info/alternates` first; a target outside
-the repository's own directory means those objects are not read and the missing ones are gaps; if the API cannot be
-configured this way, refuse that repository with `HISTORY_ALTERNATES_EXTERNAL`). No network ever. Shallow boundaries
+**Dependency.** `gix` in `bins/eliot-searchd/Cargo.toml` with `default-features = false, features = ["blob-diff",
+"sha1"]` (add `sha256` when a SHA-256 repository must be read); `gix::diff::Rewrites` is re-exported, so no
+separate `gix-diff`. No network, credential or worktree-mutation feature. If `cargo check -p eliot-searchd` needs
+another feature for the calls below, add it here in the same change. The choice and its evidence are recorded in
+the [donor register](../../docs/audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#code-and-history-donors); this
+project has no separate dependency-policy file, and the register is where dependency decisions go.
+
+**Reading.** Before opening, read `<git dir>/objects/info/alternates` if it exists: any entry that resolves outside
+the repository's own directory refuses that repository with `HISTORY_ALTERNATES_EXTERNAL` (gix follows alternates
+on its own, so the check comes first). Then `gix::open_opts(path, gix::open::Options::isolated())` (no system,
+global, user or environment config). No hooks run on read; no filters, textconv or diff drivers apply, because only
+objects are read, never worktree files or attributes. Changed paths come from
+`repo.diff_tree_to_tree(parent_tree, commit_tree, gix::diff::Options::default().with_rewrites(Some(gix_diff::Rewrites::default())))`
+(gix 0.91, `repository/diff.rs`), which reads objects only. No network ever. Shallow boundaries
 and missing (partial-clone) objects are reported as gaps `HISTORY_SHALLOW_BOUNDARY` / `HISTORY_OBJECT_MISSING`
 naming the commit; a reached-but-absent parent never ends the walk silently.
 
@@ -190,25 +237,35 @@ message-length <decimal byte count>\n
 \n
 <message bytes exactly as stored>\n
 \n
-<status>\t<path>[\t<old path>]\n          (zero or more, sorted by path bytes)
+<status>\t<blob>\t<path>[\t<old path>]\n  (zero or more, sorted by path bytes)
 ```
+
+`<blob>` is the new blob id in lowercase hex (40 hex for SHA-1, 64 for SHA-256 repositories), or `-` for `D`.
 
 `message-length` is the one line beyond the minimal header: it makes the message/path boundary unambiguous when
 the message contains blank lines. The `\n` after the message belongs to the format, not the message. Status is one
 of `A`, `M`, `D`, `T` (type change) or `R` (rename; `old path` present). A merge lists changes against its first
-parent; a root commit against the empty tree. Renames come from gix rename tracking when the library offers it, else
-the commit shows `D` and `A`. Bytes are stored losslessly: a non-UTF-8 message, ident or path stays as bytes in the
+parent; a root commit against the empty tree. A rewrite reported by the diff above is `R`; anything it does not
+pair stays `D` and `A`. Bytes are stored losslessly: a non-UTF-8 message, ident or path stays as bytes in the
 retained object (Raw Exact works) and preparation records the ordinary InvalidUtf8 gap with the detail
 `HISTORY_NON_UTF8`; a path containing TAB or LF is likewise a gap (`HISTORY_PATH_NOT_REPRESENTABLE`) and its line is
 omitted. The commit's own identity is its oid in the record and locator, not the source digest.
 
-**Binding a file revision to a commit.** ELIOT computes the git blob id of the retained bytes by streaming
-`"blob <len>\0" + bytes` through SHA-1 (SHA-256 when the repository's object format is sha256), then: candidate
-commits are the history sources whose path lines name the file's repository-relative path (newest first); for each,
-read the tree entry id at that path with gix and compare. The first equal id binds the file revision to that commit;
-no match, or a path under autocrlf/clean-filter differences (the working-tree bytes differ from the stored blob), is
-`unbound` with its cause and never a guess. The lookup reads only local objects, is paged with the query's deadline
-and continuation, and makes no claim for content the repository never stored.
+**Preparation and relation points.** A commit source gets `structural_profile` 3 at admission. Its producer
+(`producer` 6) parses the record and writes one RELATION kind 7 (`commit`, `coverage` 4) per path line, with the
+field use of the [codec's per-kind table](../search-prep/README.md#prepared-codec-2); each becomes a Qdrant
+`relation` point with `path_key` = the path and `blob_id` = the new blob id (absent for `D`). No gix call happens
+after acquisition.
+
+**Binding a file revision to a commit** (at Follow time). ELIOT computes the git blob id of the retained file bytes
+by streaming `"blob <len>\0" + bytes` through SHA-1 (SHA-256 when the repository's object format is sha256). The
+file's commits are the `commit` relation points in the pinned view whose `path_key` is the file's
+repository-relative path, newest `author-date` first (read from each result's retained commit record, page by
+page). A point whose `blob_id` equals the computed id is `blob_bound` (that
+commit produced exactly these bytes); the others are `path_only`. No equal id at all, for example under
+autocrlf or a clean filter (the working-tree bytes differ from the stored blob), leaves every result `path_only`
+with that cause, never a guess. The lookup is paged with the query's deadline and continuation and makes no claim
+for content the repository never stored.
 
 ## Retained-only preparation
 

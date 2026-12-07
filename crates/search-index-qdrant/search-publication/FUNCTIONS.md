@@ -217,7 +217,10 @@ Stage 3B.
 <a id="stage-3b-optional-incremental-publication"></a>
 ## Stage 3B incremental publication
 
-Selected in [W3](../../../docs/implementation/README.md#w3). A physical generation names one never-reused
+Selected in [W3](../../../docs/implementation/README.md#w3). Table keys/values, the pending delta record, the
+route decision, the step order and restart handling are fixed in the
+[CONTROL delta lifecycle](../../search-control-redb/FUNCTIONS.md#w3c-table-layouts-and-delta-lifecycle); this
+section states the rules they implement. A physical generation names one never-reused
 Qdrant collection and its physical schema/profile. `PublicationSeq` advances monotonically within that physical
 generation; a view is the pair `(PhysicalGenerationId, PublicationSeq)`. Neither the point-ID ordinal nor the
 live point count is a publication sequence. Qdrant Range `gt/gte/lt/lte` bounds are wire doubles, so every
@@ -250,7 +253,7 @@ byte/line range. Name evidence binds either the catalogue metadata revision/page
 Prepared record/range, and never fabricates a body quote, body line or body Source/Prepared ref. The published
 source row keeps one ordered current-point root for both point kinds.
 
-Every body/name point carries scalar `source_key`, `scope_set_id` and `source_locator_key` fields. `source_key`
+With W4's `scope1`, every body/name point carries scalar `source_key`, `scope_set_id` and `source_locator_key` fields; a W3c `text1+validity1` point carries `source_key` (plus `kind`, validity and today's `source_class`) and not the two W4 fields. The exact fields per profile are in the [bridge](../search-qdrant-bridge/FUNCTIONS.md#physical-profile-identity). `source_key`
 is the exact stable source identity used for point grouping and paged exact-source selectors. ScopeSetId interns the exact
 immutable sorted `(CollectionId, source_class)` pair set for the published source version; CONTROL streams the
 hash candidate and exact-compares members before reuse, never rebinding an assigned ID. Exact membership-relative
@@ -278,14 +281,14 @@ when its key binds every output-affecting input, settings, tokenizer/model ident
 revisions still get new body point IDs and evidence bindings.
 
 Before any Qdrant request, CONTROL seals the complete fixed delta: expected current `(PhysicalGenerationId,
-PublicationSeq = g)` and source binding; its durably reserved unused `PublicationSeq = h`, where `h > g`; exact
-ordered `close_ids`; exact bounded `insert_pages` for `body`/`name`/`relation` points with IDs, payload, ScopeSetId,
+PublicationSeq = g)` and source binding; its durably reserved unused `PublicationSeq = h`, where `h > g`; the
+close IDs as the old source rows' ordinal ranges (every `p ‖ ordinal` in them; no close-ID pages); exact bounded `insert_pages` for `body`/`name`/`relation` points with IDs, payload, ScopeSetId,
 source locator key, tagged body or name evidence, and optional vector-input binding; the expected published source
 binding, its status/name-input revisions and catalogue metadata-page root; operation
 revision; and bounded page/request-byte facts. Never reassign a reserved sequence after abandoning a delta;
 new work reserves the next unused `h`, which can be greater than `g+1`, while retry of that same pending
-operation keeps its original `h`. Stream old IDs from
-the saved current evidence and new descriptors from the verified Prepared object into durable pages. Do not
+operation keeps its original `h`. Stream
+new descriptors from the verified Prepared object into durable insert pages; the old IDs come from the ranges. Do not
 materialize a whole source/corpus delta in RAM, turn a large delta into a gap, or trigger a size-based whole-
 generation rebuild. An incompatible physical schema/profile change still requires a new physical generation;
 compatible additive named-slot registration is the named-slot/view-metadata transition described below.
@@ -295,8 +298,8 @@ Close only the sealed old body/name-unit IDs, setting `valid_to = h` by ID; inse
 exact safe-integer range; if no unused safe value remains above current `g`, roll over to a fresh physical
 generation instead of wrapping or rounding. Readback validates exact integral values in the same range. Never
 close by `source_key`: new births carry that same source key and must remain open; closing is by exact point ID. Wait for each request to be
-terminal, verify exact payload/IDs/counts, then atomically compare the source wanted guard and current pair and
-commit the new complete source metadata and `PublicationSeq = h`.
+terminal, verify exact payload/IDs/counts, then atomically compare the current pair and the pending delta (its operation revision) and
+commit `PublicationSeq = h` with the captured wanted revision; a source edited after capture is the next delta ([CONTROL step 8](../../search-control-redb/FUNCTIONS.md#w3c-table-layouts-and-delta-lifecycle)).
 Healthy acceptance uses the already-accepted guarded predecessor and the changed source's sealed current-point
 root, exact close/body/name insert pages, membership/ScopeSetId/locator bindings, bounded index-page deltas at
 `h` and checked fixed-size count/header deltas, as the
@@ -367,7 +370,7 @@ that automatic stop/recovery path.
 
 A committed view uses a persistent lock file
 `views/<PhysicalGenerationId>/<PublicationSeq>.lock`, created and file/directory-flushed before the CONTROL
-current-pointer commit. Readers never create view files. To pin `(p,g)`, a reader takes a short CONTROL read
+current-pointer commit; creation, pinning and cleanup follow the [view lock files](../../search-runtime/search-runtime-owner/FUNCTIONS.md#view-lock-files) rule (a reader creates a file only when its current pair predates that rule). To pin `(p,g)`, a reader takes a short CONTROL read
 transaction and captures the exact current pair plus bounded immutable header: physical/vector profiles,
 publication counts and requested as-of-open summary observations. It opens the existing view file and takes a
 shared OS lock, then uses a fresh CONTROL transaction to verify that `p` remains current and `g >= floor[p]`.

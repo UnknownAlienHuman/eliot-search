@@ -24,8 +24,8 @@ by whichever lands first.
 | Piece | W3d | W4 adds | W5 adds |
 |---|---|---|---|
 | Request input | `input` frames, `query`/`literal` staging, `{ref}` inputs, paged scope lists | `scope` selector pages (`All`/`Pages`/`Empty`) | none |
-| Query windows | bounded UTF-8 windows with exact byte ranges, lazy openers | none | token-safe E5 windows, one encoded vector per window |
-| Nomination RPC | body lexical lane via `QueryBatchPoints`, candidate buckets, splitting, Scroll leaves | `QueryPointGroups` (document mode), name lexical lane, catalogue lookup lane, `source_location` items | semantic body and name lanes, passage-level excerpt choice |
+| Query windows | the [window rule](#query-window-rule): 4096-byte windows with exact byte ranges, lazy openers | none | the 512-token cut, one encoded vector per window |
+| Nomination RPC | body lexical lane via `QueryBatchPoints`, candidate buckets (adds the `candidate_bucket` payload, bridge token `bucket1`), splitting, Scroll leaves | `QueryPointGroups` (document mode), name lexical lane, catalogue lookup lane, `source_location` items | semantic body and name lanes, passage-level excerpt choice |
 | Fusion | single lane order (lexical body); append-only | RRF over body/name lanes; catalogue matches first; class preference; per-page diversity | RRF over four lanes; `signals` |
 | Pages | `page_size` (u32), `has_more`, `progress` without `semantic` | none | `progress.semantic` from CONTROL counters |
 | Session | `Open` after `Close` allowed in one child (persistent child; see the [MCP recipe](../../../bins/eliot-search-mcp/FUNCTIONS.md#persistent-query-child)) | none | model stays loaded between windows |
@@ -43,8 +43,9 @@ Selected session frames (same tags as the legacy ones below; fields not shown ar
 {"type":"close","request_id":3}
 ```
 
-`remaining_ms` and `ttl_ms` have no maximum (caller-chosen deadlines; `ttl_ms` default 120000). `page_size` is u32
-with default 16. Open is accepted again after Close or expiry in the same child (one window at a time); the child
+`remaining_ms` has no maximum. `ttl_ms` is the window's lifetime counted from accepted Open, never renewed by
+Continue/Expand: default 120000 when omitted, any `u64 >= 1` accepted, no maximum. There is no separate idle expiry.
+`page_size` is u32 with default 16. Open is accepted again after Close or expiry in the same child (one window at a time); the child
 ends on stdin EOF. `Continue` runs discovery until the page fills, the frontier is exhausted or the caller's
 `remaining_ms` ends; the page then carries `progress` and `has_more`, and an unfinished frontier remains resumable.
 The page shape is in the [protocol recipe](../../search-provider-protocol/FUNCTIONS.md#selected-wire-cutover).
@@ -61,19 +62,56 @@ without a cleanup protocol. Residue (power loss, kill of the whole tree before t
 at the next child start: every `q-*.redb` in the directory that can be opened exclusively is deleted, a held one
 belongs to a live process and is left alone. No age rule applies (lifetimes have no maximum). Spooled data is
 never needed after the owning process exits: windows do not survive it. Staged request input lives in the same
-file. A window's spool cannot be adopted by another process.
+file. A window's spool cannot be adopted by another process. A one-shot `Query`, `RawExact` or `DecodedUtf8` that
+stages input or keeps frontier/KMP state uses the same file layout, created at admission and deleted on close.
+
+<a id="spool-tables"></a>
+### Spool tables
+
+W3d creates these redb tables; W4 and W5 add only new lane codes and rows, never a second store. Keys are tuples
+of redb fixed-width types; values marked JSON are `serde_json` bytes of private structs with exactly the listed
+fields (they never leave the child, so they have no version field: the file dies with its window).
+
+| Table | Key | Value | Writer |
+|---|---|---|---|
+| `meta` | `&str`: `request`, `view`, `profile`, `counters`, `cursor` | JSON: the validated request (staged markers resolved to field codes); the pinned `{namespace, publication_seq, generation}`; the captured profile id (W5); `{windows_opened, pages_opened, query_eof, scope_eof, next_task, next_result}`; `{committed_index}` | W3d |
+| `staged_input` | `(u8 field, u64 seq)`; field 1 query, 2 literal, 3 scope.collections, 4 scope.collection_ids, 5 scope.path_prefixes, 6 scope.source_ids | the chunk: UTF-8 text bytes, or a JSON string array | W3d |
+| `query_windows` | `u64` window ordinal | JSON `{byte_start, byte_end}` (exact query-byte range); W5 adds `vector` (`&[u8]`, little-endian f32) in `query_vectors` keyed the same | W3d, W5 |
+| `selector_pages` | `u64` page ordinal | JSON `{"form": "all"}` (W3d, and W4 for a proven `All`), `{"form": "sets", "scope_set_ids": [u64], "locator_prefix": string or null}` or `{"form": "source_keys", "source_keys": [hex64]}` (W4) | W3d, W4 |
+| `pairs` | `(u64 window, u64 page)` | `u8`: 0 scheduled, 1 root nomination done | W3d |
+| `tasks` | `u64` FIFO sequence | JSON `{"kind": "root"\|"bucket"\|"probe"\|"scroll", "window", "page", "lane", "lo", "hi", "after": hex32 or null}` | W3d |
+| `seen_points` | `(u8 lane, [u8; 16] point id)` | `()` | W3d |
+| `seen_results` | `(u8 kind, &[u8] id)`: kind 1 passage (16-byte body point id), 2 document (32-byte `source_key`: namespace ‖ source bytes) | `()` | W3d, W4 |
+| `seen_locations` | `([u8; 32] source_key, [u8; 32] BLAKE3 of the membership's `(CollectionId, relative path)` binding)` | `()`; the `(source_key, membership)` deduplication of catalogue `source_location` items | W4 |
+| `deferred` | `([u8; 32] source_key, u64 seq)` | the same JSON as `results` (diversity queue) | W3d |
+| `results` | `u64` emitted index | JSON `{"point_id": hex32 or null, "source_key": hex64, "lanes": [{"lane", "rank"}], "window", "page", "location": membership hash or null}`; the [evidence row](../search-candidate-validator/FUNCTIONS.md#shared-point-evidence-and-name-origins-w4w5) is resolved when the page is emitted, never copied here | W3d |
+| `exact_pattern` | `u64` page | up to 65536 literal bytes (page `n` holds bytes `[65536 n, 65536 (n + 1))`) | W3d |
+| `exact_prefix` | `u64` page | up to 8192 little-endian `u64` KMP prefix lengths (entries `[8192 n, 8192 (n + 1))`) | W3d |
+
+Lane codes (`u8`): 1 lexical body (W3d), 2 lexical name (W4), 3 catalogue lookup, unranked (W4), 4 semantic body
+(W5), 5 semantic name (W5). `lo`/`hi` are inclusive `candidate_bucket` bounds (`u32`); `after` is the Scroll offset
+point id. Each work step commits its consumed task, new tasks, `seen_*` rows and `results` rows in one write
+transaction; `cursor.committed_index` advances only after the page's complete flush.
 
 ### Open, query windows and selection
 
-At Open, pin the published view and validated selection, capture one compatible model profile, and stage the
-query through the protocol's [`input` frames or `{ref}` inputs](../../search-provider-protocol/FUNCTIONS.md#selected-wire-cutover). Selection compilation belongs to the
+At Open, pin the published view and validated selection, capture the view's model profile when W5 has one, and
+stage the query through the protocol's [`input` frames or `{ref}` inputs](../../search-provider-protocol/FUNCTIONS.md#selected-wire-cutover). Selection compilation belongs to the
 [scope owner](../search-access/FUNCTIONS.md#bounded-scope-compilation), whose result is exactly `Empty`, `All`
-or `Pages`. Lazily split query UTF-8 into bounded windows, preferring line/word boundaries and splitting at
-scalar/token boundaries when needed. E5 counts `query: ` and special tokens inside its 512-token model input;
-never truncate the tail. The same text windows feed lexical lanes and record exact query-byte ranges. Covering
-every byte is not semantic equivalence to an unbounded whole-query embedding: relations across windows may be
-lost. Chunking/overlap changes are explicit profile changes, justified by the connected retrieval workload, not
-a hidden first-window shortcut.
+or `Pages`.
+
+<a id="query-window-rule"></a>
+**Query windows (W3d rule).** Lazily split the staged query into consecutive windows that cover every byte once,
+in order, without overlap. A window ends at the last `
+` within 4096 UTF-8 bytes of its start, else at the end of
+the last Unicode whitespace run within that bound, else at the last scalar boundary within it; the final window
+ends at the query's end. 4096 bytes is the window default (one BM25 text query of today's bridge size), not a query
+limit. Each window is one lexical query and records its exact `[byte_start, byte_end)`. **W5 change:** when the
+view has a semantic profile, a window also ends where `query: ` plus the window would exceed the profile's
+512-token input (counted with that profile's tokenizer, special tokens included), whichever cut comes first; both
+lanes then use the same windows. Covering every byte is not semantic equivalence to an unbounded whole-query
+embedding: relations across windows may be lost. A window-rule change is an explicit profile change, not a hidden
+first-window shortcut.
 
 Known empty selection is a terminal special case after envelope/selection validation: return complete empty,
 `has_more=false`, query coverage not applicable and vacuously complete nomination coverage. Create no query
@@ -84,7 +122,11 @@ expand into every `scope_set_id`. `Pages` schedules the exact bounded selectors 
 
 ### Ranked nominations and document diversity
 
-For passage mode, one bounded `QueryBatchPoints` returns independent body lexical/semantic lists with limit `B`.
+For passage mode in W3d, each `(window, page, bucket)` task is one lexical-body point query (lane 1) with limit
+`B`; tasks share a `QueryBatchPoints` RPC when they fit. W5 adds the semantic body list for the same task to the
+same batch, and W4 adds the name lane.
+`B` is `BackendLimits.max_hits` ([model.rs](../../search-index-qdrant/search-qdrant-bridge/src/model.rs); default 64, the value of
+today's `MAX_HITS`), the nomination work unit of one lane call, never a result cap.
 Fuse body lanes by body-unit point ID. Name lanes fuse by `source_key`: a name nomination of a source that already has a passage in the batch is absorbed as a `signals` entry on that passage, and a name-only source becomes a `source_location` item (never a fabricated passage). Exact catalogue path/basename/prefix matches precede every fused entry of the first batch ([placement](../README.md#placement)).
 For document mode, request each active lane through `QueryPointGroups` with `group_by=source_key`, `group_size=1`
 and `limit=B`. This nominates distinct sources before truncation: taking B units and then deduplicating can let
@@ -95,7 +137,7 @@ is a nomination primitive, not a pagination API.
 
 The one private result combiner uses `score(key) = Σ 1 / (2 + rank0)` with unit lane weights. Document ranks are
 the original group-list positions; passage ranks are original point-list positions. Preserve lane/rank/query
-window/selector page as provenance. Apply `primary=1`, `documentation=0.65`, `vendor=0.35` once after fusion,
+window/selector page as provenance. Apply `primary=1`, `documentation=0.65`, `vendor=0.35` (W11: `history=0.65`) once after fusion,
 using the highest-preference membership that actually satisfies the full request. Sort within that batch by
 adjusted score and stable result identity. Do not compact ranks after validation or combine group ranks and
 point ranks into one lane. This only fuses donor-ranked lists; it does not implement BM25 or vector scoring.
@@ -136,15 +178,28 @@ pair received its root nomination. Merely staging bytes/IDs is not nomination co
 separate from semantic vector coverage and approximate frontier exhaustion. Complete input nomination still
 does not mean all relevant candidates were found.
 
-A bucket task `(query_window, selector_page, [lo, hi])` applies that exact selector, pinned validity and lane kind
-plus `candidate_bucket ∈ [lo, hi]`. After a full lane, split at `mid = lo + (hi - lo) / 2`, enqueue `[lo, mid]`
+<a id="candidate-filter"></a>
+A bucket task `(query_window, selector_page, [lo, hi])` applies the candidate filter: the selector, the pinned
+validity and lane kind, and `candidate_bucket ∈ [lo, hi]`. The pinned validity depends on the pinned physical
+generation's profile ([tokens](../../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#physical-profile-identity)):
+with `validity1` it is `valid_from <= g` and (`valid_to` absent or `valid_to > g`) for the pinned publication `g`;
+without `validity1` (complete-generation collections) the collection holds exactly the pinned publication's points,
+so there is no validity condition. The lane kind is `kind = "body"` (lane 1) or `"name"` (lane 2) when the profile has
+`kind` (`validity1` or `scope1`); a profile with neither has only body points and no kind condition. `idf.corpus` is
+the validity and kind part of this filter, and stays unset when both are absent. The root task covers `[0, 4294967295]`. After a full lane, split at `mid = lo + (hi - lo) / 2`, enqueue `[lo, mid]`
 and `[mid + 1, hi]`, including when every returned result was already in the disk-backed seen set. At a saturated
 singleton, page Qdrant Scroll by point ID under the same filters until `next_page_offset` is null. Append unseen
 identities as explicitly unscored frontier exploration with a display ordinal. Scroll handles that bucket's hash
 collisions; it is not a mandatory whole-collection walk on Open. Neither grouping nor ANN underfill proves absence.
 
 `candidate_bucket` is the unsigned big-endian integer from the first four bytes of BLAKE3 over the full stable
-16-byte point ID, stored as an indexed Qdrant integer. Raw point-ID prefixes share a generation and are not a
+16-byte point ID, stored as an indexed Qdrant integer. W3d adds it as the bridge profile token `bucket1`: the bridge
+codec computes it from `PointInput.id` for every point of a `bucket1` generation (no new `PointInput` field) and
+creates its `range=true` integer index before publication; an existing generation without `bucket1` is rebuilt by the
+next Index through the complete-generation route. W3d works on either publisher. A query pinned to a generation
+without `bucket1` cannot split buckets: it runs only the root task of each `(window, page)` pair, and once those
+batches are emitted reports `has_more: false` and `progress.frontier: "exhausted"` (approximate nomination ended,
+never an absence claim); continuation beyond the root batches starts working after the next Index. Raw point-ID prefixes share a generation and are not a
 partition key. Qdrant's [range filter](https://qdrant.tech/documentation/search/filtering/#range) and
 [ID-keyset Scroll](https://qdrant.tech/documentation/manage-data/points/) supply these operations. Bucket and
 selector restrictions belong only in the candidate filter. Lexical `idf.corpus` always uses the same physical
@@ -163,15 +218,15 @@ substitute for another lane's results. Grouped requests remain independent `Quer
 their returned group ranks.
 
 Persist descriptor/opening cursors, pair ranges, bucket/probe FIFO, seen point and result keys, deferred diversity
-entries, append-only result/evidence spool and Scroll offsets in one private per-session temporary redb store
-outside the data root/source/object namespaces. Commit consumed work and its output/children atomically before
+entries, append-only result spool and Scroll offsets in the window's [spool tables](#spool-tables). Commit consumed work and its output/children atomically before
 advancing a visible page cursor. State-write failure must not consume undisclosed nominations. Deadline,
 cancellation or a caller work budget pauses with pending work intact; Continue resumes it. `has_more` means
 stored undelivered output or pending input/pair/bucket/probe work, not a promise of another match. Only when
 all input pairs and their frontier work finish is approximate nomination exhaustion reported. Exact/inventory
 traversal retain their independent exhaustive routes. The temporary state does not survive session/process exit.
-Use one private `ExclusiveWriter` database and default durable commits for bounded work batches, not one
-transaction per result. No reopen/recovery journal or cross-process registry is needed; unlimited non-durable
+The store is the window's spool file (one per window, [above](#spool-location-and-cleanup)), opened as one redb
+database in redb's default `ConcurrencyMode::ExclusiveWriter`, with default durable commits for bounded work batches,
+not one transaction per result. No reopen/recovery journal or cross-process registry is needed; unlimited non-durable
 commits are not selected because the donor retains unpersisted bookkeeping.
 
 Keep passage nominations deferred by per-page diversity in a disk queue. The default target of two passages per
@@ -255,7 +310,11 @@ advances its visible cursor. A standalone exact Read ref remains usable without 
 
 Expand requires explicit before_bytes and after_bytes and an already emitted (window_id, item_index) in this
 same child. The returned `before` and `after` ranges end at the anchor's start and begin at its end,
-respectively. The requested neighborhood, including the already delivered anchor, is at most 65536 bytes.
+respectively. Until W3d the requested neighborhood, including the already delivered anchor, is at most 65536
+bytes (`MAX_EXPANSION_BYTES`). W3d deletes that constant: `before_bytes`/`after_bytes` have no maximum and the only
+bound is one reply frame (`MAX_FRAME_BYTES`). A neighborhood whose reply does not fit fails with the existing
+`WINDOW_EXPANSION_LIMIT` (its trigger becomes "the reply does not fit one frame"); a range of any size is read with
+[Read](../README.md#next-slice-direct-retained-read) on the item's `read_ref`, which pages.
 Underflow/out-of-range or UTF-8 scalar-splitting endpoints are refused, not silently clipped/normalized.
 Search/DecodedUtf8 context uses the actual saved UTF-8 representation and verified Source with the supported
 identity map; Raw uses verified Source bytes and returns hex. Original refs/ranges/text must still match.

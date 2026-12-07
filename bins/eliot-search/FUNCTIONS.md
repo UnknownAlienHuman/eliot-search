@@ -46,39 +46,50 @@ poller election. This one-bare-Index-child-per-iteration loop remains the curren
 
 W8 adds one on-demand owner per data root for automatic CLI/MCP freshness. The worker is an internal background
 mode of the existing `eliot-searchd` executable, not a new public CLI command, socket, RPC service or supervisor
-platform. W8 adds `worker/` to the allowed root layout. CLI and MCP launch it on demand while holding their
-shared root admission. `worker/start.lock`
-serializes launch; the worker owns exclusive `worker/owner.lock` for its entire lifetime, including idle periods.
-A concurrent launcher checks that owner lock under the shared root and exits if another incarnation owns it; it
-never attaches to or inherits the winner's pipes. These locks are distinct from W3's `writer.lock` and Qdrant's
+platform. W8 adds `worker/` to the allowed root layout. The CLI itself never opens the root or spawns the worker:
+the `eliot-searchd` child of an Index, Search, window Open or `watch` status call launches it while that child
+holds its root guard ([the one launch rule](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#who-launches-the-worker)).
+`worker/start.lock` serializes launch; the worker owns exclusive `worker/owner.lock` for its entire lifetime,
+including idle periods. A launcher that finds `owner.lock` held returns `Running` without spawning; it never
+attaches to or inherits the running worker's pipes. These locks are distinct from W3's `writer.lock` and Qdrant's
 `qdrant/start.lock`.
 
-The worker keeps durable pending preparation/desired state in existing CONTROL and uses a bounded in-memory
-queue plus periodic reconcile; queue pressure defers work in CONTROL rather than refusing corpus members. It
-takes the shared root lock only for a real reconcile/write batch and releases it while idle; W3's writer lock
-serializes those publication effects. There is no active-client registry. The worker remains available after the
-initiating command exits until explicitly stopped or stopped by maintenance.
+The worker reconciles by running the existing bare-Index path (`index_sources`) over the stored admissions every
+`[worker] interval_ms`, using the existing CONTROL desired-state and pending-preparation rows; it adds no queue or
+second store. Every interval it runs a has-work check under the shared root without writer.lock. It takes
+writer.lock only for a real batch or for one short status write, and holds nothing while idle
+([worker loop](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#w5w8-worker-lifetime-and-stopped-root-maintenance)). There is
+no active-client registry. The worker remains available after the initiating command exits until explicitly
+stopped or stopped by maintenance.
 One-shot CLI work stays cold-started; MCP reuses its existing persistent query worker for warm query-model use.
 W5 owns model/profile identity and reuse; do not add a separate common model service.
 
 ### W8 watch client cutover
 
 After W8, `watch` ensures that the root-owned worker exists, then waits for or observes progress from that same
-worker through existing root-owner/CONTROL state. It must not spawn a bare-Index child per interval or run an
+worker through existing root-owner/CONTROL state. Concretely, every `--interval-ms N` (default 30000) it runs
+one owned child, `eliot-searchd --worker-status --data-root ROOT [--config-file PATH] [--qdrant-url URL]`, keeping
+today's per-child 120-second budget, stream capture and Ctrl-C handling in app/watch.rs. That child launches the
+worker if needed and prints one status line
+([format](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#worker-status)). `watch` prints the line
+whenever it differs from the previous one. Here `--interval-ms` is only the polling period of this foreground
+client; the worker's own reconcile interval is the `[worker] interval_ms` setting. It must not spawn a bare-Index child per interval or run an
 independent reconcile loop, even when another CLI/MCP client already started the worker. Ctrl-C stops the
 foreground watch client's wait and returns its signal status; it does not terminate the shared worker. The worker
-continues under its root-owner lifetime until a supported explicit stop or stopped-root maintenance. If the
-planned `stop-backend` operation exposes that stop, it uses the same stopped-root sequence below: acquire the
-exclusive root, write the current incarnation-bound stop marker, wait for verified worker exit and
-`worker/owner.lock` release, then stop only the verified owned Qdrant process. Do not add a worker-specific
-socket, control transport, or direct process-kill path.
+continues under its root-owner lifetime until a supported explicit stop or stopped-root maintenance. Do not add a
+worker-specific socket, control transport, or direct process-kill path.
 
-Stopped-root maintenance first acquires the exclusive root lock, then writes a stop request bound to the current
-worker incarnation. An idle worker can observe it without acquiring the root lock. Maintenance waits for verified
-worker exit and `worker/owner.lock` release before stopping only a verified ELIOT-owned Qdrant process.
-There is no inverse lock order. A dead/stale owner marker is not proof of process exit; process identity and
-lock release are checked before reusing root/backend state. Until W8 lands, there is no client-triggered
-persistent worker; the only periodic refresh loop is the manually started foreground `watch` command.
+`stop-backend` and every other stopped-root maintenance command stop the worker by the
+[one stop sequence](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#maintenance-stop-sequence):
+1. pre-signal: write the incarnation-bound stop marker without the root lock, so a worker in a long batch cancels;
+2. acquire the exclusive root;
+3. re-signal a worker that started in between;
+4. wait for verified worker exit and `worker/owner.lock` release;
+5. only then touch stores or stop the verified owned Qdrant process.
+
+There is no inverse lock order. A dead/stale owner marker is not proof of process exit; process identity and lock
+release are checked before reusing root/backend state. Until W8 lands, there is no client-triggered persistent
+worker; the only periodic refresh loop is the manually started foreground `watch` command.
 
 ## Syntax
 
@@ -91,7 +102,8 @@ persistent worker; the only periodic refresh loop is the manually started foregr
 
 These lines document current argv, where ranked operations require `--qdrant-url`. W2 allows it to be omitted
 for the root-managed packaged endpoint; an explicit URL remains operator-owned connect-or-error with no
-managed-server fallback. `stop-backend` is a planned W2 operation, not a current CLI command.
+managed-server fallback. `stop-backend` is a planned W2 operation, not a current CLI command; its argv, sequence
+and output are in the [root owner](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#stop-backend-w2).
 
 The CLI forwards --file as the daemon's native --source-file argument. Root settings keep their existing precedence and native path handling. It does not open the root or source file itself.
 
@@ -105,14 +117,17 @@ document; `--source-info` applies to `search`/`exact` only.
 | Command | Slice | Shape |
 |---|---|---|
 | `eliot-search read REF (--range START END \| --lines FIRST LAST)... [REF ...]` | W1 | [Read contract](../../crates/search-query/README.md#first-public-contract); exit 0 / 3 as defined there |
-| `eliot-search search --query TEXT [--limit N] [--documents] [--collection NAME]... [--collection-id UUID]... [--path-prefix DIR]... [--class primary\|documentation\|vendor]... [--query-file PATH\|-] [--source-info]` | W3d/W4 | `--limit` is the first page size (default 10, no maximum after W3d); `--query-file` streams the file as staged input; repeated scope flags add entries and cannot spell an empty list; `--query` and `--query-file` are mutually exclusive |
+| `eliot-search search --query TEXT [--limit N] [--documents] [--collection NAME]... [--collection-id UUID]... [--path-prefix DIR]... [--class primary\|documentation\|vendor\|history]... [--query-file PATH\|-] [--source-info]` | W3d/W4 | `--limit` is the first page size (default 10, no maximum after W3d); `--query-file` streams the file as staged input; repeated scope flags add entries and cannot spell an empty list; `--query` and `--query-file` are mutually exclusive |
 | `eliot-search exact ... [--literal-file PATH\|-] [--collection NAME]... [--collection-id UUID]...` | W3d/W4 | same staging and scope flags |
 | `eliot-search inspect (--path P [--collection NAME] \| --ref REF [--range S E \| --lines A B] \| --scope) [--include TOKEN]... [--view NS:SEQ] [--page-size N] [--after C]` | W6 | [Inspect shape](../../crates/search-query/README.md#inspect); `--scope` takes the same scope flags as `search`; prints `view` as `NS:SEQ` echo input |
 | `eliot-search follow (--ref REF --link N \| --ref REF --range S E \| --commit REF) [--relation KIND]... [--direction in\|out] [--view NS:SEQ] [--page-size N] [--after C]` | W6/W10/W11 | [Follow shape](../../crates/search-query/README.md#follow) |
 | `eliot-search collection add NAME PATH \| rename OLD NEW \| remove NAME \| list` | W4 | defined by the [source recipe](../../crates/search-source/README.md#catalogue-collections-and-source-outcomes); `search` and `inspect` only reference names |
+| `eliot-search history add COLLECTION PATH \| remove COLLECTION PATH \| list` | W11 | defined by the [history recipe](../../crates/search-source/README.md#history-acquisition) |
+| `eliot-search prepare-source --source-id UUID [--unit N] [--structural-profile N] [--extraction-profile N] [--relation-profile N] [--retry]` | W6/W7/W9/W10 | profile ids and `--retry` as the [preparation recipe](../../crates/search-prep/README.md#settings-fields) defines; the daemon form `eliot-searchd --prepare-source` takes the same flags |
 
 Exit codes: 0 complete; 2 failure or local rejection (existing); 3 an unfinished page or per-item outcome that is
-not complete (`unavailable`, `invalid_range`, `next` present, `ambiguous`, `not_found`); 130 Ctrl-C.
+not complete (`partial`, `unavailable`, `invalid_range`, `next` present, `ambiguous`, `not_found`); 124 deadline
+(existing); 130 Ctrl-C. `read` argv parsing is in the [Read contract](../../crates/search-query/README.md#cli-read-parsing).
 
 **Name clash resolved.** The existing root operator command `inspect-data-root` (`RootCommand::Inspect`, argv
 `--inspect-data-root`, [app.rs](src/app.rs)) is unrelated to content `inspect`. Rename the enum variant to

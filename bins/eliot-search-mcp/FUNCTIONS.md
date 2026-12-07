@@ -33,7 +33,7 @@ listener, negotiation layer or host configuration writer is installed.
   preflight and by the core request validator. The same bound applies to
   the nested window Raw/DecodedUtf8 selections.
 - eliot_window_open: query in the existing WindowQuery mode/request shape,
-  page_size (default 16, 1..64), ttl_ms (default/max 120000), timeout_ms and
+  page_size (default 16, 1..64 until W3d), ttl_ms (default/max 120000 until W3d), timeout_ms and
   include_source_info.
 - eliot_window_continue: window_handle, page_size and timeout_ms.
 - eliot_window_expand: window_handle, item_index, explicit before_bytes and
@@ -75,6 +75,12 @@ registry.
 Names are fixed; schemas are closed objects. `timeout_ms` is the caller's deadline (default 120000, no maximum
 after W3d; today at most 120000). Search/Exact bounds above stay current until their slice lands.
 
+**W3d widening in [server.rs](src/server.rs).** `SearchArgs.limit`, `ExactArgs.limit`, `OpenArgs.page_size` and
+`ContinueArgs.page_size` become `u32` with `#[schemars(range(min = 1))]` (no maximum); `default_limit() -> u32` stays
+5 and `default_page() -> u32` stays 16. `ExpandArgs.item_index` becomes `u64`. `ttl_ms` and every `timeout_ms` keep
+`u64` and lose `max = 120_000`; `budget` drops its `MAX_REMAINING_MS` check and `default_ttl()` returns 120000
+directly. The MCP `limit` maps to the frame `page_size` of the first page.
+
 | Tool | Slice | Input |
 |---|---|---|
 | `eliot_search` | W3d/W4 | `{"query": string \| "query_ref": Target, "mode"?: "passages"\|"documents", "scope"?: {"collections"?: [name], "collection_ids"?: [uuid], "path_prefixes"?: [dir], "classes"?: [class]}, "limit"?: u32 (default 5, no maximum), "timeout_ms"?, "include_source_info"?}`. Exactly one of `query`/`query_ref`; an empty list inside `scope` means Empty. `limit` is the first page size; further pages use `eliot_window_*` |
@@ -91,7 +97,7 @@ Example `eliot_inspect` call and `eliot_follow` call:
 ```
 
 `query_ref`/`literal_ref` are Read targets resolved by the daemon through the retained reader and staged into the
-request pages; the outer 16 MiB RPC cap is unchanged and does not limit them. Results carry `read_ref` fields
+request pages, so the per-message RPC bound below does not limit them. Results carry `read_ref` fields
 that go straight into `eliot_read`/`eliot_inspect`/`eliot_follow`.
 
 <a id="read-ref-rendering"></a>
@@ -126,7 +132,7 @@ returned, so an embedding model would be cold-loaded per call. W5 keeps one chil
 | Exit / restart | If the child exits while idle, the next call discovers it (`ChildExited`) before sending and spawns a new one. If it exits during a request the call returns a typed failure (`MCP_QUERY_CHILD_EXITED`) with the SDK's normal cleanup; the request is not replayed, an open window's handle becomes invalid, and the next call starts a fresh child |
 | Shutdown | stdin EOF, `shutdown` or RPC teardown run the existing cancel → finish → reap path; an idle child ends with the MCP process. No idle timer, no maximum lifetime |
 | Concurrency until W3a | The single `Semaphore(1)` admission permit (`MCP_ROOT_BUSY`) is unchanged: it is held for the whole call, so at most one child is ever in use and one child suffices. One-shot Exact/Read/Inspect/Follow keep short-lived children (no model) under the same permit |
-| After W3a | Admission becomes shared for reads. Keep a free list of idle persistent children: a call takes one or spawns another, and returns it afterwards; each extra child loads the model once. Writer/maintenance conflicts still return `MCP_ROOT_BUSY` |
+| After W3a | Admission becomes shared for reads. W3a deletes the `admission` `Semaphore::new(1)` (server.rs:500) and its permits. It replaces the single `eliot-mcp-query` thread and its `sync_channel(1)` (server.rs:502-516) with one joinable `std::thread` per one-shot call, which builds its own QueryClient/child exactly as a job does today and is joined before the tool result. Windows keep their own owner. Once W5 lands, keep a free list of idle persistent children for Search: a call takes one or spawns another, and returns it afterwards; each extra child loads the model once. A daemon `ROOT_BUSY` (exclusive maintenance holds the root) is returned as `MCP_ROOT_BUSY` |
 
 Touchpoints: the query worker loop and `one_shot` in [server.rs](src/server.rs) (replace the per-job
 `QueryClient::new()` for Search with the free list), `OwnedQuerySession` in the client, daemon `--session-stdio`
@@ -255,21 +261,21 @@ recipe does not claim those gates or installed client configurations passed.
 
 ## Automatic freshness (planned W8)
 
-On a rooted MCP operation, W8 ensures one internal background mode of the same `eliot-searchd` executable is
-running while the caller holds shared root admission. `worker/start.lock` serializes launch; the worker owns
-exclusive `worker/owner.lock` for its full lifetime, including idle periods. Concurrent CLI/MCP launchers check
-that owner lock and exit if another incarnation owns it; they never attach to or inherit its pipes. This is
-distinct from W3's `writer.lock` and W2's `qdrant/start.lock`, and adds no MCP tool, public daemon command,
-socket or supervisor platform.
+On a rooted MCP operation (Search or window Open), the operation's `eliot-searchd` child ensures one internal
+background mode of the same executable is running, while that child holds its root guard. The MCP process itself
+never opens the root or spawns the worker ([the one launch rule](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#who-launches-the-worker)).
+`worker/start.lock` serializes launch; the worker owns exclusive `worker/owner.lock` for its full lifetime,
+including idle periods. A launcher that finds it held returns without spawning and never attaches to or inherits
+its pipes. This is distinct from W3's `writer.lock` and W2's `qdrant/start.lock`, and adds no MCP tool, public
+daemon command, socket or supervisor platform.
 
-The worker persists preparation/desired work in existing CONTROL, uses a bounded in-memory queue and periodic
-reconcile; queue pressure defers work in CONTROL rather than refusing corpus members. It holds the shared root
-only while applying a real batch and releases the root while idle; `worker/owner.lock` prevents a second poller.
-No active-client registry is required. It stays available after the
-initiating MCP call or connection exits until explicit stop or stopped-root maintenance. Maintenance acquires
-the exclusive root first, writes a stop request bound to this worker incarnation (which an idle worker can read
-without root access), then waits for verified process exit and lock release before stopping a verified owned
-Qdrant process. See the [central W8 contract](../../docs/implementation/README.md#w8) and
+The worker runs the existing bare-Index path over the stored admissions on its interval, holding the shared root
+and writer lock only for a real batch (a has-work check runs under the shared root alone);
+`worker/owner.lock` prevents a second poller. No active-client registry is
+required. It stays available after the initiating MCP call or connection exits until explicit stop or stopped-root
+maintenance, which follows the [one stop sequence](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#maintenance-stop-sequence):
+pre-signal without the root lock, exclusive root, re-signal, verified exit and lock release, then stores or the
+verified owned Qdrant process. See the [central W8 contract](../../docs/implementation/README.md#w8) and
 [CLI owner recipe](../eliot-search/FUNCTIONS.md#root-owned-freshness-worker).
 
 W5 reuses the loaded embedding runtime in the root worker for corpus work and in the

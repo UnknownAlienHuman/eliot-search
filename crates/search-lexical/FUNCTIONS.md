@@ -61,8 +61,10 @@ index residency. An incompatible physical-profile change creates a fresh never-r
 collection is never reinterpreted. W5's compatible additive named-vector slots use the bridge's explicit
 `CreateVectorName` operation and leave the existing text profile intact.
 
-Stage 2 indexes only `retrieval_text`. W4 adds `name_text` on `name` points (W10 also on `relation` points), plus `kind`, `scope_set_id` and
-`candidate_bucket` fields. These belong to the physical profile/readback. Do not append name metadata to body
+Stage 2 indexes only `retrieval_text`. W4 adds `name_text` on `name` points (W10 also on `relation` points) and
+`scope_set_id`; W3c adds validity; `kind` and `source_key` come with whichever of W3c or W4 lands first; W3d adds
+`candidate_bucket` (bridge
+[tokens](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#physical-profile-identity)). These belong to the physical profile/readback. Do not append name metadata to body
 text or silently claim that a legacy unit-only collection supports name search.
 
 ### Stage 3A resource profile
@@ -226,10 +228,12 @@ and is configurable per build (changing one is a fresh generation of the affecte
 | `name_window_bytes` | 4096 | A metadata field value, heading label, symbol name or relation name longer than this is cut into consecutive windows of at most this many UTF-8 bytes. Each cut is at a scalar boundary, preferring (within the last 256 bytes of the window) a boundary after a non-alphanumeric byte so Code-tokenizer tokens are not split; no overlap, no gap, no dropped tail. Every window is its own `name` point with exact field/range binding, so concatenating the windows reproduces the field |
 | `point_batch` (B) | 128 points per InsertOnly call | The bridge's `MAX_PAGE_POINTS` today; the call is also limited by its request-byte page. Work is split into batches of B and every batch is `wait=true`; B bounds one request, never the number of points |
 
-`relation` points: one point per RELATION record ([codec 2](../search-prep/README.md#prepared-codec-2)) whose
-`target_name` resolves to text; `name_text` is the target name, followed on a new line by the `target_qualified`
-value when present (a field boundary, not an alias). A relation name over `name_window_bytes` is windowed like any
+`relation` points: one point per RELATION record ([codec 2](../search-prep/README.md#prepared-codec-2)).
+`name_text` by kind: code kinds 1–5 use the target name, followed on a new line by the `target_qualified` value when
+present (a field boundary, not an alias); kind 6 `citation` and kind 7 `commit` use `target_path` (the cited or
+changed path; never the `read_ref` or blob id, which are opaque digests). Each LINK record also becomes one
+`relation` point (`relation_kind` `link`) whose `name_text` is the parsed destination. A relation name over `name_window_bytes` is windowed like any
 name. The point's evidence is the RELATION record (origin range, kind, coverage), never `name_text`: a hit is a lead
 to the use site, labelled `name_resolved`, `graph_resolved` or `unbound`. `unbound` records are projected too and
-stay marked. Relation names stay out of body text for the same TF reason as file names. An empty target name
-produces no point.
+stay marked. Relation names stay out of body text for the same TF reason as file names. A record whose name text
+is empty still produces its point with an empty `name_text`: Follow and incoming counts need every relation.

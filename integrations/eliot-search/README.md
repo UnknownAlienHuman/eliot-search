@@ -81,11 +81,15 @@ PATH or the working directory. Real hashes come from the builder, not from this 
   "version": 1,
   "components": [
     { "name": "qdrant", "file": "qdrant.exe", "version": "1.20.0", "sha256": "<64 lowercase hex>" },
-    { "name": "pdfium", "file": "pdfium.dll", "version": "<release id>", "sha256": "<64 lowercase hex>" },
+    { "name": "pdfium", "file": "pdfium.dll", "version": "<pdfium-binaries release tag>", "sha256": "<64 lowercase hex>" },
+    { "name": "onnxruntime", "file": "onnxruntime.dll", "version": "<ProductVersion, at least 1.24>", "sha256": "<64 lowercase hex>" },
     { "name": "embedding-model", "dir": "models/multilingual-e5-small",
       "repo": "intfloat/multilingual-e5-small", "revision": "<40 hex git revision>",
       "files": [ { "path": "onnx/model.onnx", "sha256": "<64 hex>" },
-                 { "path": "tokenizer.json", "sha256": "<64 hex>" } ] }
+                 { "path": "tokenizer.json", "sha256": "<64 hex>" },
+                 { "path": "config.json", "sha256": "<64 hex>" },
+                 { "path": "special_tokens_map.json", "sha256": "<64 hex>" },
+                 { "path": "tokenizer_config.json", "sha256": "<64 hex>" } ] }
   ]
 }
 ```
@@ -93,13 +97,22 @@ PATH or the working directory. Real hashes come from the builder, not from this 
 | Component | Added by | Builder parameter | Acquisition and check |
 |---|---|---|---|
 | `qdrant` | W2 | `-QdrantBinary PATH` (mandatory once W2 lands) | caller supplies the extracted official `qdrant.exe`; the builder hashes it (SHA-256), runs `qdrant.exe --version` with a 5 s bound and requires 1.20.0 or later, copies by value, rechecks the copy's hash, records name/file/version/hash |
-| `pdfium` | W7 | `-PdfiumLibrary PATH` | supplied prebuilt library, hashed and copied the same way; no version floor beyond the recorded release id |
-| `embedding-model` | W5 | `-ModelDirectory PATH` | supplied directory containing exactly the pinned files; each file's SHA-256 recorded; the `repo` and `revision` identify the pinned model (model identity is pinned; the vector profile in the bridge recipe repeats them) |
+| `pdfium` | W7 | `-PdfiumLibrary PATH -PdfiumRelease TAG` | `bin/pdfium.dll` from the `pdfium-win-x64.tgz` asset of that pdfium-binaries release, hashed and copied the same way; the tag is recorded as `version` ([selection rule](../../crates/search-prep/README.md#w7-pdf-extraction-memory-and-coordinates)) |
+| `onnxruntime` | W5 | `-OnnxRuntimeLibrary PATH` | `runtimes/win-x64/native/onnxruntime.dll` from the `Microsoft.ML.OnnxRuntime` NuGet package; the builder reads the file's `ProductVersion`, requires 1.24 or later, hashes and copies it |
+| `embedding-model` | W5 | `-ModelDirectory PATH -ModelRevision HEX40` | supplied directory containing exactly the five files above from that repository revision; each file's SHA-256 recorded; `repo`, `revision` and the hashes are the model identity the [embedding profile](../../crates/search-prep/README.md#w5-semantic-passage-preparation) is built from |
+
+**Who adds the writer and reader.** build-packages.ps1 has no component support yet. Whichever of W2, W5 and W7
+lands first adds the `components.json` writer (header, hash, copy-and-recheck) to build-packages.ps1 and the daemon
+reader `bins/eliot-searchd/src/components.rs` (parse the file beside `std::env::current_exe()`, look up an entry,
+verify its SHA-256, `COMPONENT_HASH_MISMATCH` / `BACKEND_PACKAGE_INVALID`), each with its own rows and parameters;
+the later programs add only their rows, parameters and checks. W2's start step 5 calls the same reader.
 
 Daemon rule: before first use in a process, the daemon hashes the component file against `components.json` and
-refuses a mismatch (`COMPONENT_HASH_MISMATCH`, the component is not used). Qdrant is hashed at spawn (the
-`qdrant_sha256` is then also in `qdrant/endpoint`), the model before a vector slot is created or filled, PDFium
-before the extraction child loads it. PDFium is loaded only by absolute path from this package directory (never via
+refuses a mismatch (`COMPONENT_HASH_MISMATCH`, the component is not used). A missing or unparsable
+`components.json`, a missing entry or file, or a failed/too-old `--version` is `BACKEND_PACKAGE_INVALID` for
+Qdrant ([start step 5](../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#managed-start-algorithm)). Qdrant is hashed at spawn (the
+`qdrant_sha256` is then also in `qdrant/endpoint`), the model files and `onnxruntime.dll` before the first
+embedding load (`ort::init_from` with that absolute path), PDFium before the extraction child loads it. PDFium is loaded only by absolute path from this package directory (never via
 PATH or the default DLL search order) and only inside the short-lived extraction child process.
 
 The plugin manifest uses the [Agent Plugins format](https://developers.openai.com/plugins/build/plugins).

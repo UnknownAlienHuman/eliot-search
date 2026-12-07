@@ -15,9 +15,11 @@ Disk pressure pauses writes and reports maintenance; it does not authorize onlin
 
 ## Stopped-root local-object collection
 
-Stop watch/daemon readers and writers before this explicit maintenance operation (it takes the exclusive root, so a
-running Index, worker batch, window or managed-server client makes it fail `ROOT_BUSY`; once it holds the root it stops
-the idle worker through the worker stop marker; Qdrant keeps running, `stop-backend` stops it):
+Stop watch/daemon readers and writers before this explicit maintenance operation. It takes the exclusive root, so a
+running Index, window or managed-server client that still holds the root at its deadline makes it fail
+`ROOT_BUSY`. The worker is stopped first by the
+[one stop sequence](../search-runtime-owner/FUNCTIONS.md#maintenance-stop-sequence), so a worker batch cancels instead
+of blocking it. Qdrant keeps running; `stop-backend` stops it:
 
     eliot-search collect-objects [ROOT] [--data-root ROOT] [--config-file PATH] [--daemon PATH]
     eliot-searchd --collect-objects [--data-root ROOT] [--config-file PATH]

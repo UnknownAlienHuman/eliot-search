@@ -73,7 +73,7 @@ scope field below do not exist yet. W3d and W4 change the shared DTO once, which
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `query` | string, or `{"staged": true}`, or `{"ref": Target}` | required | Inline UTF-8, text staged by `input` frames, or an exact retained range (a [Read target](#first-public-contract)) read through the retained reader and staged for the caller; no live path is ever read |
+| `query` | string, or `{"staged": true}`, or `{"ref": ReadTarget}` | required | Inline UTF-8, text staged by `input` frames (W3d), or an exact retained range (a [Read target](#read-dto), W3d) read through the retained reader and staged for the caller; no live path is ever read. The daemon/JSON spelling is this field; MCP spells the ref form as the top-level `query_ref` (exactly one of `query`/`query_ref`); the CLI has `--query-file` and no ref flag |
 | `mode` | `"passages"` \| `"documents"` | `"passages"` | Result unit counted by the page: unit identity or source identity |
 | `scope` | object | absent | Candidate selection, below |
 | (frame) `page_size` | u32 >= 1, no maximum | 16 | Items per page on `Query`, `Open`, `Continue`; a delivery choice, never a result ceiling. The old `limit` field is removed from the DTO; CLI `--limit N` and MCP `limit` keep their spelling and map to it (CLI default 10, MCP default 5) |
@@ -85,7 +85,7 @@ scope field below do not exist yet. W3d and W4 change the shared DTO once, which
 | `collections` | string[] (registered names, `eliot-search collection add NAME PATH`) | Union of these collections' memberships |
 | `collection_ids` | string[] (canonical `CollectionId` UUIDs) | Same, by stable identity; added to `collections` |
 | `path_prefixes` | string[] | Collection-relative directory prefixes on component boundaries, applied inside each selected membership; correlated with that membership, never across collections |
-| `classes` | `"primary"\|"documentation"\|"vendor"`[] | Source class of the matching membership |
+| `classes` | `"primary"\|"documentation"\|"vendor"\|"history"`[] (`history` from W11) | Source class of the matching membership |
 
 Rules: an absent `scope` is the default selection, which is every registered collection and compiles to `All` when
 the [scope compiler](search-access/FUNCTIONS.md#bounded-scope-compilation) proves that equality, otherwise `Pages`.
@@ -96,7 +96,7 @@ widened, never dropped); a malformed prefix fails with `SCOPE_PATH_INVALID`. Exa
 
 | Surface | Spelling |
 |---|---|
-| CLI | `eliot-search search --query TEXT [--limit N] [--documents] [--collection NAME]... [--collection-id UUID]... [--path-prefix DIR]... [--class primary\|documentation\|vendor]... [--query-file PATH\|-] [--source-info]`; repeated flags add entries; a flag cannot spell an empty list (use MCP/JSON for `Empty`) |
+| CLI | `eliot-search search --query TEXT [--limit N] [--documents] [--collection NAME]... [--collection-id UUID]... [--path-prefix DIR]... [--class primary\|documentation\|vendor\|history]... [--query-file PATH\|-] [--source-info]`; repeated flags add entries; a flag cannot spell an empty list (use MCP/JSON for `Empty`) |
 | MCP `eliot_search` | `{"query" \| "query_ref", "mode"?, "scope"?: {...as above}, "limit"? (default 5, no maximum), "timeout_ms"?, "include_source_info"?}`; `eliot_window_open.query.request` takes the same request object |
 | Daemon | `ClientFrame::Query {request_id, remaining_ms, request, page_size?, include_summary?, include_source_info?}` |
 
@@ -121,6 +121,17 @@ matches are listed; none is chosen). It is deduplicated against later batches by
 lane nominations without an exact catalogue match take the ordinary fused position; they never outrank an exact
 catalogue match. Catalogue and name results carry only the matched membership paths and source processing status,
 no excerpt, body range or Read ref (the [source_location shape](../search-provider-protocol/FUNCTIONS.md#items)).
+
+<a id="catalogue-lookup-input"></a>
+**Catalogue lookup input.** Each query window is split on Unicode whitespace; each token, with leading/trailing
+`` ` `` `"` `'` `(` `)` `[` `]` `,` `;` `:` removed and `\` replaced by `/`, is one lookup. A token ending in `/` is a
+directory prefix: every selected membership whose collection-relative path starts with it on a component boundary
+matches. A token containing `/` otherwise is a full path: a membership path equal to it matches. A token without `/`
+is a basename: a membership whose last path component equals it matches. Comparison is the catalogue's exact
+component bytes (case-sensitive); a case or spelling variant reaches the source only through the name lane's fused
+position. Lookups read `generation_member_paths`/`generation_member_components` of the pinned view inside the compiled
+scope ([CONTROL](../search-control-redb/FUNCTIONS.md)) as lane 3 of the [spool](search-continuation/FUNCTIONS.md#spool-tables);
+a window's matches precede the fused entries of that window's first batch, in token order, then path order.
 
 W4 projects each versioned `generation_sources` row as the logical SourceCard; the row is the source authority, not
 a second card table, card ID or card count. It carries source status and membership bindings. Bounded `name_unit`
@@ -250,14 +261,109 @@ in result unit or shape must move its protocol/window consumers together and kee
 
 Add Read to the existing one-shot request/outcome, SDK and worker. Validate the nonempty request, refs and
 targets before body I/O. The existing timeout/cancellation covers the whole request. No `max_output_bytes`
-parameter is selected. The names below are fixed: schemas, Skill, CLI and MCP use them unchanged.
+parameter is selected. The names below are fixed: the MCP input schema, the Skill, the CLI and the daemon use them
+unchanged.
 
 | Surface | Shape |
 |---|---|
-| MCP | Tool `eliot_read`, input `{"targets": [Target, ...], "timeout_ms"?: u64}` |
-| CLI | `eliot-search read REF (--range START END \| --lines FIRST LAST)... [REF ...]` with the existing `--data-root`, `--config-file`, `--daemon` settings and timeout default; prints the outcome below the way Search prints its outcome |
-| Target | `{"read_ref": "r1:1:2048:<hex64>", "start": 120, "end": 480}` (bytes, half-open) or `{"read_ref": ..., "line_start": 10, "line_end": 24}` (1-based, inclusive); exactly one form |
-| Daemon frame | `ClientFrame::Read {request_id, remaining_ms, request: ReadRequest}` next to `Query`/`RawExact`; outcome `QueryOutcome::Read {result: ReadResult}` next to `RawExact` |
+| MCP | Tool `eliot_read`, input `{"targets": [Target, ...], "timeout_ms"?: u64}`; `timeout_ms` default 120000 and, until W3d, at most 120000 (the existing `budget`) |
+| CLI | `eliot-search read REF (--range START END \| --lines FIRST LAST)... [REF (--range ... \| --lines ...)...]...` with `--data-root`, `--config-file`, `--daemon` as for `exact` ([parsing](#cli-read-parsing)) |
+| Target | `{"read_ref": "r1:1:2048:<hex64>", "start": 120, "end": 480}` (bytes, half-open) or `{"read_ref": ..., "line_start": 10, "line_end": 24}` (1-based, inclusive; [line rules](#read-lines)); exactly one complete form |
+| Daemon frame | `ClientFrame::Read {request_id, remaining_ms, request: ReadRequest}` (JSON `"type": "read"`) next to `Query`/`RawExact`; outcome `QueryOutcome::Read {result: ReadResult}` (JSON `"status": "read"`) next to `RawExact` |
+
+W1 does not add `query_ref`/`literal_ref` or `{"ref": Target}` request inputs; [W3d](#search-request) adds them
+and reuses this Target shape.
+
+<a id="read-dto"></a>
+**Rust shapes.** New in [dto.rs](../search-provider-protocol/src/dto.rs) and re-exported from its `lib.rs`, with the
+file's serde style; `Debug` redacts `text` the way `SearchExcerpt` does:
+
+```rust
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadRequest {
+    pub targets: Vec<ReadTarget>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadTarget {
+    pub read_ref: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_start: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_end: Option<u64>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadResult {
+    pub headers: Vec<ReadHeader>,
+    pub targets: Vec<ReadTargetOutcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<ReadNext>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadHeader {
+    pub read_ref: String,            // the requesting targets' canonical read_ref
+    pub source_namespace_id: String, // canonical UUID text of PreparedBinding.source_namespace_id
+    pub source_id: String,           // canonical UUID text of PreparedBinding.source_id
+    pub registration_revision: u64,  // PreparedBinding.registration_revision, >= 1
+    pub input: ObjectRefDto,         // PreparedBinding.input, kind "source"
+    pub spans: Vec<ReadSpan>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadSpan {
+    pub start: u64,
+    pub end: u64,
+    pub line_start: u64,
+    pub line_end: u64,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ReadTargetOutcome {
+    Complete { index: u64, header: u64, start: u64, end: u64 },
+    Partial { index: u64, header: u64, start: u64, end: u64 },
+    Unavailable { index: u64, missing: FailureCode },
+    InvalidRange { index: u64, code: FailureCode },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadNext {
+    pub target_index: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<u64>,
+}
+```
+
+Functions in the same file, used by the SDK, CLI, MCP and daemon (one implementation):
+
+| Function | Rule |
+|---|---|
+| `read_ref_of(&ObjectRefDto) -> String` | `format!("r1:{}:{}:{}", version, bytes, digest)` of a validated Prepared ObjectRef |
+| `parse_read_ref(&str) -> Result<ObjectRefDto, ProtocolError>` | Split on `:` into exactly four fields. Field 0 `r1`, else `READ_REF_UNSUPPORTED_VERSION` when it is `r` plus canonical decimal digits, otherwise `READ_REF_MALFORMED`. Fields 1 and 2 canonical decimal (no sign, no leading zero), field 3 exactly 64 lowercase hex, else `READ_REF_MALFORMED`. The result `{version, kind: prepared, digest, bytes}` must pass the existing private `ObjectRefDto::validate(&self, ObjectKindDto::Prepared)` (same file; today version 1, nonempty and at most 64 MiB: the 8/64 MiB Source/Prepared caps in that method are inherited until W3b removes them). If it fails and the same value with `version: 1` passes, the code is `READ_REF_UNSUPPORTED_VERSION`, otherwise `READ_REF_MALFORMED`; so W3b's acceptance of format 2 needs no parser change |
+| `ReadRequest::validate(&self) -> Result<(), ProtocolError>` | No targets: `READ_TARGET_EMPTY`. Per target in order: `parse_read_ref`, then exactly one of {`start` and `end` both present} / {`line_start` and `line_end` both present} with no field of the other form, else `READ_TARGET_FORM`. Nothing else: reversed or out-of-bounds ranges are per-target outcomes |
+| `ReadResult::validate_request(&self, &ReadRequest) -> Result<(), ProtocolError>` | The [result rules](#read-result-rules); any violation is `QUERY_MESSAGE_INVALID` (`ProtocolError::InvalidMessage`) |
+
+[error.rs](../search-provider-protocol/src/error.rs) gains `ProtocolError::{ReadRefMalformed, ReadRefUnsupportedVersion,
+ReadTargetEmpty, ReadTargetForm}` with codes `READ_REF_MALFORMED`, `READ_REF_UNSUPPORTED_VERSION`, `READ_TARGET_EMPTY`,
+`READ_TARGET_FORM`. These are local rejections: the SDK, CLI and MCP run `ReadRequest::validate` before starting a
+child (CLI: stderr `{"error":"<code>"}`, exit 2; MCP: the existing `error_reply`). The daemon runs the same check in
+`ClientFrame::validate`; a frame failing it is the existing invalid-frame protocol failure, which the shipped
+client never produces.
 
 The daemon wire carries no new field on Search or Exact results: their `prepared` ObjectRef plus unit
 `start/end` already identify a readable range. The SDK, CLI and MCP adapters render `read_ref` from that
@@ -265,44 +371,96 @@ The daemon wire carries no new field on Search or Exact results: their `prepared
 RawExact result has no Prepared artifact and gets no `read_ref`. Line targets are converted in the daemon over
 the verified saved text; the caller never computes byte offsets. Every delivered span reports both its byte
 range and its first/last line. Reuse this target shape for a fragment, section, definition or use site; no
-separate node handle or reference registry is needed.
+separate node handle or reference registry is needed. A Search hit's `evidence.line_start`/`line_end` are
+zero-based and end-exclusive, so the same lines as a Read target are `line_start + 1` through `line_end`.
 
-A request larger than one client frame is not refused: the SDK sends consecutive Read calls over the same
-child, each within the frame, and returns one combined result with the caller's original target indices. W3d's
-paged request input later replaces this client-side split without changing the public shapes.
+A request whose `ClientFrame::Read` does not fit `MAX_CLIENT_FRAME_BYTES` is not refused. `read_owned_child`
+sends consecutive chunks, each the longest prefix of the remaining targets whose frame fits, one owned child per
+chunk in order, and merges the results: target indices are offset back to the caller's, headers with the same
+`read_ref` merge their spans by the [span rule](#read-spans) and `header` indices are renumbered. The next chunk is
+sent only after the previous one returned `Read` without `next`; a chunk result with `next` ends the call with that
+`next` mapped to caller indices. A `Failed`/`Cancelled` terminal or client error of any chunk is the whole call's
+outcome and earlier chunks are discarded (unfinished work is never presented as a smaller success). After W3d
+deletes `MAX_CLIENT_FRAME_BYTES`, the same split uses `MAX_FRAME_BYTES`; the public shapes do not change.
 
 The reference spelling is `r1:<object-format>:<byte-length>:<blake3>`: Prepared kind is implied, numeric fields
 are canonical decimal without leading zeroes, and the digest is 64 lowercase hexadecimal characters. Validate
-against existing Prepared ObjectRef limits; currently object-format is 1. Reject unknown versions/malformed refs
+against existing Prepared ObjectRef limits through the private `ObjectRefDto::validate(&self, ObjectKindDto::Prepared)`,
+which `parse_read_ref` can call because both live in dto.rs (currently object-format 1 and the inherited 64 MiB cap;
+W3b makes it accept format 2 and removes the cap, which then needs no Read change). Reject unknown versions/malformed refs
 before storage I/O. A reference emitter uses the actual Prepared ObjectRef from its checked source binding;
 Read verifies the addressed artifact and its embedded PreparedBinding. The ref is a locator, not a claim that the body was just
 verified. The binding supplies source namespace/ID, registration revision, input ObjectRef and settings.
 No generation, session, current-state lookup or new reference registry is needed to read it.
 
-Read groups returned content once per Prepared ref: a verified binding/header and sorted, non-overlapping exact
-text spans. Per-target outcomes retain the input index, status, header index and delivered range. Each delivered
-range must be covered by that header's span union. Merge overlap only for the same Prepared ref; different source
-bindings remain separate. CLI/MCP render this same validated result without a second full diagnostic copy.
+<a id="read-verification"></a>
+**Verification.** The daemon turns each target's validated `ObjectRefDto` (from `parse_read_ref`) into the store's
+`ObjectRef` with `retained_object_ref(&ObjectRefDto) -> Result<ObjectRef, QueryFailure>`, added to
+[exact_literal.rs](../../bins/eliot-searchd/src/exact_literal.rs) beside its inverse `object_ref`: `format_version =
+version`, kind mapped, `byte_length = bytes`, and the digest decoded by the new
+`Blake3Digest32::from_hex(&str) -> Option<Blake3Digest32>` in [ids.rs](../search-contracts/src/ids.rs) (exactly 64 lowercase
+hex characters, else `None`; the workspace's only hex-to-digest decoder). A `None` there is `QUERY_MESSAGE_INVALID`,
+unreachable after `parse_read_ref`. Read then reads the Prepared object with
+[`read_object(root, reference, maximum_bytes, deadline, cancel)`](../search-source/search-revision-store/src/lib.rs),
+passing `maximum_bytes = reference.byte_length` (Read adds no ceiling; the 64 MiB Prepared cap applies only through
+`parse_read_ref` until W3b), then calls
+[`inspect_prepared_utf8(&bytes, limits, deadline, cancel)`](../search-prep/search-unitizer/src/prepared.rs) with every
+`PreparationLimits` field equal to `bytes.len()` (an artifact cannot exceed its own length, so these are no
+ceiling). `inspect_prepared_utf8` checks the header binding (registration revision >= 1, supported settings), the
+saved text length against `binding.input.byte_length` and the saved text's BLAKE3 against `binding.input`'s digest
+(`content` in [prepared/decode.rs](../search-prep/search-unitizer/src/prepared/decode.rs)). For Prepared codec 1 the
+saved text is the Source bytes, so this proves text equals Source without opening the Source object: Read does not
+read it and has no `SOURCE_OBJECT_MISSING` status. `decode_prepared_utf8` is not used (it needs a
+`CurrentSourceRecord` from CONTROL). The program that lands Prepared codec 2 extends `inspect_prepared_utf8` for
+representation kind 2 as the [preparation recipe](../search-prep/README.md#prepared-codec-2) defines; Read keeps the
+same call and uses the returned view.
+
+| Owner error | Read result |
+|---|---|
+| `ObjectStoreError::Missing` | that target `unavailable`, `missing: "PREPARED_OBJECT_MISSING"`; other targets continue |
+| `ObjectStoreError::Deadline` / `Cancelled`, `PreparationError::Deadline` / `Cancelled` | existing deadline/cancel terminal |
+| other `ObjectStoreError` (integrity, not regular file, I/O, allocation) | `Failed {code: error.code()}`, e.g. `OBJECT_INTEGRITY_FAILURE` |
+| `PreparationError::BindingMismatch` or `IntegrityFailure` | `Failed {code: "READ_BINDING_MISMATCH"}`: the artifact verified, but its saved text is not the bound Source content or its binding is invalid |
+| other `PreparationError` (e.g. `InvalidArtifact`, `InvalidSettings`) | `Failed {code: error.code()}`, e.g. `PREPARATION_ARTIFACT_INVALID` |
+
+<a id="read-lines"></a>
+**Lines.** Lines are the Prepared logical lines of the materializer's
+[`scan_lines`](../search-prep/search-materializer/src/utf8/scan.rs): a line ends after `\r\n` (one 2-byte terminator),
+a lone `\n` or a lone `\r`; text after the last terminator is a final line; empty text has no lines; a text ending in a
+terminator has no extra empty line. Read numbers them from 1. A line target `[line_start, line_end]` (inclusive)
+reads bytes from the start of line `line_start` to the end of line `line_end` including its terminator. For a
+delivered span or byte target, `line(b)` is 1 plus the number of terminators that end at or before byte `b` (the byte
+between `\r` and `\n` of one `\r\n` belongs to that line); a nonempty range `[start, end)` reports
+`line_start = line(start)` and `line_end = line(end - 1)`, an empty range reports `line(start)` for both. These are
+the same lines as Search's unit coordinates; Exact's `line` counts `\n` only and differs for lone `\r`.
+
+| target `status` | Values |
+|---|---|
+| `complete` | the whole requested range is covered by `headers[header].spans` |
+| `partial` | only the last target of a page that filled; `[start, end)` is the delivered prefix |
+| `unavailable` | `missing: "PREPARED_OBJECT_MISSING"` (the Prepared object is absent from this root) |
+| `invalid_range` | `code`, checked in this order: `READ_RANGE_REVERSED` (`start > end` or `line_start > line_end`), `READ_LINE_OUT_OF_BOUNDS` (`line_start == 0` or `line_end` greater than the line count), `READ_RANGE_OUT_OF_BOUNDS` (`end` greater than the text length), `READ_RANGE_NOT_UTF8_BOUNDARY` (`start` or `end` not a scalar boundary) |
+
+| Other results | Values |
+|---|---|
+| request rejections | `READ_REF_MALFORMED`, `READ_REF_UNSUPPORTED_VERSION`, `READ_TARGET_EMPTY`, `READ_TARGET_FORM`, local before any child ([above](#read-dto)) |
+| terminal failures | the [verification table](#read-verification); `READ_PAGE_EMPTY` when not even the first target's outcome fits one terminal frame; existing deadline/cancel/transport codes unchanged |
+| CLI exit | 0 when every target is `complete` and `next` is absent; 3 when any target is `partial`, `unavailable` or `invalid_range` or `next` is present; 2 for a rejection or `Failed`; 124 deadline; 130 Ctrl-C/`Cancelled` (the existing `failure`/`render` codes in [search_command.rs](../../bins/eliot-search/src/search_command.rs)) |
+
+`Terminal.outcome` of a Read:
 
 ```json
 {"status": "read", "result": {
-  "headers": [{"read_ref": "r1:1:2048:9f..", "source_namespace_id": "..", "source_id": "..",
-               "registration_revision": 3, "input": {"version": 1, "kind": "source", "digest": "..", "bytes": 1900},
-               "spans": [{"start": 100, "end": 480, "line_start": 7, "line_end": 19, "text": "..."}]}],
+  "headers": [{"read_ref": "r1:1:2048:9f3c…", "source_namespace_id": "…", "source_id": "…",
+               "registration_revision": 3, "input": {"version": 1, "kind": "source", "digest": "…", "bytes": 1900},
+               "spans": [{"start": 100, "end": 1200, "line_start": 7, "line_end": 41, "text": "…"}]}],
   "targets": [
-    {"index": 0, "status": "complete", "header": 0, "start": 120, "end": 480},
-    {"index": 1, "status": "unavailable", "missing": "PREPARED_OBJECT_MISSING"},
-    {"index": 2, "status": "invalid_range", "code": "READ_RANGE_OUT_OF_BOUNDS"},
-    {"index": 3, "status": "partial", "header": 0, "start": 100, "end": 300}],
-  "next": {"target_index": 3, "byte_offset": 300}}}
+    {"status": "complete", "index": 0, "header": 0, "start": 120, "end": 480},
+    {"status": "unavailable", "index": 1, "missing": "PREPARED_OBJECT_MISSING"},
+    {"status": "invalid_range", "index": 2, "code": "READ_RANGE_OUT_OF_BOUNDS"},
+    {"status": "partial", "index": 3, "header": 0, "start": 480, "end": 1200}],
+  "next": {"target_index": 3, "start": 1200, "end": 1900}}}
 ```
-
-| Field | Values |
-|---|---|
-| target `status` | `complete`; `partial` (only the last delivered target of an incomplete page); `unavailable` with `missing` = `PREPARED_OBJECT_MISSING` or `SOURCE_OBJECT_MISSING` (the existing gap codes); `invalid_range` with `code` = `READ_RANGE_OUT_OF_BOUNDS`, `READ_RANGE_NOT_UTF8_BOUNDARY`, `READ_RANGE_REVERSED` or `READ_LINE_OUT_OF_BOUNDS` |
-| request failures | `Failed {code}` with `READ_REF_MALFORMED`, `READ_REF_UNSUPPORTED_VERSION`, `READ_TARGET_EMPTY`, `READ_TARGET_FORM` (both or neither range form); existing deadline/cancel/transport codes unchanged |
-| integrity failures | `Failed {code: "READ_BINDING_MISMATCH"}`: the Prepared digest verified but its embedded input ObjectRef, settings or saved text differ from the verified Source bytes; existing object-corruption codes otherwise |
-| CLI exit | 0 when every target is `complete`; 3 when any target is `unavailable`/`invalid_range` or `next` is present; existing codes for failures |
 
 A ref from another data root or a collected object both report `PREPARED_OBJECT_MISSING`: the ref carries no
 root identity by design.
@@ -315,60 +473,118 @@ or live filesystem state. Do not open a published view or a backend just to read
 ### Batch and failure behavior
 
 Half-open byte ranges address saved UTF-8 text. Validate bounds and UTF-8 boundaries, including a valid empty
-range. Delivery progresses in input-target order so a next-target/byte position identifies one exact remaining
-suffix. Process targets in input order and keep one verified body at a time: adjacent targets with the same ref
-reuse it, a later target with an earlier ref verifies that object again. No reordering or whole-batch buffering. Today's per-object size checks are ceilings that
-[W3](../../docs/implementation/README.md#w3) removes; Read adds none of its own and never turns sizes into a
-per-request quota that stops before later accepted targets.
+range. Process targets in input order and keep one verified body at a time: adjacent targets with the same ref
+reuse it, a later target with an earlier ref verifies that object again. No reordering or whole-batch buffering.
+Today's per-object size checks are ceilings that [W3](../../docs/implementation/README.md#w3) removes; Read adds none
+of its own and never turns sizes into a per-request quota that stops before later accepted targets.
+
+<a id="read-spans"></a>
+One header per distinct `read_ref` per reply, created at that ref's first target outcome other than `unavailable`
+(an empty target still creates it). Its spans are sorted by `start`; a new range that overlaps or touches
+(`a.end == b.start`) existing spans merges with them into one span whose `line_start`/`line_end` are recomputed, so
+consecutive spans always satisfy `spans[i].end < spans[i+1].start`. An empty range adds no span.
 
 | Condition | Result |
 |---|---|
-| Malformed request/ref, unknown version or unsupported representation | Typed request failure; no implicit decode/fallback |
-| Missing Prepared or its required Source | Per-target unavailable with the missing kind; process the other targets |
-| Other object/store I/O errors | Preserve the owner's typed failure; a transient failure is not missing evidence |
-| Invalid/out-of-bounds/non-UTF-8 range | Per-target invalid range; no content for that target |
-| Corruption, invalid saved binding or identity-map mismatch | Fail the complete terminal; emit no evidence from it |
-| Real transport frame fills | Explicit delivery page and exact next target/byte position; the original request remains unfinished |
+| Malformed request/ref, unknown version or incomplete target form | Local rejection before any child; no implicit decode/fallback |
+| Missing Prepared object | Per-target `unavailable`; process the other targets |
+| Other object/store I/O errors | The owner's typed failure ([table](#read-verification)); a transient failure is not missing evidence |
+| Reversed, out-of-bounds or non-scalar-boundary range | Per-target `invalid_range`; no content for that target |
+| Corruption or invalid saved binding | Fail the complete terminal; emit no evidence from it |
+| Terminal frame fills | Delivery page with exact `next`; the original request remains unfinished |
 | Deadline/cancellation or transport failure | Existing typed terminal/cleanup behavior; never completed work |
 
-Only a real delivery-page boundary may split a requested range. Its delivered part is a contiguous prefix and
-its next byte offset is that prefix's end; spans from earlier targets beyond a gap do not make it complete.
-The optional remainder is `next: {target_index, byte_offset}` relative to this call's targets: it names the first
-unfinished target and first undelivered byte (its original start at a between-target boundary). Omit next only
-after every target has an outcome. Resume by submitting targets[next.target_index..] with the first start replaced
-by next.byte_offset; new-call indices restart at zero. Span coalescing is per reply, with no cross-call memory.
-Preserve OutputLimit through framing when such a page is incomplete. If even the header cannot fit, fail rather than return empty
-success. Reuse the existing capped encoder for frame safety; no model-budget planner or size-lookahead search.
-SDK validation checks target correlation, refs, ranges and the remainder. Never clip serialized JSON or text.
+**Delivery page.** One terminal holds the longest input-order prefix of the delivery whose JSON fits
+`MAX_BODY_BYTES` (the existing 8 MiB frame body). The daemon counts as it builds: the serialized length of the
+empty shell (`Terminal {request_id, outcome: Read {headers: [], targets: []}, summary: None}`) plus an 80-byte
+reserve for the largest `next`, then each element (header, span, target outcome) before it is added, with one
+separator byte when its array is already nonempty; replacing a merged span re-counts it. Lengths come from the
+protocol's existing counting writer (`fits` in [frame.rs](../search-provider-protocol/src/frame.rs)), exposed as
+`serialized_len(&impl Serialize) -> Result<Option<usize>, ProtocolError>` (`None` past `MAX_BODY_BYTES`). When a
+target's new text does not fit, the daemon keeps the longest scalar-boundary prefix whose escaped length fits
+(serde_json escaping: `"` and `\` 2 bytes; `\n`, `\r`, `\t`, U+0008, U+000C 2 bytes; other U+0000–U+001F 6 bytes;
+every other scalar its UTF-8 length), records that target `partial` with the delivered `[start, end)`, sets
+`next = {target_index, start: delivered end, end: requested end}` and stops. If that prefix is empty, the target gets
+no outcome and `next = {target_index}`. If even the first target's outcome cannot fit, the request fails with
+`READ_PAGE_EMPTY`. The frame is encoded by `prepare_read(request_id, ReadResult) -> Result<Vec<u8>, ProtocolError>`
+in frame.rs (validates, then encodes like `prepare_raw_exact`); serialized JSON or text is never clipped.
+
+`next` names the first unfinished target relative to this call's targets. With `start`/`end` it is the exact
+remaining byte suffix of a partially delivered target, in bytes even when the original target was a line target;
+without them the target was not started. Omit `next` only after every target has an outcome. Resume by submitting
+`targets[next.target_index..]`, replacing the first with `{read_ref, start, end}` when `next` carries them; new-call
+indices restart at zero. Span merging is per reply, with no cross-call memory.
+
+<a id="read-result-rules"></a>
+`ReadResult::validate_request` (SDK, before returning) checks: `targets[i].index == i` for every listed outcome;
+without `next`, one outcome per request target and no `partial`; with `next`, at most one `partial`, only as the last
+outcome, then `next.target_index` equals its index and `next.start` equals its `end`, otherwise `next.target_index`
+equals the number of outcomes and `next` has no `start`/`end`; every `complete`/`partial` outcome names an existing
+header whose `read_ref` equals its request target's, a byte-form `complete` outcome repeats the request's `start`/`end`,
+and its range lies inside that header's span union; headers have distinct `read_ref`, canonical UUIDs,
+`registration_revision >= 1`, a valid Source `input`, spans sorted with `spans[i].end < spans[i+1].start`,
+`text.len() == end - start` and `1 <= line_start <= line_end`.
 
 ### Existing execution path
 
-New daemon code lives in one new module, `bins/eliot-searchd/src/retained_read.rs`; no new crate. Admission is
-today's: Read opens the root through `open_plain` (exclusive `root.lock`), so a concurrent Index/Search returns the
-existing `ROOT_BUSY` and MCP's single admission permit returns `MCP_ROOT_BUSY`. W3a later makes Read a shared
-reader without changing this contract.
+New daemon code lives in one new module, `bins/eliot-searchd/src/retained_read.rs`, declared `mod retained_read;` in
+the daemon's bin root [entry.rs](../../bins/eliot-searchd/src/entry.rs) (`[[bin]] path = "src/entry.rs"`); no new
+crate. Admission is today's: the framed worker opens the root with `open_plain` (exclusive root lock,
+[framed_search.rs](../../bins/eliot-searchd/src/framed_search.rs) `worker_result`), so a concurrent Index/Search
+returns `ROOT_BUSY` (`QueryFailure::root` in [verified_query.rs](../../bins/eliot-searchd/src/verified_query.rs)), and
+a second call in the same MCP process while one runs returns `MCP_ROOT_BUSY` (its one admission permit in
+[server.rs](../../bins/eliot-search-mcp/src/server.rs) `one_shot`). W3a later makes Read a shared reader without
+changing this contract.
 
-1. Add `Read` to `Request` in the [framed worker](../../bins/eliot-searchd/src/framed_search.rs) and branch in
-   `worker_result` after `open_plain`, before `pin_published`. Keep the root guard through terminal flush/stream
-   closure; Read needs neither Qdrant nor a view. Extend `ClientFrame`, the manual `QueryOutcome` deserializer,
-   `Terminal::validate_request` and `ClientFrame::validate` with the Read variant. The client's forced
-   `include_summary`/source-info options do not apply to Read frames.
-2. Read the exact Prepared ObjectRef through the [object reader](../search-source/search-revision-store/FUNCTIONS.md).
-   Use [inspect_prepared_utf8](../search-prep/search-unitizer/src/prepared.rs) to validate the actual saved binding.
-3. Extract the integrity/identity-range core of
-   [visit_representation](../../bins/eliot-searchd/src/decoded_exact.rs) into a function taking the Prepared
-   ObjectRef and returning `(PreparedBinding, verified text view)` after reading the embedded input Source and
-   checking saved text equals Source bytes. DecodedUtf8 Exact and Read both call it; Exact keeps its captured-row
-   comparison on top. Missing is unavailable, corruption is failure, latest/live is no substitute.
-4. Validate and return the requested ranges, not merely the search unit. Reuse buffers within a representation,
-   merge overlap and release whole bodies before the next group. Additional groups are not refused because earlier
-   objects consumed an invented total-read allowance.
-5. Return verified text/binding through the same SDK and [compact output](../../bins/eliot-search-mcp/FUNCTIONS.md#next-model-facing-projection).
-   Ship the real read consumer with its ref emitter and update schemas/examples/Skill together.
+1. **Protocol** ([dto.rs](../search-provider-protocol/src/dto.rs), `frame.rs`, `error.rs`, `lib.rs`): the shapes and
+   functions above; `ClientFrame::Read`; `include_source_info()`/`include_summary()` return false for it;
+   `ClientFrame::validate` checks `remaining_ms` like the other data frames and calls `ReadRequest::validate`;
+   `QueryOutcome::Read` plus the same variant in the manual `QueryOutcome` deserializer (`DecodedOutcome`);
+   `Terminal::validate` validates a Read result's own shape and rejects any `summary` on it;
+   `Terminal::validate_request` matches `ClientFrame::Read` before its `limit` extraction and accepts `Read`
+   (through `ReadResult::validate_request`), `Cancelled` or `Failed`, each without `summary`; `prepare_read` and
+   `serialized_len` in frame.rs.
+2. **SDK** ([child.rs](../search-provider-client/src/child.rs), [lib.rs](../search-provider-client/src/lib.rs)):
+   `child::Request::Read(ReadRequest)` builds `ClientFrame::Read` without the forced `include_summary`/source-info
+   flags and decodes with `requested_limit = MAX_ITEMS` (`Terminal::validate` uses the limit only for
+   Complete/RawExact/DecodedUtf8; after W3d replaces it with `page_size`, Read passes 1); `QueryClient::read_owned_child(exe, args, ReadRequest, deadline, cancelled)` runs
+   `ReadRequest::validate` and the chunking above. Re-export `read_ref_of`/`parse_read_ref`.
+3. **Daemon**: `Request::Read(ReadRequest)` in the framed worker's `Request`; `accept` maps `ClientFrame::Read`
+   to it; `worker_result` branches after `open_plain` and before `pin_published`, calling
+   `retained_read::execute(&root, &request, deadline, cancel) -> Encoded`, and keeps the root guard through
+   terminal flush/stream closure as for the other requests. `execute` follows the verification, line, span and
+   page rules above and encodes with `prepare_read`; refs reach `read_object` through `retained_object_ref` and
+   `Blake3Digest32::from_hex` ([verification](#read-verification)). Read needs neither Qdrant nor a view.
+4. **CLI** ([app.rs](../../bins/eliot-search/src/app.rs), [search_command.rs](../../bins/eliot-search/src/search_command.rs)):
+   `parse_read` dispatched from `standalone_invocation` like `parse_exact`; `Parsed::Read {settings, daemon, request}`;
+   `run_read` beside `run_raw_exact` (same `COMMAND_TIMEOUT`, daemon path and `--search-stdio` arguments) calling
+   `search_command::run_read` → `read_owned_child`; `render` maps `QueryOutcome::Read` to exit 0 or 3 as above;
+   the help text lists `read`. The CLI also renders `read_ref` into Search, DecodedUtf8 and session output
+   ([CLI recipe](../../bins/eliot-search/FUNCTIONS.md#read-ref-rendering)).
+5. **MCP** ([server.rs](../../bins/eliot-search-mcp/src/server.rs)): `ReadArgs {targets: Vec<ReadTargetArgs>,
+   timeout_ms}` and `ReadTargetArgs {read_ref, start?, end?, line_start?, line_end?}`, both
+   `#[derive(Deserialize, schemars::JsonSchema)] #[serde(deny_unknown_fields)]`, `timeout_ms` defaulting through the
+   existing `default_timeout`; tool `eliot_read` (read-only annotations) converts to `ReadRequest`, runs
+   `ReadRequest::validate` and `budget`, then `one_shot` with `Query::Read(ReadRequest)` and `include_source_info =
+   false`; the query thread calls `read_owned_child` with `config.arguments(false, false)`. The reply is the full
+   validated Terminal JSON as one text block, like the other tools; `read_ref` insertion into Search/Exact/window
+   output follows the [MCP recipe](../../bins/eliot-search-mcp/FUNCTIONS.md#read-ref-rendering). The tool's input
+   schema is the schemars schema of `ReadArgs`; there are no separate schema files.
+6. **Skill** ([SKILL.md](../../integrations/eliot-search/skills/eliot-search/SKILL.md)): add `eliot_read` to the tool
+   list and one rule: read a known `read_ref` range directly with `eliot_read` (bytes or lines) instead of searching
+   again; quote its span text and keep `read_ref` plus the byte range as the citation.
 
-This reader initially hashes complete Source and Prepared objects, so a tiny returned range is not cheap random
-I/O; W3's segmented objects remove that cost. Keep cancellation and the stopped-root collector's exclusion; do
-not conceal that cost by returning less requested work.
+<a id="cli-read-parsing"></a>
+**CLI parsing.** After `read`, tokens are settings, REF tokens and range flags, in any order. `--data-root`,
+`--config-file`, `--daemon` at most once each, as in `parse_exact`; `--qdrant-url`, `--limit` and `--source-info` are
+`USAGE_ERROR`. A token not starting with `--` is a REF and opens a target group; each following `--range START END`
+or `--lines FIRST LAST` (two canonical decimals, `canonical_decimal(v, true)`) adds one target with that REF. A range
+flag before any REF, a REF with no range flag, or a missing value is `USAGE_ERROR`. Targets keep argv order. REF
+syntax is checked by `ReadRequest::validate` (`READ_REF_MALFORMED`, exit 2).
+
+This reader hashes the complete Prepared object, so a tiny returned range is not cheap random I/O; W3's segmented
+objects remove that cost. Keep cancellation and the stopped-root collector's exclusion; do not conceal that cost
+by returning less requested work.
 
 
 <a id="next-slice-paged-catalogue"></a>
@@ -410,6 +626,7 @@ complete; it never means "unseen matches exist" for relations (see [coverage](#f
 | `CURSOR_INVALID` | `after` malformed, for another request, or for another view |
 | `INSPECT_ORIGIN_FORM` / `FOLLOW_ORIGIN_FORM` | `origin.kind` missing/unknown or fields of two forms |
 | `INSPECT_INCLUDE_UNKNOWN` / `FOLLOW_RELATION_UNKNOWN` | unknown `include` or `relations` token |
+| `INSPECT_MAP_NEEDS_SCOPE` | `include: ["map"]` with a `path` or `ref` origin ([orientation map](#orientation-map)) |
 | `FOLLOW_RECORD_INVALID` | `record.index` outside the verified artifact's records, or kind mismatch |
 | `READ_RANGE_*`, `READ_REF_*` | the [Read codes](#first-public-contract), reused for `ref` origins |
 | `SCOPE_COLLECTION_UNKNOWN`, `SCOPE_PATH_INVALID` | as for [Search scope](#search-request) |
@@ -435,8 +652,7 @@ Per-item conditions are not failures: an unknown path is `status: "not_found"`, 
 | `ref` | `read_ref`, optionally `start`+`end` or `line_start`+`line_end` | no range: `outline`, `links`; range: `container` |
 
 `include` tokens: `container`, `outline`, `siblings`, `links`, `guides`, `facets` (collection/type counts from the
-catalogue). Orientation from reverse relations (`map`, incoming counts, `most_referenced`) belongs to W12a and is
-a distinct token `map` added there; a W6 response contains none of it. Path resolution, outline loading and cue
+catalogue), and from W12a `map` ([orientation map](#orientation-map)). A W6 response contains no `map`. Path resolution, outline loading and cue
 reading are internal steps of one operation under the same view; they are never separate RPCs.
 
 ```json
@@ -463,11 +679,12 @@ reading are internal steps of one operation under the same view; they are never 
 | Field | Meaning |
 |---|---|
 | `container` | Smallest recorded section/definition extent containing the whole range; `heading` (own span) and `section` (whole extent) are separate read choices; `alternatives` lists equally applicable containers; `crosses` lists the intersecting siblings when the range spans them (never attributed to the first). Absent when no container is recorded; the range itself stays readable |
-| `outline.entries` | Records in artifact order: `id` is the zero-based record index in this immutable Prepared artifact, `parent` an `id` or null, `kind` is `section`/`definition`/producer kinds, `read` the extent; paged by `after`. `total` counts records |
+| `outline.entries` | Records in artifact order: `id` is the zero-based record index in this immutable Prepared artifact, `parent` an `id` or null, `kind` is `section`/`definition`/producer kinds, `read` the extent; paged by `after`. `total` counts records. A `definition` entry (Prepared OUTLINE) adds `roles` (role names from the record's bitmask: `function`, `method`, `class`, `interface`, `module`, `macro`, `type`, `other`), `line_start` of its name, and `owner: {"type": text, "trait": text}` read from the record's owner ranges (`trait` omitted for an inherent impl; `owner` omitted when the record has none) |
 | `links[].index` | Occurrence index inside this artifact; the only handle `follow` accepts. `destination` is the authored text; `site` the use-site. Resolution happens at Follow time |
 | `guides[]` | Candidates, below |
+| `preparation` | For a `path` or `ref` origin: `{"state": "ready"\|"gap"\|"pending", "gap"?: cause, "complete": bool, "pages"?: {"total": n, "gaps": [{"page": n, "cause": cause}]}, "producer_gaps": [{"producer": relation_producer-style identity, "cause": cause}]}`. Causes are the [preparation cause names](../search-prep/README.md#prepared-codec-2) in lower case (`pdf_encrypted`, `pdf_page_no_text`, `producer_crashed`); `gap` is a whole-source CONTROL gap (no artifact), `pages` comes from PAGE/PAGE_GAP records of an Extracted artifact (gaps in page order, paged by the same `after`), `producer_gaps` from GAP records, `complete` from the artifact trailer |
 | `facets` | `{"collections": [{"name", "sources", "by_class": {...}}]}` from the catalogue |
-| `gaps[].missing` | `STRUCTURE_UNAVAILABLE` (Prepared v1 or no producer for this format), `LINKS_UNAVAILABLE`, `GUIDE_NONE`, `PRODUCER_ABSENT` with `detail` naming it |
+| `gaps[].missing` | `STRUCTURE_UNAVAILABLE` (Prepared v1 or no producer for this format), `LINKS_UNAVAILABLE`, `GUIDE_NONE`, `PRODUCER_UNAVAILABLE` with `detail` naming it |
 | `status` | `inspected`; `not_found` (path unknown in the view); `ambiguous` with `choices: [{collection, path, read_ref?}]` (all matches, none chosen) |
 
 Names, kinds and signatures appear only when the producer recorded them; a Prepared display label can be
@@ -493,7 +710,10 @@ structure and Search as the fallback.
 **Fragment slug dialect** (link fragments and heading anchors): GitHub's. Heading text content without markup,
 lowercased; remove everything except Unicode letters, digits, spaces, hyphens and underscores; spaces become `-`;
 the second and later identical slugs in one document get `-1`, `-2`, in document order. A fragment is
-percent-decoded and lowercased before comparison. Another dialect reports `fragment_unsupported`.
+percent-decoded and lowercased before comparison. Explicit anchors (Prepared ANCHOR records: `<a id="…">` or
+`<a name="…">`, compared case-sensitively after percent-decoding) are checked first and resolve to their heading's
+section when one follows, else to the anchor position; then the slugs. Another dialect reports
+`fragment_unsupported`.
 
 <a id="follow"></a>
 ### Follow
@@ -540,22 +760,22 @@ captures, and optional relations imported from `codebase-memory-mcp` (no SCIP). 
 | `binding` | Meaning |
 |---|---|
 | `name_resolved` | Matched by name through ELIOT's tag captures within scope and imports; not compiler-resolved, may over- or under-approximate |
-| `graph_resolved` | From the imported graph; carries `strategy` (the importer's resolution method) and `confidence` (0..1) as given |
-| `unbound` | A relation record exists but its location cannot be bound to retained bytes (path or digest mismatch); no `read` target, reported rather than hidden |
+| `graph_resolved` | From the imported graph; carries `strategy` (the importer's resolution method) and `confidence` (0..1, at most three decimals: the stored per-mille value / 1000, [conversion](../search-prep/README.md#relation-confidence)) |
+| `unbound` | A relation record exists but its location cannot be bound to retained bytes (path mismatch, or the anchor text is not at the stated line of this revision); no `read` target, reported rather than hidden |
 
 History (W11): each commit is a source in the repository's history namespace (message, author date, changed paths,
-each path's git blob id); `commit` relation points carry `path` and `blob_id`. From a `range` origin the daemon
+each path's git blob id); `commit` relation points carry `path_key` and `blob_id`. From a `range` origin the daemon
 computes the git blob id of the origin's verified retained Source bytes and returns first the commits that
 produced that exact blob (`binding: "blob_bound"`), then earlier commits that touched the same path
-(`binding: "path_only"`; also the whole result when line-level blame is unavailable). From a `commit` origin,
+(`binding: "path_only"`). From a `commit` origin,
 `direction: "out"` returns the changed locations, each with a Read target when the changed blob is retained.
 
 ```json
-{"relation": "reference", "direction": "in", "binding": "name_resolved", "producer": "tree-sitter-tags",
+{"relation": "call", "direction": "in", "binding": "name_resolved", "producer": "tree-sitter-tags@tree-sitter-rust 0.24.2",
  "name": "open_plain", "collection": "eliot", "path": "bins/eliot-searchd/src/framed_search.rs",
  "read": {"read_ref": "r1:1:9100:be01…", "start": 812, "end": 822}}
-{"relation": "reference", "direction": "in", "binding": "graph_resolved", "producer": "codebase-memory-mcp",
- "strategy": "cross_file_calls", "confidence": 0.82, "read": {"read_ref": "r1:1:9100:be01…", "start": 2210, "end": 2220}}
+{"relation": "call", "direction": "in", "binding": "graph_resolved", "producer": "codebase-memory-mcp@0.9.0",
+ "strategy": "suffix_match", "confidence": 0.82, "read": {"read_ref": "r1:1:9100:be01…", "start": 2210, "end": 2220}}
 {"relation": "commit", "direction": "in", "binding": "blob_bound",
  "commit": {"id": "7ac7bd2e…", "author": "…", "author_date": "2026-11-30T12:00:00Z", "subject": "docs: …",
             "read": {"read_ref": "r1:1:310:c0de…", "start": 0, "end": 310}}}
@@ -575,8 +795,30 @@ produced that exact blob (`binding: "blob_bound"`), then earlier commits that to
 | `commit` | range | in | commits changing the location |
 | `commit` | commit | out | changed locations |
 
+<a id="code-relation-lookup"></a>
+**Code relations with `direction: "in"` (`call`, `reference`, `implementation`).** From a `range` origin:
+
+1. **Name.** Read the origin's Prepared artifact (the [Read verification](#read-verification)) and take the innermost
+   W9 OUTLINE record whose `def_start..def_end` contains the origin range; the name is the text at its
+   `name_start..name_end`. With no covering OUTLINE record the result is empty with a `gaps` entry
+   `PRODUCER_UNAVAILABLE`, `detail: "no outline definition covers the range"`.
+2. **Key.** Code relation points carry `target_key = "name:" + <target name>` (the RELATION record's `target_name`:
+   the tags `@name` text, or the graph's short name); the key is not collection-qualified because one source can
+   belong to several collections. Link points carry `target_key = <collection_id> + "/" + <normalized relative path>`;
+   the `name:` prefix cannot collide with a UUID.
+3. **Lookup.** Scroll Qdrant `relation` points by point id with `kind = "relation"`, `relation_kind` = the requested
+   kind, `target_key = "name:" + name`, the pinned validity filter and the request's compiled scope (the same
+   `scope_set_id` selector as Search; absent scope = every registered collection). Each point resolves through
+   `generation_evidence` (Relation location) and returns its `binding`, `relation_producer`, the origin
+   membership and a `read` target from `prepared_ref`, `range_start`, `range_end`; `unbound` points return no
+   `read`. `next` is the last point id. Name matching over-approximates (same-named definitions share callers)
+   and `coverage[].complete` stays false.
+
+`direction: "out"` from a range lists the RELATION records of the origin's own Prepared artifact whose origin lies
+inside the range (no Qdrant lookup), each with its `target_name`.
+
 `coverage[]` names, per requested relation, `{"relation", "labels": [present bindings], "producers": [...],
-"complete": false}` plus a `gaps` entry when a producer is absent (`PRODUCER_ABSENT`, `detail`: for instance the
+"complete": false}` plus a `gaps` entry when a producer is absent (`PRODUCER_UNAVAILABLE`, `detail`: for instance the
 language has no tag query, or no graph import exists). `complete` is never true for `definition`, `reference`,
 `call`, `implementation`, `import` or `commit`: an empty target list is never proof that nothing uses or changed
 the location. `next` pages by relation-point key; it does not mean more exist.
@@ -603,10 +845,12 @@ names and types; the query side uses:
 | `kind` | `relation` |
 | `relation_kind` | `link` \| `citation` \| `definition` \| `reference` \| `call` \| `implementation` \| `import` \| `commit` |
 | `source_key` | origin source (namespace+id), as for other points |
-| `target_key` | `collection_id` + normalized target path in that collection's native path semantics (links); resolved or not |
+| `target_key` | links: `<collection_id>/<normalized relative path>` in that collection's native path semantics, resolved or not; code: `name:<target name>` ([lookup](#code-relation-lookup)) |
 | `target_source_key` | set only while the target membership exists in the view |
 | `fragment`, `binding`, `strategy`, `confidence` | as carried on the link/relation record |
 | `path_key`, `blob_id` | history points |
+| `cited_ref`, `cited_start`, `cited_end`, `ordinal` | citation points ([notes](#version-bound-notes)) |
+| `relation_producer` | producer identity, shown verbatim as Follow's `producer` |
 
 Key an incoming lookup by `(view, CollectionId, normalized target path)` with the collection's own path semantics
 (`target_key` filter); the origin's SourceId alone cannot choose among membership-relative bases. Validate the
@@ -620,6 +864,49 @@ normal source-local publication, so old pinned views keep their own results. Nev
 SourceId alone and never rescan every source. The bridge recipe owns the physical schema; any change to this key
 set changes both recipes together.
 
+<a id="orientation-map"></a>
+### Orientation map (W12a; W12b enriches)
+
+**Request.** Inspect with `origin.kind = "scope"` and `include` containing `"map"`: CLI
+`eliot-search inspect --scope [scope flags] --include map [--page-size N] [--after C]`, MCP
+`eliot_inspect {"origin": {"kind": "scope", "scope": {...}}, "include": ["map"], "page_size"?, "after"?}`, wire
+`ClientFrame::Inspect` with the same fields. `map` with a `path` or `ref` origin is `INSPECT_MAP_NEEDS_SCOPE`
+(failure, exit 2). It works without any guide: absent parts are empty lists, never invented.
+
+**Response** (`result.map`; every `read` is an ordinary verified Read target in the pinned view):
+
+```json
+"map": {
+  "entry_guides": [{"collection": "eliot", "path": "README.md", "basis": "filename",
+                    "first_paragraph": {"text": "…", "read": {"read_ref": "r1:1:4096:…", "start": 120, "end": 610}}}],
+  "responsibility_cues": [{"collection": "eliot", "directory": "crates/search-prep",
+                           "cues": [{"path": "crates/search-prep/README.md", "basis": "filename",
+                                     "first_paragraph": {"text": "…", "read": {"…": "…"}}},
+                                    {"path": "crates/search-prep/AGENTS.md", "basis": "filename",
+                                     "first_paragraph": {"text": "…", "read": {"…": "…"}}}]}],
+  "most_referenced": {"files": [{"collection": "eliot", "path": "docs/architecture/README.md", "resolved": true,
+                                 "incoming": 41, "by_kind": {"link": 40, "citation": 1}}],
+                      "names": [{"name": "open_plain", "incoming": 7, "by_kind": {"call": 7},
+                                 "labels": ["name_resolved", "graph_resolved"]}]},
+  "recent_changes": [{"collection": "eliot", "commit": "3afe4155…", "author_date": "2026-11-21T09:30:00+01:00",
+                      "subject": "fix(exact): …", "read": {"…": "…"}}],
+  "coverage": {"producers": ["markdown@1", "tree-sitter-tags@tree-sitter-rust 0.24.2"],
+               "missing": [{"part": "most_referenced.names", "reason": "PRODUCER_UNAVAILABLE", "detail": "…"}]},
+  "next": {"after": "c1:…"}
+}
+```
+
+**Selection rules** (deterministic; each list is paged by `page_size`, default 10, one shared `after` cursor):
+
+| Part | Rule |
+|---|---|
+| `entry_guides` | Per collection in the scope (collection name order), its first [guide candidate](#guide-candidates) in candidate order; none when the collection has no candidate (then a `GUIDE_NONE` gap) |
+| `responsibility_cues` | Per directory of the scope (collection-relative path order), excluding each collection root: every guide candidate located directly in that directory, in candidate order. Several cues for one directory are all listed, none marked authoritative: this is how conflicting guidance stays visible. A directory without a candidate is omitted; nothing is generated or summarized |
+| `most_referenced.files` | Exact Qdrant facet over `target_key` of `relation` points with `relation_kind` in `link`, `citation`, `import`, under the pinned validity filter, over points whose origin is in the scope (the scope selector applies to origins, as in every lane): what the scope references most. Order `incoming` descending, then `target_key`; `resolved` is false when no target membership exists; `by_kind` splits the count |
+| `most_referenced.names` | W12b, once W9/W10 relations exist: the same facet over `relation_kind` in `call`, `implementation`, `reference`, `definition`; `labels` lists the bindings present among those points |
+| `recent_changes` | W12b, once W11 exists: per collection, its history sources in the scope by `author-date` instant descending (offsets compared as instants), then commit id |
+| `coverage` | `producers`: the `relation_producer` values present in the scope; `missing`: one entry per part whose producer is not in the scope (`PRODUCER_UNAVAILABLE`) |
+
 <a id="from-a-fragment-to-its-reading-context"></a>
 ### Inspect over a Search or Exact hit
 
@@ -631,7 +918,7 @@ Prepared ref. This lookup is planned with the structural producer and does not b
 <a id="version-bound-notes"></a>
 ## Version-bound notes
 
-W12a notes are ordinary Markdown sources in a collection designated for notes. Citations are machine-readable in
+W12a notes are ordinary Markdown sources in any registered collection (a notes collection is a convention, not a mode). Citations are machine-readable in
 an optional fenced block:
 
 ````text
@@ -654,9 +941,13 @@ name unit and vector input, so opaque digests never enter retrieval. The bytes s
 so Read, line ranges and DecodedUtf8 Exact still address them. Reuse the Read-ref parser and range validation
 ([first public contract](#first-public-contract)).
 
-At note indexing, each valid record becomes a rebuildable Qdrant `relation` point (`relation_kind: "citation"`,
-`source_key` = the note, `target_source_key` resolved from the cited artifact's PreparedBinding, `cited` Prepared
-digest, `start`, `end`, `ordinal`) with the note's validity. These rows are derived from the block, not a sidecar
+Timing, one phase each: preparation of the note writes each valid record as a Prepared RELATION kind 6 record
+([codec](../search-prep/README.md#prepared-codec-2)); the Index publication that publishes that Prepared artifact
+projects each record into a rebuildable Qdrant `relation` point (`relation_kind: "citation"`,
+`source_key` = the note, `target_source_key` read from the cited artifact's header (source namespace id and source
+id, bytes 10–42), `cited_ref`, `cited_start`, `cited_end`, `ordinal`; names owned by the
+[bridge payload table](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#physical-profile-identity)) with
+the note's validity. These rows are derived from the block, not a sidecar
 binding, new service or wire protocol. Status is computed at Inspect/Follow time against the pinned view, not stored,
 so editing a target needs no note reindex:
 

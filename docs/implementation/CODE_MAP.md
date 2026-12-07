@@ -59,8 +59,8 @@ These rows locate existing routes and their canonical rules. Planned behavior be
 | Path | Current entrypoints / owner |
 |---|---|
 | W1 — Search and Exact read-reference emitters | [CLI](../../bins/eliot-search/src/search_command.rs), [daemon Search](../../bins/eliot-searchd/src/verified_query.rs), [daemon Exact](../../bins/eliot-searchd/src/decoded_exact.rs), [protocol](../../crates/search-provider-protocol/src/dto.rs), [client](../../crates/search-provider-client/src/lib.rs). A standalone Read handler/ReadRef is not present; W1 adds `bins/eliot-searchd/src/retained_read.rs`. |
-| W2 — managed Qdrant | [daemon bootstrap](../../bins/eliot-searchd/src/app/bootstrap.rs) (`PublicationOptions::finish`), [CLI options](../../bins/eliot-search/src/app.rs), [MCP entry](../../bins/eliot-search-mcp/src/entry.rs), [bridge connection](../../crates/search-index-qdrant/search-qdrant-bridge/src/lib.rs), [package builder](../../integrations/eliot-search/scripts/build-packages.ps1). |
-| W9/W10 — outline and code relations | No producer yet: preparation in [daemon `prepared_source`](../../bins/eliot-searchd/src/prepared_source.rs), records in the [Prepared codec](../../crates/search-prep/search-unitizer/src/prepared.rs), points in the [bridge](../../crates/search-index-qdrant/search-qdrant-bridge/src/lib.rs); rules in the [outline/relations recipe](../../crates/search-prep/search-code-enricher/FUNCTIONS.md). |
+| W2 — managed Qdrant | [daemon bootstrap](../../bins/eliot-searchd/src/app/bootstrap.rs) (`PublicationOptions::finish`), [CLI options](../../bins/eliot-search/src/app.rs), [MCP entry](../../bins/eliot-search-mcp/src/entry.rs), [bridge connection](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend.rs) (`Backend::connect`, backend.rs:49), [package builder](../../integrations/eliot-search/scripts/build-packages.ps1). |
+| W9/W10 — outline and code relations | No producer yet: preparation in [daemon `prepared_source`](../../bins/eliot-searchd/src/prepared_source.rs), records in the [Prepared codec](../../crates/search-prep/search-unitizer/src/prepared.rs), points in the [bridge](../../crates/search-index-qdrant/search-qdrant-bridge/src/model.rs) (`PointInput`, model.rs:102-110; payload in codec.rs:55-70); rules in the [outline/relations recipe](../../crates/search-prep/search-code-enricher/FUNCTIONS.md). |
 | W11 — history | No producer yet: admission in [Index scan](../../bins/eliot-searchd/src/native_root_command.rs), rules in the [source recipe](../../crates/search-source/README.md#identity-and-current-state). |
 | W3b — acquisition and preparation | [Index scan and retain](../../bins/eliot-searchd/src/native_root_command.rs), [safe reader](../../crates/search-source/search-safe-reader/src/lib.rs), [object store](../../crates/search-source/search-revision-store/src/lib.rs), [prepare handler](../../bins/eliot-searchd/src/prepared_source.rs), [Prepared codec](../../crates/search-prep/search-unitizer/src/prepared.rs). |
 | W3c — publication | [Daemon publisher](../../bins/eliot-searchd/src/published_corpus.rs), [CONTROL publication](../../crates/search-control-redb/src/publication.rs), [Qdrant bridge](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md), [publisher rules](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md). The old publication package was removed; its rule page identifies the actual daemon/CONTROL publisher. |
@@ -75,6 +75,30 @@ These rows locate existing routes and their canonical rules. Planned behavior be
 
 Use the [caller-search method](WORKING_GUIDE.md#find-callers-before-changing-a-boundary) inside the selected
 owner. Do not restore removed handlers or packages because an older map, test or historical revision names them.
+
+<a id="new-modules"></a>
+## New modules the programs add
+
+These files do not exist yet. Each program creates its own under the name below and declares it from the bin root
+`entry.rs` (daemon) or the crate's `prepared.rs` / `lib.rs`; the linked recipe defines its contents.
+
+| Module | Program | Recipe |
+|---|---|---|
+| `bins/eliot-searchd/src/retained_read.rs` | W1 | [Read](../../crates/search-query/README.md) |
+| `bins/eliot-searchd/src/managed_qdrant.rs`, `bins/eliot-searchd/src/win32.rs` | W2 (win32 also W8) | [managed Qdrant](../runtime/QDRANT_NATIVE_WINDOWS.md#win32-boundary) |
+| `bins/eliot-searchd/src/scan_staging.rs` | W3b | [source family](../../crates/search-source/README.md) |
+| `bins/eliot-searchd/src/published_delta.rs`, `crates/search-control-redb/src/publication/delta.rs` | W3c | [CONTROL](../../crates/search-control-redb/FUNCTIONS.md) |
+| `bins/eliot-searchd/src/components.rs` | first of W2, W5, W7 | [package components](../../integrations/eliot-search/README.md#package-components) |
+| `bins/eliot-searchd/src/embedding.rs` | W5 | [code locations](../../crates/search-prep/README.md#producer-code-locations) |
+| `search-unitizer/src/prepared/codec2.rs`, `search-unitizer/src/structure/markdown.rs` | W6 (codec 2 is shared by W6, W7, W9–W11) | [code locations](../../crates/search-prep/README.md#producer-code-locations) |
+| `bins/eliot-searchd/src/pdf_extract.rs`, `bins/eliot-searchd/src/owned_child.rs` | W7 (owned_child also W10) | [code locations](../../crates/search-prep/README.md#producer-code-locations) |
+| `bins/eliot-searchd/src/worker.rs` | W8 | [worker](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md) |
+| `search-unitizer/src/structure/rust_tags.rs` | W9/W10 | [code locations](../../crates/search-prep/README.md#producer-code-locations) |
+| `bins/eliot-searchd/src/code_graph.rs`, `search-unitizer/src/structure/graph_facts.rs` | W10 | [code locations](../../crates/search-prep/README.md#producer-code-locations) |
+| `bins/eliot-searchd/src/history.rs`, `search-unitizer/src/structure/commit_record.rs` | W11 | [code locations](../../crates/search-prep/README.md#producer-code-locations) |
+
+`search-unitizer` is `crates/search-prep/search-unitizer`. When two programs need the same new module, whichever lands
+first creates it and the other extends it.
 
 ## Keep the implementation small
 

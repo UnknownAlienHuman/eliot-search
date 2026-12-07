@@ -109,7 +109,7 @@ cargo clippy --locked -p eliot-search --bin eliot-search -- -D warnings
 cargo clippy --locked -p eliot-searchd --bin eliot-searchd -- -D warnings
 ```
 
-Replace examples with the changed packages and actual consumers. Name the feature set that compiles feature-gated code; default-only success does not check an uncompiled path. Windows-only changes need a Windows target. Fix diagnostics in the changed closure; do not suppress lints globally or repair unrelated debt. Record the actual command and outcome once in the landing change; the registry records the resulting task status. Missing tools/platform mean not run, not pass.
+`just clippy <package> lib|bin` runs one of these lines. Replace examples with the changed packages and actual consumers. Name the feature set that compiles feature-gated code; default-only success does not check an uncompiled path. Windows-only changes need a Windows target. Fix diagnostics in the changed closure; do not suppress lints globally or repair unrelated debt. Record the actual command and outcome once in the landing change; the registry records the resulting task status. Missing tools/platform mean not run, not pass.
 
 <a id="merge-gate"></a>
 ## Merge gate
@@ -124,7 +124,7 @@ cargo test --workspace --locked
 cargo deny --locked check
 ```
 
-The manual workflow's preset named `merge-gate` runs this later whole-product qualification; it is not the narrow edit loop.
+`just verify` in this directory runs `cargo fmt --check` plus exactly these three commands (`just quick` stops after Clippy). The project [justfile](../../justfile) holds them; without it `just` would climb to the parent workspace and check the wrong code. The manual workflow's preset named `merge-gate` runs this later whole-product qualification; it is not the narrow edit loop.
 
 `--all-targets` includes `#[cfg(test)]` and `tests/**`; the owner-narrow production command does not compile those targets. A failing test target blocks this later qualification. Do not remove or ignore a failing test to pass it. Native, relevance and scale qualification stays with its selected owner and stage. Prose-only edits require no Rust run.
 

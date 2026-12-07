@@ -4,14 +4,22 @@
 
 The unused heuristic parser package remains removed. This policy describes the code slice after the
 [Markdown route](../README.md#first-structural-producer), not a delivered handler or a crate to restore.
-Put the producer beside the existing preparation/codec consumer and expose its saved locations through
+The producers go into existing workspace members, never into this directory (no `Cargo.toml` here):
+`search-unitizer/src/structure/rust_tags.rs` and `graph_facts.rs`, and the daemon's `code_graph.rs`, as the
+[code locations](../README.md#producer-code-locations) table lists. Expose saved locations through
 [Inspect and Read](../../search-query/README.md#from-a-fragment-to-its-reading-context).
 
 ## Selected donor
 
-Use tree-sitter and tree-sitter-rust (at least the inspected 0.27.2 and 0.24.2): the maintained parser and the grammar's bundled TAGS_QUERY.
-Their [pinned source and API evidence](../../../docs/audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#rust-outline-donor)
-were inspected; dependencies are not installed and compatibility/runtime checks have not run in ELIOT.
+Use tree-sitter and tree-sitter-rust (at least 0.27.2 and 0.24.2): the maintained parser and the grammar's bundled TAGS_QUERY.
+Their [source and API evidence](../../../docs/audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#rust-outline-donor)
+were inspected. Executed on 2026-12-07 in a scratch crate on Windows x64 MSVC (not yet in ELIOT): both crates build;
+`Query::new(&tree_sitter_rust::LANGUAGE.into(), TAGS_QUERY)` compiles with captures `name`, `definition.class`,
+`definition.method`, `definition.function`, `definition.interface`, `definition.module`, `definition.macro`,
+`reference.call`, `reference.implementation` (Rust has no `reference.class`); `QueryCursor::matches` returns a
+`streaming_iterator::StreamingIterator` (add `streaming-iterator`) and `QueryMatch::captures()` is a method. On
+`layout.rs` at `7ac7bd2e` it yields `definition.function choose_end` at line 85 and `reference.call choose_end` at
+line 50 (S10).
 
 1. Set Parser's language from tree_sitter_rust::LANGUAGE and use `Parser::parse_with_options` with a callback
    reading UTF-8 slices from the retained segmented Prepared reader. Tree-sitter 0.27.2 supports chunked input
@@ -48,9 +56,9 @@ supplies no signature, documentation or impl-parent field. Repeated names stay s
 
 <a id="owner-capture"></a>
 **Owner capture (W9).** A method gets its owning `impl` type through a custom capture added to the profile; the
-bundled query is not edited. Sketch (the grammar's `impl_item` has `trait`, `type` and `body` fields; verify the
-field names and optional-field quantifier against the resolved grammar in the first test, splitting into one
-pattern with and one without `trait:` if needed):
+bundled query is not edited. The query below compiles as written against tree-sitter-rust 0.24.2 (executed
+2026-12-07); on `dto.rs` at `7ac7bd2e` it gives each of the 24 `validate` methods its impl type, the one at line 361
+`ObjectRefDto` (S13):
 
 ```scheme
 (impl_item
@@ -63,7 +71,12 @@ pattern with and one without `trait:` if needed):
 Pair each match with the bundled query's capture of the same `function_item` node by the definition range; the
 merged OUTLINE record keeps both observed roles and gains `owner_type_start/end` (the `type` node, so `Foo<T>` or a
 path stays as written) and `owner_trait_start/end` (NONE for an inherent impl). The owner text is read from the
-representation at Inspect time, never stored. `parent` stays the lexically enclosing definition record. A method in
+representation at Inspect time, never stored. Role bits (the codec's OUTLINE `roles`, and the role names Inspect
+shows): `definition.function` bit 0 `function`, `definition.method` bit 1 `method`, `definition.class` bit 2 `class`
+(Rust: struct, enum, union and type alias), `definition.interface` bit 3 `interface` (Rust: trait),
+`definition.module` bit 4 `module`, `definition.macro` bit 5 `macro`, `definition.type` bit 6 `type` (grammars whose
+query captures it; Rust's bundled query has none), any other `@definition.*` capture bit 15 `other`; bits 7–14 stay
+zero. An inherent `impl Foo` is a `reference.implementation` whose name is the type itself. `parent` stays the lexically enclosing definition record. A method in
 a trait definition has no `impl` owner (its `parent` is the trait). Nested/macro-generated impls are only as
 visible as the syntax tree shows.
 Add further narrow captures only when a task needs missing context; do not promise a full outline from tags.
@@ -105,43 +118,70 @@ RELATION records (type 8, [codec 2](../README.md#prepared-codec-2)) into the fil
 facts: they never claim compiler resolution.
 
 **1. Own tags references (`name_resolved`).** The same tree/query pass as the outline also reads the bundled tags
-query's `@reference.call`, `@reference.implementation`, `@reference.class` (and other `@reference.*`) captures where
-the language provides them, paired with their `@name`. Each capture writes one RELATION: `kind` from the capture
-(call 1, implementation 2, class/type reference 3), `origin` = the captured use-site byte range, `target_name` =
-the name range (TextRef domain 1), `coverage` 1, `producer` 1. Together with W9's definitions Follow can offer
+query's `@reference.*` captures (Rust: `reference.call`, `reference.implementation`; a later grammar's
+`reference.class` maps to kind 3), paired with their `@name`. Each capture writes one RELATION: `kind` from the
+capture (call 1, implementation 2, class/type reference 3), `origin` = the captured `@reference.*` node range,
+`target_name` = the `@name` range (TextRef domain 1), `coverage` 1, `producer` 3. Together with W9's definitions Follow can offer
 "definitions with this name" for a use site; several same-name definitions stay separate candidates. A name match
 is not symbol identity (no cfg evaluation, macro expansion, shadowing or dynamic dispatch).
 
 **2. Optional import from the user's codebase-memory-mcp graph (`graph_resolved` / `unbound`).** Configuration
 (settings, owner [search-config](../../search-config/FUNCTIONS.md)): `[relations.graph] executable = "<path>"`,
-`project = "<name>"`. Absent = producer unavailable: GAP cause `PRODUCER_UNAVAILABLE`, stated, not an error. ELIOT is
-a read-only MCP client over an owned stdio child of that executable, used during preparation only: never at query
-time, and it never calls `index_repository`, `ingest_traces`, `manage_adr` or any other write tool. It pages
-`query_graph` (read-only Cypher; `next_cursor` paging, no row cap) for `DEFINES`, `CALLS`, `IMPORTS` and
-`IMPLEMENTS` edges of the preparing file. Available node properties: `name`, `qualified_name`, `file_path`,
-`start_line`, `end_line`; File nodes have `last_modified` (no content hash); CALLS edges carry `callee`,
-`confidence`, `strategy`, `line`, `candidates`.
+`project = "<name>"`. Absent = producer unavailable: GAP cause `PRODUCER_UNAVAILABLE`, stated, not an error. Facts
+below were checked on 2026-12-07 against codebase-memory-mcp 0.9.0 (`cli get_graph_schema`/`cli query_graph` on an
+existing index); a later release that changes them is a recipe change.
 
-Binding: a file's graph facts attach to a retained revision only when (a) `file_path` resolves inside the
-collection root to this source's membership path and (b) ELIOT's own capture observation of that file recorded the
-same `last_modified` as the graph's File node. Otherwise write the facts as `unbound` RELATION records keeping the
-graph's lines (`origin_line_*`, `origin_*` NONE) and never present them as exact. The graph's `last_modified`
-is stored in PRODUCER_RUN (`observed_modified_ms`) with the project name in `detail`.
+**Client** (`bins/eliot-searchd/src/code_graph.rs`, [code locations](../README.md#producer-code-locations)). The
+daemon spawns the configured executable with no arguments through `owned_child::owned_command` (stdin and stdout
+piped, stderr null, `kill_on_drop(true)`), environment inherited (the tool finds its own index cache). It speaks MCP through the workspace's `rmcp` dependency with the `client` feature
+over the child's stdin/stdout (`transport-async-rw`; not rmcp's own process spawner). Calls: `initialize` (its
+`serverInfo.version` goes into PRODUCER_RUN `detail` as `codebase-memory-mcp <version>; project <name>`), once per
+Index `index_status {project}` (requires `status: "ready"`; `root_path` is the project root), then `query_graph`
+per preparing file. Never `index_repository`, `ingest_traces`, `manage_adr`, `delete_project` or any other write
+tool, and never at query time. A spawn, protocol or not-ready failure is a GAP (`producer` 5, `PRODUCER_FAILED`)
+for that file; text and own relations are unaffected.
 
-Mapping to a record: `kind` from the edge type (CALLS 1, IMPLEMENTS 2, IMPORTS 4, DEFINES 5), `coverage` 2 when
-bound, `producer` 2, `confidence` per mille from the edge, `strategy` text into aux, `candidates` as given,
-`target_qualified`/`target_path`/`target_line_*` from the target node (a target in another file resolves through that
-file's own retained revision at Follow time, never here).
+**Queries** (`format: "json"`, `max_rows: 1000` per page, follow `next_cursor` until absent; no row cap). `<p>` is
+the file's path relative to `root_path` with `/` separators, as a Cypher single-quoted string with `\` and `'`
+escaped by `\`. The engine returns no rows for an edge pattern whose source node has no label, so the source label
+is always given:
+
+| Edge | Cypher (one query per source label listed) |
+|---|---|
+| DEFINES | `MATCH (f:File)-[:DEFINES]->(d) WHERE f.file_path = '<p>' RETURN labels(d), d.name, d.qualified_name, d.start_line, d.end_line` |
+| CALLS | for `L` in `Function`, `Method`: `MATCH (a:L)-[c:CALLS]->(b) WHERE a.file_path = '<p>' RETURN a.name, a.start_line, a.end_line, c.line, c.callee, c.confidence, c.strategy, c.candidates, b.name, b.qualified_name, b.file_path, b.start_line, b.end_line` |
+| IMPLEMENTS | for `L` in `Struct`, `Enum`, `Class`: `MATCH (s:L)-[:IMPLEMENTS]->(t) WHERE s.file_path = '<p>' RETURN s.name, s.start_line, s.end_line, t.name, t.qualified_name, t.file_path, t.start_line, t.end_line` |
+| IMPORTS | `MATCH (f:File)-[r:IMPORTS]->(m) WHERE f.file_path = '<p>' RETURN r.local_name, m.name, m.qualified_name, m.file_path, m.start_line, m.end_line` |
+
+Every value arrives as a string: lines and `candidates` are decimal integers, `confidence` a decimal fraction
+(`"0.12"`), `qualified_name` is `<project>.<path segments joined by .>.<name>`, `callee` is the call expression's
+text (`Self::open_with_observer`, `input.get`). A row whose numbers do not parse is skipped and counted in one GAP
+(`PRODUCER_FAILED`, `last_position` NONE). File nodes carry no modification time or content hash, so a graph fact
+is bound by checking its anchor text in the retained revision, not by a file time.
+
+**Binding.** A graph file belongs to this source only when `root_path` + `/` + `file_path` names the source's
+membership path (Windows: separators normalized, case-insensitive). Each fact then binds (`coverage` 2) only if its
+anchors are found in the retained text: the defining or calling node's `name` occurs in its `start_line`, and for
+CALLS the short callee (the text after the last `.` or `::` of `callee`) occurs in `line`. Otherwise the fact is
+`unbound` (`coverage` 3) with `origin_*` NONE and the graph's lines in `origin_line_*`, never presented as exact. An
+edit that moves or changes the anchored lines therefore unbinds exactly the facts it invalidates.
+
+Mapping to a record (field use in the [codec's per-kind table](../README.md#prepared-codec-2)): `kind` from the edge
+(CALLS 1, IMPLEMENTS 2, IMPORTS 4, DEFINES 5), `producer` 5, `confidence` per mille ([conversion](../README.md#relation-confidence)), `strategy` into aux,
+`candidates` as given, `target_name`/`target_qualified`/`target_path`/`target_line_*` from the target node (a
+target in another file resolves through that file's own retained revision at Follow time, never here). Bound
+origin: CALLS = the one occurrence of the short callee in `line` when exactly one exists, else that whole line;
+DEFINES and IMPLEMENTS = `start_line`..`end_line`; IMPORTS has no line in the graph: origin NONE, `coverage` 2 when
+the importing file binds.
 
 Coordinates: a line range converts to bytes through the retained text with the unitizer's line rule (LF, CR, CRLF
-terminate lines; line numbers are as reported, validated against the actual line count; a line beyond the end is
-`unbound`). Origin of a range = first byte of `start_line` to the end of `end_line` excluding its terminator. For a
-CALLS edge with one `line`, narrow to the one occurrence of the short callee name in that line when exactly one
-exists, else keep the whole line. A range that splits a UTF-8 scalar cannot become an exact Read citation: keep it
-`unbound` with its original coordinates and cause.
+terminate lines; line numbers are 1-based as reported, validated against the actual line count; a line beyond the
+end is `unbound`). A range = first byte of `start_line` to the end of `end_line` excluding its terminator. A range
+that splits a UTF-8 scalar cannot become an exact Read citation: keep it `unbound` with its original coordinates.
 
 Coverage labels shown with every result: `name_resolved`, `graph_resolved` (with strategy/confidence), `unbound`.
 An empty result never proves no usage. Qdrant projection: each RELATION becomes a `relation` point whose text is
 the target name (see [lexical](../../search-lexical/FUNCTIONS.md#physical-text-index-profile-v1)); results read the
-record, not the point text. Check with a fixture graph where `last_modified` matches and mismatches, and with a
-missing executable.
+record, not the point text. Check with a real index of a fixture repository: unchanged file (facts bound), the same
+file with lines inserted above a function after indexing (that function's facts unbound, earlier ones bound),
+`[relations.graph]` absent (`producer_unavailable`) and a missing executable (`producer_failed`).

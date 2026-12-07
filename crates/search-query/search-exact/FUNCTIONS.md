@@ -93,10 +93,10 @@ A no-match concerns the selected retained revisions, not the unobserved live fil
 ## One execution
 
 Use one pinned source inventory and predicate. Validate request shape and a nonempty literal even for empty
-selection, but impose no literal, source, collection or total-match size limit. Stream the literal bytes into a
-private, owner-only temporary scratch directory outside the ELIOT data root; do not first build a pattern-sized
-`Vec` or `String`. Keep both pattern bytes and the KMP prefix table in paged scratch files, with fixed-width
-`u64` byte offsets/prefix lengths and bounded byte-sized page caches. Build the prefix table by bounded paged
+selection, but impose no literal, source, collection or total-match size limit. Stream the literal bytes into the
+request's spool file outside the ELIOT data root ([spool tables](../search-continuation/FUNCTIONS.md#spool-tables):
+`exact_pattern` and `exact_prefix`); do not first build a pattern-sized `Vec` or `String`. Keep both pattern bytes
+and the KMP prefix table in those paged tables, with fixed-width `u64` prefix lengths and a bounded page cache. Build the prefix table by bounded paged
 reads/writes too; preprocessing must not allocate a table proportional to literal length in memory. Check the
 original deadline/cancellation while receiving the literal and building the table. The owning query/window
 retains the pattern, table and preprocessing/scan cursors while work is paused for Continue. Remove scratch when
@@ -131,8 +131,8 @@ MCP `eliot_exact` request takes the same `mode` value `extracted`). It scans the
 artifact with `representation_kind` 2 ([codec 2](../../search-prep/README.md#prepared-codec-2)), verified like
 DecodedUtf8 (Source and Prepared ObjectRefs, embedded binding, representation BLAKE3 against the artifact, not against
 the Source: there is no identity map). A selected source whose artifact has kind 1 is scanned as DecodedUtf8 would
-and says so in its entry; a source with no artifact reports its gap (`PREPARATION_GAP` with the cause,
-`EXTRACTOR_UNAVAILABLE`, `PDF_ENCRYPTED`, `PRODUCER_CRASHED`) and keeps the scan incomplete.
+and says so in its entry; a source with no artifact reports its gap (`PREPARATION_GAP` with the cause, for example
+`extractor_unavailable`, `pdf_encrypted`, `pdf_load_failed`, `producer_crashed`, `producer_stalled`) and keeps the scan incomplete.
 
 Match record: `{source_namespace_id, source_id, prepared ObjectRef, representation_start u64, representation_end u64,
 page u32, page_start u64, page_end u64, text}`. Ranges are half-open bytes of the extracted representation;

@@ -45,9 +45,16 @@ frames follow the request frame under its `request_id`:
 |---|---|
 | `field` | `query`, `literal` (Exact), `scope.collections`, `scope.collection_ids`, `scope.path_prefixes`, `scope.source_ids` (Exact) |
 | `seq` | u64 from 0, contiguous per field; fields may interleave |
-| `text` | UTF-8 string, for `query` and `literal`; chunk boundaries are scalar boundaries chosen by the sender, any size whose frame fits `MAX_FRAME_BYTES` |
+| `text` | UTF-8 string, for `query` and `literal`; chunk boundaries are scalar boundaries chosen by the sender, any size whose frame fits `MAX_FRAME_BYTES`; the SDK and CLI send 1 MiB of text per chunk (worst-case JSON escaping stays under 8 MiB) |
 | `items` | string array, for the list fields |
 | `last` | true on a field's final chunk; an empty list is one chunk `items: []`, `last: true` |
+
+**Inbound frame size (W3d).** Every client-to-daemon frame, one-shot or session, is read and decoded against
+`MAX_FRAME_BYTES`: the daemon's inbound buffers (`FrameBuffer::new` in [framed_search.rs](../../bins/eliot-searchd/src/framed_search.rs)
+and [session.rs](../../bins/eliot-searchd/src/framed_search/session.rs)), `encode_client_frame`/`decode_client_frame` and
+`encode_session_frame`/`decode_session_frame` switch from `MAX_CLIENT_FRAME_BYTES` to `MAX_FRAME_BYTES`, and
+`MAX_CLIENT_FRAME_BYTES` is deleted with `MAX_QUERY_BYTES`/`MAX_SCOPE_PATH_BYTES`. W1's client-side Read split then
+uses `MAX_FRAME_BYTES`; MCP `preflight_ids` loses its frame-size check.
 
 Execution starts when every staged field has delivered `last`. Cancel, EOF or deadline discards uncommitted
 staging. The request deadline `remaining_ms` is chosen by the caller (u64 >= 1, no maximum) and keeps counting
@@ -64,7 +71,12 @@ exposes `StagedInput::{Inline(String), Reader(impl Read), Ref(ReadTarget)}`.
 
 Page size is the frame field `page_size` (u32 >= 1, no maximum, default 16) on `Query`, `Open` and `Continue`;
 `MAX_ITEMS` (64), `MAX_REMAINING_MS`, `MAX_WINDOW_TTL_MS` and `MAX_QUERY_BYTES` are deleted from the request
-validators (`ttl_ms` keeps its default 120000 and has no maximum). `rank`, `item_index`, `start_index` and
+validators (`ttl_ms` is the window lifetime from accepted Open: default 120000, no maximum, never renewed).
+`MAX_EXPANSION_BYTES` is deleted ([Expansion](../search-query/search-continuation/FUNCTIONS.md#expansion): one reply
+frame is the only bound). `MAX_UNIT_TEXT_BYTES` is deleted: `EvidenceMetadata::validate` drops its unit-length check
+(units are coordinates, no unit text travels), and the saved-path-hint checks (dto.rs `SourceInfo` validation and
+`source_info` in exact_literal.rs) keep only nonempty, an oversized hint becoming `Unavailable/output_limit` through
+the existing frame fitting. `rank`, `item_index`, `start_index` and
 `next_index` widen from u8 to u64. A one-shot `Query` returns its first page; further pages use a window (the
 existing session frames). The window owns the cursor: a page carries `start_index`, `next_index`, `has_more` and,
 new, `progress`; `Continue {window_id, page_size}` takes the next page. Cursors are committed only after a complete
@@ -108,6 +120,95 @@ session-owned. Expired/cancelled/unfinished state is explicit; reads never subst
 
 Neither program redefines a field the other created. The DTO is edited once per field; the loser rebases onto it.
 
+<a id="w3d-w4-rust-shapes"></a>
+### Rust shapes for W3d and W4
+
+In [dto.rs](src/dto.rs), with the file's serde style (`deny_unknown_fields` on every struct). Slice tags in comments
+say who adds a field. Integers are not range-checked beyond what is stated; there is no maximum count or length.
+
+```rust
+pub struct SearchRequest {
+    pub query: QueryInput,                                   // W3d replaces `query: String`
+    #[serde(default)] pub mode: SearchMode,                  // W4
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<SearchScope>,                          // W4
+}                                                            // `limit` is removed by W3d (frame `page_size`)
+
+#[serde(untagged)]
+pub enum QueryInput { Inline(String), Staged(Staged), Ref(RefInput) } // also used for Exact `literal` (W3d)
+pub struct Staged { pub staged: bool }                       // must be true, else QUERY_MESSAGE_INVALID
+pub struct RefInput { #[serde(rename = "ref")] pub target: ReadTarget } // the Read target (W1 shape)
+
+#[serde(untagged)]
+pub enum ListInput { Items(Vec<String>), Staged(Staged) }   // staged list axes (W3d frames, W4 fields)
+
+#[derive(Default)] #[serde(rename_all = "snake_case")]
+pub enum SearchMode { #[default] Passages, Documents }       // W4
+
+pub struct SearchScope {                                     // W4; every field optional
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub collections: Option<ListInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub collection_ids: Option<ListInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub path_prefixes: Option<ListInput>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub classes: Option<Vec<SourceClassDto>>,
+}
+#[serde(rename_all = "snake_case")]
+pub enum SourceClassDto { Primary, Documentation, Vendor }   // W11 adds History
+
+// ClientFrame (W3d)
+Query { request_id: u64, remaining_ms: u64, request: SearchRequest,
+        #[serde(default = "default_page_size")] page_size: u32, // default 16, >= 1
+        include_summary: bool, include_source_info: bool }      // flags unchanged
+Input { request_id: u64, field: String, seq: u64,          // request_id of the frame it stages for
+        #[serde(default, skip_serializing_if = "Option::is_none")] text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] items: Option<Vec<String>>,
+        last: bool }                                            // exactly one of text/items, else INPUT_ORDER
+// `field` is one of "query", "literal", "scope.collections", "scope.collection_ids", "scope.path_prefixes",
+// "scope.source_ids" (Exact), naming a field the request marked {"staged": true}; another value, or a field
+// the request did not stage, fails INPUT_FIELD_UNKNOWN (a Failed terminal, not a decode error).
+
+// SessionClientFrame (W3d): Open/Continue `page_size: u32` (default 16); Open `ttl_ms: u64` (default 120000);
+// Expand `item_index: u64`; the same `Input` variant. Open accepted again after Close or expiry.
+
+pub struct Progress {                                           // W3d: on WindowPage and one-shot Complete
+    pub frontier: Frontier,                                     // "pending" | "exhausted"
+    pub query: InputProgress,                                   // {"windows_nominated": u64, "input_eof": bool}
+    pub scope: ScopeProgress,                                   // {"selector_pages_nominated": u64, "input_eof": bool}
+    pub nomination: Nomination,                                 // "complete" | "partial"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub semantic: Option<SemanticProgress>,                     // W5
+}
+// Width changes (W3d): SearchItem rank, WindowEntry item_index, WindowPage start_index/next_index and
+// WindowSummary retained_items become u64. QueryOutcome::Complete gains `progress: Progress` (required after W3d).
+// Terminal::validate and decode_terminal_frame take the request's `page_size: u32` in place of `requested_limit: u8`.
+```
+
+`SearchItem` gains `SourceLocation` (W4), tagged `kind: "source_location"` beside `hit`/`gap`, every item gains
+optional `score` and `signals`, as in [Items](#items):
+
+```rust
+SourceLocation {
+    rank: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] signals: Vec<Signal>,
+    source: LocatedSource,          // {source_namespace_id, source_id: canonical UUID text, status: SourceStatus}
+    memberships: Vec<MatchedMembership>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] read: Option<ReadTarget>,
+}
+pub struct MatchedMembership {
+    pub collection: String, pub collection_id: String,           // registered name; canonical UUID text
+    pub path: String, pub class: SourceClassDto,                 // collection-relative, `/`-separated
+    pub matched: MatchKind,                                      // "catalogue_path" | "name_text"
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub name: Option<NameMatch>,
+}
+pub struct NameMatch { pub label: String, pub origin: NameOriginKind } // "catalogue_field" | "prepared_metadata" | "prepared_structure"
+#[serde(rename_all = "snake_case")]
+pub enum Signal { CataloguePath, LexicalBody, LexicalName, SemanticBody, SemanticName }
+#[serde(rename_all = "snake_case")]
+pub enum SourceStatus { Ready, Empty, Unsupported, PreparationGap, AcquisitionFailed }
+```
+
+`collection_id` and every source/namespace identity on this wire are canonical lowercase hyphenated UUID text, the
+same text `collection list` prints.
+
 <a id="items"></a>
 ### Items
 
@@ -132,7 +233,7 @@ RRF scores describe their nomination batch only.
 
 | `source_location` field | Values |
 |---|---|
-| `source.status` | `ready`, `empty`, `unsupported`, `preparation_gap`, `acquisition_failed`; no body ObjectRef, range or excerpt, so no `read_ref` |
+| `source.status` | `ready`, `empty`, `unsupported`, `preparation_gap`, `acquisition_failed`, as the [source recipe](../search-source/README.md#source-status) derives them from the published source row. No body ObjectRef, range or excerpt, so no `read_ref` |
 | `memberships[]` | only the memberships that matched the request; `matched` is `catalogue_path` (exact path/basename/prefix) or `name_text` (global name field; then also `name` with the matched label and its origin kind `catalogue_field`/`prepared_metadata`/`prepared_structure`) |
 | `read` (optional) | a [Read target](../search-query/README.md#first-public-contract) only when a genuine retained body/container mapping exists (a structure record's body extent); the canonical name-field range never serves |
 
@@ -154,7 +255,7 @@ and document counting, name/catalogue placement and the "a file asked for by nam
 |---|---|
 | `SCOPE_COLLECTION_UNKNOWN`, `SCOPE_PATH_INVALID` | invalid `scope` ([Search request](../search-query/README.md#search-request)) |
 | `INPUT_FIELD_UNKNOWN`, `INPUT_ORDER`, `INPUT_INCOMPLETE` | staged input |
-| `QUERY_REF_UNAVAILABLE` | `{ref}` names a missing Prepared/Source object (`PREPARED_OBJECT_MISSING` stays the per-target Read gap) |
+| `QUERY_REF_UNAVAILABLE` | `{ref}` names a missing Prepared object; it is read and verified exactly as a [Read target](../search-query/README.md#read-verification) (`PREPARED_OBJECT_MISSING` stays the per-target Read gap) |
 | `VIEW_CHANGED`, `CURSOR_INVALID` | Inspect/Follow ([codes](../search-query/README.md#view-identity)) |
 | `QUERY_DEADLINE`, `QUERY_CANCELLED`, transport codes | unchanged |
 
@@ -235,6 +336,23 @@ plus request selection and revision/lag consistency. Requested successful summar
 only Unavailable is a valid header, not an empty result or suppressed evidence failure. Cancelled/Failed omit it.
 Session Open has the same default-false include_summary; WindowSummary.corpus caches the original header for
 every page. Existing total frame limits include the encoded summary; no quota is raised.
+
+W8 adds one optional field, `freshness: Option<Freshness>`, to QuerySummary. It is absent from older daemons and
+when the root has no stored admission:
+
+```rust
+pub struct Freshness {
+    pub worker_running: bool,                 // owner.lock probe under worker/start.lock
+    pub last_started_unix_ms: Option<u64>,    // reconcile_status row (key 0 before W4)
+    pub last_completed_unix_ms: Option<u64>,
+    pub last_error_code: Option<String>,      // ASCII code, at most the row's u16 length
+}
+```
+
+JSON spelling: `"freshness":{"worker_running":true,"last_started_unix_ms":N,"last_completed_unix_ms":N,"last_error_code":null}`.
+The facts come from the [worker status probe](../search-runtime/search-runtime-owner/FUNCTIONS.md#worker-status) and
+claim nothing about live filesystem state; staleness is `now - last_completed_unix_ms`, plus the existing
+`known_control_lag`.
 
 ## Raw Exact request and result
 
