@@ -76,6 +76,29 @@ These rows locate existing routes and their canonical rules. Planned behavior be
 Use the [caller-search method](WORKING_GUIDE.md#find-callers-before-changing-a-boundary) inside the selected
 owner. Do not restore removed handlers or packages because an older map, test or historical revision names them.
 
+<a id="new-modules"></a>
+## New modules the programs add
+
+These files do not exist yet. Each program creates its own under the name below and declares it from the bin root
+`entry.rs` (daemon) or the crate's `prepared.rs` / `lib.rs`; the linked recipe defines its contents.
+
+| Module | Program | Recipe |
+|---|---|---|
+| `bins/eliot-searchd/src/retained_read.rs` | W1 | [Read](../../crates/search-query/README.md) |
+| `bins/eliot-searchd/src/managed_qdrant.rs`, `bins/eliot-searchd/src/win32.rs` | W2 (win32 also W8) | [managed Qdrant](../runtime/QDRANT_NATIVE_WINDOWS.md#win32-boundary) |
+| `bins/eliot-searchd/src/scan_staging.rs` | W3b | [source family](../../crates/search-source/README.md) |
+| `bins/eliot-searchd/src/published_delta.rs`, `crates/search-control-redb/src/publication/delta.rs` | W3c | [CONTROL](../../crates/search-control-redb/FUNCTIONS.md) |
+| `bins/eliot-searchd/src/embedding.rs` | W5 | [code locations](../../crates/search-prep/README.md#producer-code-locations) |
+| `search-unitizer/src/prepared/codec2.rs`, `search-unitizer/src/structure/markdown.rs` | W6 (codec 2 is shared by W6, W7, W9–W11) | [code locations](../../crates/search-prep/README.md#producer-code-locations) |
+| `bins/eliot-searchd/src/pdf_extract.rs`, `bins/eliot-searchd/src/owned_child.rs` | W7 (owned_child also W10) | [code locations](../../crates/search-prep/README.md#producer-code-locations) |
+| `bins/eliot-searchd/src/worker.rs` | W8 | [worker](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md) |
+| `search-unitizer/src/structure/rust_tags.rs` | W9/W10 | [code locations](../../crates/search-prep/README.md#producer-code-locations) |
+| `bins/eliot-searchd/src/code_graph.rs`, `search-unitizer/src/structure/graph_facts.rs` | W10 | [code locations](../../crates/search-prep/README.md#producer-code-locations) |
+| `bins/eliot-searchd/src/history.rs`, `search-unitizer/src/structure/commit_record.rs` | W11 | [code locations](../../crates/search-prep/README.md#producer-code-locations) |
+
+`search-unitizer` is `crates/search-prep/search-unitizer`. When two programs need the same new module, whichever lands
+first creates it and the other extends it.
+
 ## Keep the implementation small
 
 The registered connected baseline and qualification limits are in the [work register](../audit/ANALYSIS_REGISTRY.md#work-register)
