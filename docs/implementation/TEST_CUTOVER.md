@@ -42,7 +42,9 @@ exactly one 8 MiB boundary file and every other file at most 256 KiB. Content de
 project source/docs/JSON with deterministic unique markers, never identical duplicate bodies. Qdrant 1.20
 text index residency is explicit **Pinned** for this class.
 
-**Acceptance limits (pre-measurement proposals, parent-approved):**
+**Acceptance figures of that historical run (pre-measurement proposals for the 9e574180 profile only; they are
+not limits or gates for any W program, which record observations as in
+[W3 qualification inputs](#w3-qualification-inputs)):**
 Full Index <=120 s (the existing single-operation budget; no new allowance), noop <=60 s; sequential search
 p95 <=500 ms / max 2000 ms and at least 2 queries/s; full throughput at least 1.1 MiB/s and 8.4 files/s.
 Product combined CLI+daemon average CPU <=8.0 core-equivalents, Qdrant <=16.0; whole-machine utilization
@@ -179,7 +181,71 @@ scanned (image-only) PDF, one encrypted PDF and one malformed PDF, recorded with
 W3 cases: at least 100,000 files; one file of at least 1 GiB; a one-file edit; a no-op run; two parallel searches
 during an Index run; a second MCP process searching during an Index run; an existing format-1 root opened by the
 new build with its old refs still readable; an interrupted managed-server start. Each completes correctly. These
-sizes are test inputs, not limits.
+sizes are test inputs, not limits. The inputs and the measurement are below.
+
+<a id="w3-qualification-inputs"></a>
+#### W3 qualification inputs
+
+All inputs are generated deterministically outside the data root. `$Base` is any empty directory on a local NTFS
+volume, for example `$Base = 'D:\eliot-w3'`. The small input of each pair gives the comparison for the
+working-set observation.
+
+```powershell
+# Trees: 10,000 and 100,000 small UTF-8 files, 1,000 per directory, each with a unique marker.
+foreach ($count in 10000, 100000) {
+  $root = Join-Path $Base "tree$count"
+  foreach ($d in 0..($count / 1000 - 1)) {
+    $dir = Join-Path $root ('d{0:D3}' -f $d)
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    foreach ($f in 0..999) {
+      $n = $d * 1000 + $f
+      [IO.File]::WriteAllText((Join-Path $dir ('f{0:D6}.txt' -f $n)),
+        "file $n marker w3-tree-$n`nsecond line of file $n`n", [Text.UTF8Encoding]::new($false))
+    }
+  }
+}
+# Large files: 128 MiB and 1 GiB of 32-byte ASCII lines; block b, line l reads "b0000-l00000 w3-large-file-xxxx".
+foreach ($blocks in 128, 1024) {
+  $big = Join-Path $Base "big$blocks"
+  New-Item -ItemType Directory -Force $big | Out-Null
+  $out = [IO.File]::Create((Join-Path $big "w3-$($blocks)mib.txt"))
+  try {
+    $sb = [Text.StringBuilder]::new(1MB)
+    foreach ($b in 0..($blocks - 1)) {
+      [void]$sb.Clear()
+      foreach ($l in 0..32767) { [void]$sb.AppendFormat('b{0:D4}-l{1:D5} w3-large-file-xxxx', $b, $l).Append("`n") }
+      $bytes = [Text.Encoding]::ASCII.GetBytes($sb.ToString())
+      $out.Write($bytes, 0, $bytes.Length)
+    }
+  } finally { $out.Dispose() }
+}
+```
+
+Each large file is exactly `blocks x 1 MiB`; its last line is `b1023-l32767 w3-large-file-xxxx` (1 GiB file), and
+Exact for `b1023-l32767` must find it. The format 1 root is built by the previous build: check out the merge
+base of the W3b PR into its own worktree, `cargo build --release`, run its `eliot-search index` on `tree10000`
+with its own data root, and record one Search hit. The new build then opens that root unchanged.
+
+**Working-set observation.** Start each Index or Search through the CLI and sample its daemon child until it
+exits. `PeakWorkingSet64` is the OS's lifetime peak for the process, so the last sample before exit is the
+recorded value:
+
+```powershell
+$cli = Start-Process eliot-search -ArgumentList $IndexArgs -PassThru -NoNewWindow
+$null = $cli.Handle   # keeps the handle so ExitCode is available after exit
+$peak = 0
+while (-not $cli.HasExited) {
+  Get-CimInstance Win32_Process -Filter "ParentProcessId=$($cli.Id) AND Name='eliot-searchd.exe'" |
+    ForEach-Object { $p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue
+                     if ($p) { $peak = [Math]::Max($peak, $p.PeakWorkingSet64) } }
+  Start-Sleep -Milliseconds 200
+}
+"eliot-searchd peak working set: {0:N0} bytes, exit {1}" -f $peak, $cli.ExitCode
+```
+
+Record both values of each pair (10,000/100,000 files; 128 MiB/1 GiB) with the result. They are observations,
+not gates. The run passes when every case completes correctly. A peak that grows with input size points at a
+corpus- or object-sized buffer, which the W3b design forbids; report it as a defect with the two numbers.
 
 <a id="s12-procedure"></a>
 **S12 procedure (W1).** Placeholders: `<REPO>` this repository, `<CORPUS>` and `<ROOT>` new directories,

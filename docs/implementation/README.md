@@ -262,9 +262,21 @@ maintenance conflicts. Every shared-root CONTROL open uses the selected mode.
 <a id="w3b"></a>
 ### W3b — Paged catalogue and retained data
 
-Needs: the CONTROL format-version rule; preserve readable old objects and original user data. Land it as three
-PRs that can proceed together: paged catalogue/scan staging, object format 2 (store, range read, archive, GC), and
-paged publication staging.
+Needs: the CONTROL format-version rule; preserve readable old objects and original user data. No other program:
+W1's `r1:` parser delegates the object-format check to `ObjectRefDto::validate`, so whichever of W1 and W3b lands
+first, the other needs no Read-specific change. Land it as three PRs that can proceed together, each with its own
+files:
+
+| PR | Shapes | Files |
+|---|---|---|
+| 1. Paged catalogue and scan staging | [scan staging](../../crates/search-source/README.md#w3b-scan-staging), [CONTROL paging](../../crates/search-control-redb/FUNCTIONS.md#w3b-paged-catalogue-and-capture) (`current_source_page`, `preflight_current_sources`), locator encoding | new `bins/eliot-searchd/src/scan_staging.rs`; native_root_command.rs scan, removal and retain loop; current_source.rs |
+| 2. Object format 2 | [object recipe](../../crates/search-source/search-revision-store/FUNCTIONS.md#w3b-api) (API, errors, marks, archive), [streamed acquisition](../../crates/search-source/search-safe-reader/FUNCTIONS.md#w3-streamed-acquisition) | revision-store lib.rs and collect.rs; safe-reader lib.rs; native_root_command.rs `retain_file` (streamed acquisition); object_marks.rs; archive_export.rs and archive_import.rs; the daemon's whole-object reads and PreparationLimits sites; provider-protocol `ObjectRefDto`; eliot-search app.rs:1142 |
+| 3. Paged publication staging | [CONTROL paging](../../crates/search-control-redb/FUNCTIONS.md#w3b-paged-catalogue-and-capture) (`capture_page`, `retired_page`, `source_page`, checked counters) | publication.rs capture, staging and retired functions; publication/restore.rs; `PublishedView::source_page` and its four callers; published_corpus.rs `stage_capture` |
+
+W3b changes only the existing complete-generation publisher's ceilings and full reads. It adds no table,
+sequence, validity interval or delta; those are W3c. Both edit publication.rs (W3b the capture/staging/retired
+functions, W3c a new `publication/delta.rs` plus State, `commit_generation` and `PublishedView`); whichever merges
+second rebases onto the other.
 
 Read: [acquisition](../../crates/search-source/README.md), [object format](../../crates/search-source/search-revision-store/FUNCTIONS.md),
 [Prepared readers](../../crates/search-prep/README.md#connected-baseline), [maintenance closure](../../crates/search-runtime/search-retention/FUNCTIONS.md).
@@ -274,26 +286,34 @@ Code: [scan/admission](../../bins/eliot-searchd/src/native_root_command.rs) (`re
 [capture](../../crates/search-control-redb/src/publication.rs), [prepare](../../bins/eliot-searchd/src/prepared_source.rs).
 
 Change: Replace whole-source/corpus allocations with ordered pages and streamed acquisition/preparation. Move
-object manifests, unit/structure descriptors, staging, range reads and archive/GC traversal together so every
+object node trees, unit/structure descriptors, staging, range reads and archive/GC traversal together so every
 segment remains reachable and verifiable. Content-derived reuse never merges source provenance.
 
 | Ceiling today | Where | Replace with |
 |---|---|---|
-| 4096 sources; 16 MiB inventory capture | `MAX_SOURCES`, `MAX_CAPTURE_BYTES` in [publication.rs](../../crates/search-control-redb/src/publication.rs); current-source bounds; scan-side `record_index_file`, `BTreeMap` and `Vec` in [native_root_command.rs](../../bins/eliot-searchd/src/native_root_command.rs) | Ordered, paged catalogue and scan staging; merge by key without collecting the corpus |
-| 1,000,000 points; 512 MiB staged; 8 retired generations | `MAX_POINTS`, `MAX_STAGED_BYTES`, `MAX_RETIRED` in the same publication.rs | Paged staging and upload; per-source publication makes full uploads rare |
-| 4096 current sources; 16 MiB current-source capture | `MAX_CURRENT_SOURCES`, `MAX_CURRENT_SOURCE_BYTES` in [current_source.rs](../../crates/search-control-redb/src/current_source.rs) | The same paged catalogue |
-| 8 MiB source object; 64 MiB prepared object | `MAX_SOURCE_OBJECT_BYTES` in [source-registry](../../crates/search-source/search-source-registry/src/lib.rs), `MAX_SOURCE_FILE_BYTES` in [safe-reader](../../crates/search-source/search-safe-reader/src/lib.rs), `MAX_PREPARED_OBJECT_BYTES` in [collect.rs](../../crates/search-source/search-revision-store/src/collect.rs); unnamed 8/64 MiB literals with `version != 1` checks in the [protocol DTO](../../crates/search-provider-protocol/src/dto.rs) and the other places the [object recipe](../../crates/search-source/search-revision-store/FUNCTIONS.md) lists | Object format 2: the body in segments addressed by a deterministic BLAKE3 Merkle index whose root is the ObjectRef digest (layout in the object recipe). Acquisition, hashing and preparation stream; reading a range verifies only the manifest path and segments it touches. Format 1 objects stay readable. Deleting the named constants alone leaves the literals: remove both |
-| 8 MiB CLI result buffer | `MAX_SOURCE_RESULT_BYTES` in [app.rs](../../bins/eliot-search/src/app.rs) | Streamed/paged CLI output |
+| 4096 sources; 16 MiB inventory capture | `MAX_SOURCES`, `MAX_CAPTURE_BYTES` in [publication.rs](../../crates/search-control-redb/src/publication.rs); current-source bounds; scan-side `record_index_file`, `BTreeMap` and `Vec` in [native_root_command.rs](../../bins/eliot-searchd/src/native_root_command.rs) | Scan staging (PR 1) and the publication capture cursor (PR 3); merge by key without collecting the corpus |
+| 1,000,000 points; 512 MiB staged; 8 retired generations | `MAX_POINTS`, `MAX_STAGED_BYTES`, `MAX_RETIRED` in the same publication.rs | Exact checked counters with no cap and a paged retired list (PR 3). Per-source publication is W3c |
+| 4096 current sources; 16 MiB current-source capture | `MAX_CURRENT_SOURCES`, `MAX_CURRENT_SOURCE_BYTES` in [current_source.rs](../../crates/search-control-redb/src/current_source.rs) | `current_source_page` stops at the page default (PR 1) |
+| 32 KiB locator; 64 KiB published source row | `MAX_LOCATOR_BYTES` in current_source.rs (below the Windows path maximum); `encode_source`/`decode_source` in publication/codec.rs | Deleted: both encodings already carry a u32 length prefix (PR 1; the codec check in PR 3) |
+| 8 MiB source object; 64 MiB prepared object | `MAX_SOURCE_OBJECT_BYTES` in [source-registry](../../crates/search-source/search-source-registry/src/lib.rs), `MAX_SOURCE_FILE_BYTES` in [safe-reader](../../crates/search-source/search-safe-reader/src/lib.rs), `MAX_PREPARED_OBJECT_BYTES` in [collect.rs](../../crates/search-source/search-revision-store/src/collect.rs); unnamed 8/64 MiB literals with `version != 1` checks in the [protocol DTO](../../crates/search-provider-protocol/src/dto.rs) and the other places the [object recipe](../../crates/search-source/search-revision-store/FUNCTIONS.md) lists | Object format 2: the body in segments addressed by a deterministic BLAKE3 Merkle index whose root is the ObjectRef digest (layout in the object recipe). Acquisition, hashing and preparation stream; reading a range verifies only the node path and segments it touches. Format 1 objects stay readable. Deleting the named constants alone leaves the literals: remove both |
+| 8 MiB retain result | `MAX_SOURCE_RESULT_BYTES` in [app.rs](../../bins/eliot-search/src/app.rs), checked at app.rs:1142 against the `object_bytes` field of the one-line retain result | Accept any canonical u64 (PR 2). The result stays one small line; no CLI paging |
 
 The table names the main constants; the complete verified list, including unnamed literals and per-read maxima
-in the daemon, is [W3b ceilings to remove](../../crates/search-source/search-revision-store/FUNCTIONS.md#w3b-ceilings-to-remove).
-Object format 2 manifest pages are themselves paged. Range reads verify touched segments; marking/export/import
-traverse the full dependency closure. Source-local replacement needs no whole-source occurrence-matching array.
-A full-file parser's actual memory use remains explicit; segmented storage alone does not make it streaming.
+in the daemon, is [W3b ceilings to remove](../../crates/search-source/search-revision-store/FUNCTIONS.md#w3b-ceilings-to-remove),
+which also lists the page, unit and frame constants that stay and why. The format 2 index is the node tree; each
+node is one bounded page, and a reader holds one node per level. Range reads verify touched segments;
+marking/export/import traverse the full dependency closure. A full-file parser's actual memory use remains
+explicit; segmented storage alone does not make it streaming.
 
-Done: A 100,000-file tree and a 1 GiB file can be indexed, searched and read with bounded working memory; these
-are qualification inputs, not ceilings. Old retained references and archive/GC closure still work. Deleting
-constants or wrapping a whole Vec in output pages is insufficient.
+Done (inputs and commands in [W3 qualification inputs](TEST_CUTOVER.md#w3-qualification-inputs)):
+- The generated 100,000-file tree and 1 GiB file are indexed and searched. Bytes near the end of the 1 GiB file
+  are read back through Read (W1) when it has landed, otherwise through Exact and window expansion of a hit there.
+- An existing format 1 root built by the previous build opens: its old evidence still resolves, archive
+  export/import round-trips, and collect-objects deletes nothing reachable.
+- The peak working set of `eliot-searchd` is recorded for the small and large input of each pair as an
+  observation, not a gate.
+
+Deleting constants, or wrapping a whole Vec in output pages, does not meet this.
 
 <a id="w3c"></a>
 ### W3c — Source-local publication and fixed-view reads
@@ -302,14 +322,16 @@ Needs: the shared point projection and CONTROL format rule; keep the complete-ge
 initial/schema/recovery/sequence rollover. Under today's exclusive root it publishes the same way; with W3a its
 fixed-view reads become cross-process. The owned-server fence applies when the W2 managed server is in use.
 
-Read: [publisher](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md#stage-3b-incremental-publication),
+Read: [table layouts and delta lifecycle](../../crates/search-control-redb/FUNCTIONS.md#w3c-table-layouts-and-delta-lifecycle)
+(keys, values, pending record, route, steps, restart), [publisher](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md#stage-3b-incremental-publication),
 [short fixed-view reads](../../crates/search-control-redb/FUNCTIONS.md#published-view-read-lifetime),
-[point identity](../../crates/search-index-qdrant/search-point-identity/FUNCTIONS.md).
+[point identity](../../crates/search-index-qdrant/search-point-identity/FUNCTIONS.md),
+[validity payload and `close_points`](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#physical-profile-identity).
 
-Code: [publish caller](../../bins/eliot-searchd/src/published_corpus.rs),
-[CONTROL staging/pin/CAS](../../crates/search-control-redb/src/publication.rs),
-[bridge](../../crates/search-index-qdrant/search-qdrant-bridge/src/lib.rs),
-[query](../../bins/eliot-searchd/src/verified_query.rs). The publisher recipe is policy; its removed Rust package is not restored.
+Code: [publish caller](../../bins/eliot-searchd/src/published_corpus.rs) (`publish`, line 743) plus a new
+`bins/eliot-searchd/src/published_delta.rs`; [CONTROL staging/pin/CAS](../../crates/search-control-redb/src/publication.rs)
+plus a new `publication/delta.rs`; [bridge points](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/points.rs);
+[query](../../bins/eliot-searchd/src/verified_query.rs) and every other `PublishedView` reader. The publisher recipe is policy; its removed Rust package is not restored.
 
 Change: Replace each complete changed source projection using sealed exact close/insert IDs, local versions and
 remote validity intervals. Confirm effects before the short pointer CAS. Validate a healthy delta against its
@@ -324,8 +346,16 @@ root/view guards, short CONTROL lookup transactions. Do not drop the W3a snapsho
 Old windows retain actual dependencies. An ambiguous remote write keeps its fixed-operation recovery obligation;
 readback or skipping a sequence cannot undo it. Follow the [owned-server fence](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md#managed-server-dispatch-fence).
 
-Done: A one-file edit replaces only its changed projection, old readers still resolve their evidence, and
-interruption/recovery cannot expose a mixed publication. Idle windows keep no redb transaction after the complete cutover.
+Done (cases in [Stage 3B](TEST_CUTOVER.md#stage-3b--only-when-needed) and [W3 qualification inputs](TEST_CUTOVER.md#w3-qualification-inputs)):
+- A one-file edit in the generated 100,000-file tree reserves one `h` and dispatches insert/close pages only
+  for that source.
+- With W3a landed, a window opened before the edit still resolves its evidence after the commit. Under the
+  exclusive root, a window and an Index cannot overlap, so this case waits for W3a.
+- After each lifecycle step, the restart action of that state applies and no view mixes `g` and `h` rows. This
+  is checked by a CONTROL test that stops after each step on a real redb file and reopens it, as
+  `crates/search-control-redb/tests/source_cas.rs` does, plus one live run that kills `eliot-searchd` during
+  dispatch against a real Qdrant.
+- `PublishedView` holds no read transaction between calls.
 
 <a id="w3d"></a>
 ### W3d — Paged input and continuing discovery

@@ -28,6 +28,20 @@ observation returns the typed changed-handle or read error. Windows uses the vol
 uses device and inode; each platform also compares its available length and change observations. Unsupported
 required identity remains a refusal.
 
+**W3b API** (lib.rs; replaces `acquire_file` and `AcquiredFile`, whose only caller is the daemon's `retain_file`):
+
+| Item | Contract |
+|---|---|
+| `open_stable(path: &Path, deadline: Instant, cancellation: &AtomicBool) -> Result<StableFile, SourceReadError>` | `open_source_file` (lib.rs:195) plus the first `observe` (lib.rs:98); no size argument |
+| `StableFile::byte_length(&self) -> u64`, `StableFile::file_key(&self) -> &NativeFileKey` | The observation taken at open |
+| `impl std::io::Read for StableFile` | Reads from the same handle, checks deadline/cancellation per call, returns 0 exactly at the observed length, and refuses an extra byte or early EOF. On failure it stores the `SourceReadError` and returns `io::Error::other` |
+| `StableFile::failure(&self) -> Option<SourceReadError>` | The stored typed failure, so the daemon reports `SOURCE_*` codes rather than an object-store error |
+| `StableFile::finish(self) -> Result<(NativeFileKey, u64), SourceReadError>` | Requires that the reader reached the observed length, then repeats `observe` on the same handle and compares it with the open observation (`ChangedDuringRead` on any difference) |
+
+The daemon passes `&mut stable` to the object store's `store_object_stream` (one segment buffer), then calls
+`finish`, and only then commits the Source head. `SourceReadError::TooLarge` is no longer produced; its code stays
+reserved and is not reused. `AllocationFailed` remains for the segment buffer.
+
 The daemon may publish the Source head to CONTROL only after the final same-handle comparison, the segmented
 object writer's full root verification and the saved source binding checks succeed. A changed read can leave
 unreferenced immutable segment objects, but never a current Source head. Before/after metadata is a stability

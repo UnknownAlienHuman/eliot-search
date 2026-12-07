@@ -384,11 +384,12 @@ outcome and earlier chunks are discarded (unfinished work is never presented as 
 request input later replaces this split without changing the public shapes.
 
 The reference spelling is `r1:<object-format>:<byte-length>:<blake3>`: Prepared kind is implied, numeric fields
-are canonical decimal without leading zeroes, and the digest is 64 lowercase hexadecimal characters. A reference
-emitter uses the actual Prepared ObjectRef from its checked source binding; Read verifies the addressed artifact
-and its embedded PreparedBinding. The ref is a locator, not a claim that the body was just verified. The binding
-supplies source namespace/ID, registration revision, input ObjectRef and settings. No generation, session,
-current-state lookup or new reference registry is needed to read it.
+are canonical decimal without leading zeroes, and the digest is 64 lowercase hexadecimal characters. Validate
+against existing Prepared ObjectRef limits by calling `ObjectRefDto::validate` (currently object-format 1; W3b makes it accept 2, which then needs no Read change). Reject unknown versions/malformed refs
+before storage I/O. A reference emitter uses the actual Prepared ObjectRef from its checked source binding;
+Read verifies the addressed artifact and its embedded PreparedBinding. The ref is a locator, not a claim that the body was just
+verified. The binding supplies source namespace/ID, registration revision, input ObjectRef and settings.
+No generation, session, current-state lookup or new reference registry is needed to read it.
 
 <a id="read-verification"></a>
 **Verification.** Read reads the Prepared object with

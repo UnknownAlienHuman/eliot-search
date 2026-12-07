@@ -58,7 +58,11 @@ size is checked before dispatch. Publication charges its complete durable encodi
 between whole units before persisting pages. No handwritten protobuf-size formula or truncated unit is accepted.
 
 The concrete methods are connect, create_generation, verify_schema, insert_only, verify_points, count_exact,
-query_text, exists and delete_generation. Connection checks authentication without adopting a collection.
+query_text, exists and delete_generation. W3c adds `close_points(collection, ids: &[[u8; 16]], valid_to: u64)`
+(one SetPayload request per page of ids, wait=true; a failure after send is UnknownDispatch like insert),
+`delete_closed_points(collection, floor: u64)` (one Delete-by-filter `valid_to <= floor`, wait=true) and
+extends verify_points to compare `valid_from` and `valid_to` (absent or the exact value) for `validity1` profiles;
+the publisher's use is in the [CONTROL delta lifecycle](../../search-control-redb/FUNCTIONS.md#w3c-table-layouts-and-delta-lifecycle). Connection checks authentication without adopting a collection.
 verify_points compares IDs, complete text, source ID and the captured class for classified generations, with no
 vectors. query_text returns only IDs, source routing, the indexed class and a finite ranking score.
 The daemon checks each returned source ID and class against the same pinned CONTROL capture.
@@ -201,7 +205,9 @@ create_vectorless_generation(name, exact physical profile)
 create_scoring_text_index(field, exact params)
 create_required_filter_indexes(exact params)
 insert_only_points(name, fixed bounded batch, wait=true)
-retrieve_exact_points(name, ids)
+close_points(name, ids page, valid_to = h, wait=true)   # W3c: SetPayload {valid_to: h} on a PointsIdsList
+delete_closed_points(name, floor, wait=true)            # W3c: Delete with filter range valid_to <= floor
+retrieve_exact_points(name, ids)                         # W3c: also returns valid_from/valid_to for readback
 query_text(name, TextQuery, candidate_filter, idf_corpus, response_projection, limit)
 collection_info/exists(name)
 delete_collection_terminal(name)

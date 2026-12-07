@@ -49,6 +49,29 @@ current count/byte bounds, including locator bytes; bounded legacy reconciliatio
 W3 replaces those bounds with paging/segmentation, not a new maximum. The Unix OsString import correction alone
 is not Unix runtime qualification.
 
+<a id="w3b-scan-staging"></a>
+### W3b scan staging
+
+Today Index collects every selected locator in `BTreeMap<Vec<u8>, PathBuf>` (`record_index_file`,
+native_root_command.rs:185-195, with the `INDEX_SOURCE_LIMIT` check at :192) and compares two such maps in
+`verify_index_scan` (:407-420). W3b replaces the map with a scratch redb, in a new daemon module
+`bins/eliot-searchd/src/scan_staging.rs`:
+
+| Part | Shape |
+|---|---|
+| File | `<parent of the data root>/.eliot-scan-<32 lowercase hex random>.redb`, created with `create_new` and removed on drop, the same placement and cleanup as `ObjectMarks::scratch` (object_marks.rs:279-330). Never inside the root, never CONTROL |
+| Table | `scan_files: TableDefinition<&[u8], &[u8]>`; key = exact native locator bytes from `source_locator_bytes` (current_source.rs:723), value = `[1]` (schema byte). The path is recovered with `source_path_from_locator` |
+| Order and dedup | redb byte order of the key, the same order as today's `BTreeMap<Vec<u8>, _>`; inserting an existing key is a no-op (today's `or_insert_with`) |
+| Writes | inserts commit every `SCAN_BATCH = 4096` keys (a working-set default) and once at the end of the walk |
+| API | `ScanStaging::create(scratch_dir, deadline, cancel)`, `insert(&mut self, locator: &[u8])`, `contains(&self, locator: &[u8]) -> bool`, `page(&self, after: Option<&[u8]>, rows: usize) -> Vec<Vec<u8>>` (cursor = last key, exclusive), `same_keys(&self, other: &ScanStaging) -> bool` (walks both in pages and compares), `len(&self) -> u64`, `close(self)` |
+
+The Index flow keeps its order with these replacements: `scan_selections` fills staging A; `verify_index_scan`
+fills staging B and calls `A.same_keys(&B)`; `confirmed_removals` uses `A.contains(locator)` per CONTROL page;
+`preflight_current_sources(observed, removed)` takes no selected list
+([CONTROL paging](../search-control-redb/FUNCTIONS.md#w3b-paged-catalogue-and-capture)); the retain/prepare loop
+walks `A.page(..)`; the final `verify_index_scan` fills a fresh staging and compares again. `INDEX_SOURCE_LIMIT`
+is deleted. Memory is one page of locators plus one source in flight.
+
 ## Catalogue, collections and source outcomes
 
 `CurrentSourceRecord` is the retained source head: a source identity, verified native file key, immutable Source

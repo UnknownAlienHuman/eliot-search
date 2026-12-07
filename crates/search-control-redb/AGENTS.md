@@ -15,7 +15,7 @@ Current preparation shares that database. Preserve idempotent settings selection
 Publication owns fixed source/page/evidence rows and a short current/predecessor-cleanup/pending-clear CAS in the same database. Advance wanted_corpus_revision atomically with real source/settings/outcome changes, never with staging or raw DB transaction IDs. Preserve generation and dispatch revisions against absence/attempt ABA. Validate the complete generation graph for publication/recovery acceptance, independent of user hits. Ordinary search pins bounded committed metadata and validates only returned evidence and retained objects; do not add a per-query corpus scan. Obtain decoder expectations from the same published snapshot, never latest preparation. Keep generation pages reference-only and no writer across object/backend I/O.
 
 W3 replaces catalogue/object-size ceilings with ordered source cursors, bounded durable pages and disk-backed
-spill; do not wrap a whole inventory/delta in page-sized RPCs. A per-source pending delta contains exact old
-point IDs and complete new pages. Keep PhysicalGenerationId, generation-local checked PublicationSeq and
+spill; do not wrap a whole inventory/delta in page-sized RPCs. A pending delta (every changed source of one publication) records
+each changed source's exact old point ranges and complete new pages ([layout](FUNCTIONS.md#w3c-table-layouts-and-delta-lifecycle)). Keep PhysicalGenerationId, generation-local checked PublicationSeq and
 point-ID high-water separate. Pending dispatch state belongs in the existing publication tables; unknown
 Qdrant effects remain unresolved and cannot be “undone” from readback alone.
