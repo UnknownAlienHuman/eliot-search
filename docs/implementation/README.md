@@ -329,9 +329,8 @@ node is one bounded page, and a reader holds one node per level. Range reads ver
 marking/export/import traverse the full dependency closure. A full-file parser's actual memory use remains
 explicit; segmented storage alone does not make it streaming.
 
-Done (inputs and commands in [W3 qualification inputs](TEST_CUTOVER.md#w3-qualification-inputs)):
-- The generated 100,000-file tree and 1 GiB file are indexed and searched. Bytes near the end of the 1 GiB file
-  are read back through Read (W1) when it has landed, otherwise through Exact and window expansion of a hit there.
+Done: every step of the [W3b runbook](TEST_CUTOVER.md#w3b-runbook) prints its stated output, on the inputs from [W3 qualification inputs](TEST_CUTOVER.md#w3-qualification-inputs):
+- The generated 100,000-file tree and 1 GiB file are indexed and searched. The last line of the 1 GiB file is read back by raw and decoded Exact and by session expansion, and also by Read once W1 has landed (runbook step 2).
 - An existing format 1 root built by the previous build opens: its old evidence still resolves, archive
   export/import round-trips, and collect-objects deletes nothing reachable.
 - The peak working set of `eliot-searchd` is recorded for the small and large input of each pair as an
@@ -370,15 +369,14 @@ root/view guards, short CONTROL lookup transactions. Do not drop the W3a snapsho
 Old windows retain actual dependencies. An ambiguous remote write keeps its fixed-operation recovery obligation;
 readback or skipping a sequence cannot undo it. Follow the [owned-server fence](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md#managed-server-dispatch-fence).
 
-Done (cases in [Stage 3B](TEST_CUTOVER.md#stage-3b--only-when-needed) and [W3 qualification inputs](TEST_CUTOVER.md#w3-qualification-inputs)):
-- A one-file edit in the generated 100,000-file tree reserves one `h` and dispatches insert/close pages only
-  for that source.
+Done: every step of the [W3c runbook](TEST_CUTOVER.md#w3c-runbook) prints its stated output (cases also in [Stage 3B](TEST_CUTOVER.md#stage-3b--only-when-needed)):
+- A one-file edit in the generated 100,000-file tree changes exactly one point ID out and one in, both of that source (runbook step 1).
 - With W3a landed, a window opened before the edit still resolves its evidence after the commit. Under the
   exclusive root, a window and an Index cannot overlap, so this case waits for W3a.
 - After each lifecycle step, the restart action of that state applies and no view mixes `g` and `h` rows. This
   is checked by a CONTROL test that stops after each step on a real redb file and reopens it, as
   `crates/search-control-redb/tests/source_cas.rs` does, plus one live run that kills `eliot-searchd` during
-  dispatch against a real Qdrant.
+  dispatch against a real Qdrant (runbook step 2). The old-window case is runbook step 3.
 - `PublishedView` holds no read transaction between calls.
 
 <a id="w3d"></a>
@@ -678,7 +676,7 @@ Read: [code relations](../../crates/search-prep/search-code-enricher/FUNCTIONS.m
 [Follow](../../crates/search-query/README.md#guide-outline-and-link-navigation).
 
 Code: [prepare](../../bins/eliot-searchd/src/prepared_source.rs), [Prepared codec](../../crates/search-prep/search-unitizer/src/prepared.rs),
-[bridge projection](../../crates/search-index-qdrant/search-qdrant-bridge/src/lib.rs), [query dispatch](../../bins/eliot-searchd/src/framed_search.rs).
+[bridge projection](../../crates/search-index-qdrant/search-qdrant-bridge/src/model.rs) (`PointInput`, model.rs:102-110) and its [payload codec](../../crates/search-index-qdrant/search-qdrant-bridge/src/codec.rs) (codec.rs:55-70), [query dispatch](../../bins/eliot-searchd/src/framed_search.rs).
 There is no relation producer or handler yet.
 Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
 

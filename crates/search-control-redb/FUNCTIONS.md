@@ -52,8 +52,8 @@ handle that stays default-mode runs only under the exclusive root:
 | plain_control.rs:99-105 `ControlWriter::open` (`Database::open`) | default `ExclusiveWriter` | `Database::builder().set_concurrency_mode(SingleWriter)`; caller must hold `open_plain_writer`'s guard |
 | plain_control.rs:232, 574 `FileBackend::new` (read-only format probe, empty probe) | default | format probe: SingleWriter `ReadOnlyDatabase`; empty probe: exclusive root only |
 | plain_control.rs:721 recovery copy | default | exclusive root only |
-| current_source.rs:559 (`capture_selections`), 1148 (`capture_current_source`), 1650 (`current_source_page`); current_preparation.rs:489; publication.rs:392 (`open_published`), 1703 (`pin_published`) | `ReadOnlyDatabase::open` default | SingleWriter `ReadOnlyDatabase`, shared root |
-| current_source.rs:1431 (`commit_current_source`); current_preparation.rs:611 (`ensure_preparation_settings`), 754 (`commit_preparation`); publication.rs:422 (final CAS) | `Database::open` default | SingleWriter `Database`, `open_plain_writer` guard |
+| current_source.rs:559 (`capture_selections`), 1148 (`capture_current_source`), 1650 (`load_current_source`, the uncertain-commit observation of `commit_current_source`); current_preparation.rs:489 (`read_view`, behind standalone capture and commit observation); publication.rs:392 (`observe`, behind `read_upload_page`, `read_generation_source`, `validate_generation` and commit observation), 1703 (`pin_published`, also reached through `open_published` at 1738) | `ReadOnlyDatabase::open` default | SingleWriter `ReadOnlyDatabase`, shared root |
+| current_source.rs:1431 (`commit_current_source`); current_preparation.rs:611 (`select_settings`, behind `ensure_preparation_settings`), 754 (`commit_preparation`); publication.rs:422 (`edit`, behind `commit_generation`, the final CAS) | `Database::open` default | SingleWriter `Database`, `open_plain_writer` guard |
 | object_marks.rs:233 (`ObjectMarks` seed), 319 | default read-only | unchanged: stopped-root maintenance, exclusive root |
 | daemon: native_root_command.rs:438 (`index_command` ControlWriter), prepared_source.rs:168-182 (`ensure_preparation_settings`/`commit_preparation`), published_corpus.rs:786 (publish-prepared), archive_import.rs:182, archive_export.rs:280 and published_corpus.rs:717 (`open_published`), framed_search.rs:217 and framed_search/window.rs:60 (`pin_published`) | follow the callee | follow the table rows above |
 
@@ -370,7 +370,7 @@ is the target schema, not a claim that every row/table below exists in current c
 | physical_generations | Exact physical profile, reserved (never-reused) PublicationSeq high-water, cleanup floor, next shared point-ID ordinal, checked source/name-unit/body-unit counts (total points is their checked name/body sum), publication role and unresolved-writer fence. The current pair itself lives only in `publication_state` ([layouts](#w3c-table-layouts-and-delta-lifecycle)). |
 | generation_sources | Versioned published catalogue members and processing state with `valid_from/valid_to`; retained Source/Prepared heads are optional. Each row binds exact membership pages/count, ScopeSetId, source_locator_key, catalogue metadata revision/page root and exact Prepared name bindings and a sealed ordered current-point root, with checked source/name-unit/body-unit counts (total points is their checked name/body sum); genuine Empty/Gap outcomes remain explicit. |
 | generation_pages | Stage 2/3A fixed body/name-point descriptors and body ObjectRef/unit/range bindings. |
-| generation_delta_pages | Stage 3B bounded exact close-ID, body/name-unit insert, replacement current-point-index pages and checked count deltas, sealed before effects. Pages referenced by committed source roots remain reachable until that source/version retires. |
+| generation_delta_pages | Stage 3B bounded insert pages of one pending delta, sealed before effects. Close IDs are not paged: they are the old source rows' ordinal ranges ([layouts](#w3c-table-layouts-and-delta-lifecycle)). Delta pages are deleted after the delta commits or is discarded; committed truth is the source rows and evidence. |
 | generation_membership_pages | Exact versioned `(CollectionId, relative_path, source_class)` rows for each published source; paged independently of canonical ScopeSetId membership. They feed the exact published lookup indexes, not current desired-state queries. |
 | generation_collection_bindings | Exact versioned CollectionId root/native-path bindings and revisions used with relative paths to prove, or reject, direct source-locator-prefix compilation. |
 | generation_member_paths | Ordered published `(CollectionId, component-delimited relative path, SourceKey, source_class, membership binding)` lookup rows with `valid_from/valid_to`; supports exact path and directory-prefix lookup without scanning the source catalogue. |
@@ -405,9 +405,9 @@ full pass is not part of every healthy source edit or ordinary `open_published`.
 
 For a healthy source delta, the predecessor must already be an accepted committed view: initially by full
 generation validation, or inductively by each prior source-delta commit's local checks. A source row's sealed
-ordered current-point page root enumerates only that source's currently open body/name unit IDs; it is not a
-catalogue scan or a whole-source ID vector in memory. Before Qdrant effects, validate the exact sealed close-ID,
-body/name insert and replacement index pages; stream the changed source's predecessor root and verify every
+ordered current-point root (its ordinal ranges, one per point kind) enumerates only that source's currently open
+body/name unit IDs; it is not a catalogue scan or a whole-source ID vector in memory. Before Qdrant effects, validate the sealed insert pages and
+the old ranges being closed; walk the changed source's predecessor ranges and verify every
 listed ID has exactly one open matching body or name evidence row and the expected source/input/metadata binding.
 Verify new IDs are unique, disjoint from the old closure, match the fixed new evidence, and have complete
 page/range coverage. Compare source row, membership pages, ScopeSetId, source_locator_key, wanted-corpus and
@@ -457,14 +457,14 @@ metadata revision sends zero remote name points. A body change that invalidates 
 refreshes the complete name projection. Membership changes that alter ScopeSetId replace the affected body and
 name sets because their Qdrant selector payload changes.
 Additions/removals and Empty/Gap transitions seal the corresponding logical card and body/name-unit changes.
-Every delta carries exact close IDs, body/name insert pages, old/new source-point roots and checked
+Every delta carries the old source rows' ranges (its close IDs), body/name insert pages, the new ranges and checked
 source/name-unit/body-unit count deltas; the remote point total is the checked body/name sum. First count
 each new body or name-unit projection with a bounded descriptor pass. A short allocation
 transaction advances the physical generation's durable `next_point_ordinal` high-water and reserves that
-checked range. Stream exact IDs, close IDs, and insert descriptors into fixed pages in short transactions, then
+checked range. Stream insert descriptors and their exact new IDs into fixed pages in short transactions (close IDs need no pages: they are the old ranges), then
 seal the complete graph. Never decrement/reuse reserved ordinals when capture is incomplete, superseded, or
-fails. A change before effects can replace pending pages; a source/wanted guard mismatch after effects cannot
-commit stale input.
+fails. A change before effects can replace pending pages. After effects are dispatched the sealed delta rolls forward
+under its captured guards ([lifecycle](#w3c-table-layouts-and-delta-lifecycle), step 8); the newer change becomes the next delta.
 
 Persist the one ordered operation revision and dispatch state with these pending pages. Write dispatch intent
 before sending an exact-ID close or InsertOnly page; close old points at `valid_to = h` and birth replacement
@@ -530,7 +530,7 @@ from them and need no ID pages.
 
 | Table | Key | Value |
 |---|---|---|
-| `publication_state` (key `b"v1"`) | unchanged | JSON `State` with `version: 2` (decode_state, publication.rs:336, accepts 1 and 2). New fields: `current_seq: u64` and `current_wanted_revision: u64` (absent in version 1: `0` and `current.wanted_revision`). The current pair is `(current.sequence, current_seq)`; `CorpusCapture::current_matches` compares `current_wanted_revision`. `pending: Option<Pending>` with `enum Pending { Build(PendingGeneration), Delta(PendingDelta) }`; version 1 `pending` reads as `Build`. `Generation` stays the immutable identity of the seq-0 build |
+| `publication_state` (key `b"v1"`) | unchanged | JSON `State` with `version: 2`. W3c changes `decode_state` (publication.rs:336, today refusing `version != 1`) to accept 1 and 2; an older binary refuses version 2 there. New fields: `current_seq: u64` and `current_wanted_revision: u64` (absent in version 1: `0` and `current.wanted_revision`). The current pair is `(current.sequence, current_seq)`; `CorpusCapture::current_matches` compares `current_wanted_revision`. `pending: Option<Pending>` with `enum Pending { Build(PendingGeneration), Delta(PendingDelta) }`; version 1 `pending` reads as `Build`. `Generation` stays the immutable identity of the seq-0 build |
 | `physical_generations` (new) | `p u64` | `[1] ‖ JSON PhysicalGeneration { profile: String, reserved_seq: u64, floor_seq: u64, next_point_ordinal: u64, source_count: u64, name_unit_count: u64, body_unit_count: u64, relation_count: u64, role: "current" or "retired", hosted_by: [u8; 16], stop_mark: StopMark }` (`deny_unknown_fields`; `StopMark` as in [W2 fields](#managed-server-stop-fields)). Written by `commit_generation` for every build whose profile contains `validity1`; no row = legacy Stage-2 profile, which never receives a delta |
 | `generation_sources` | `p ‖ source_id 16` (legacy, 24 bytes); `p ‖ source_id 16 ‖ valid_from u64` (32 bytes) in `validity1` generations | 32-byte keys: `[2] ‖ valid_to u64 (u64::MAX = open) ‖ range_count u8 ‖ (kind u8, start u64, end u64) x range_count ‖ the existing encode_source bytes`. kind 1 = body; W4 adds 2 = name and W10 3 = relation with the same layout |
 | `generation_evidence` | `p ‖ point_id 16` (unchanged) | 160 bytes = legacy Body, valid from 0, open. W3c writes `[2] ‖ valid_from u64 ‖ valid_to u64 (u64::MAX = open) ‖ tag u8 (1 = Body) ‖ the existing 160-byte body evidence` (178 bytes). W4 defines tag 2 (Name) |

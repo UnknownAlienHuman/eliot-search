@@ -28,7 +28,7 @@ observation returns the typed changed-handle or read error. Windows uses the vol
 uses device and inode; each platform also compares its available length and change observations. Unsupported
 required identity remains a refusal.
 
-**W3b API** (lib.rs; replaces `acquire_file` and `AcquiredFile`, whose only caller is the daemon's `retain_file`):
+**W3b API** (lib.rs; replaces `acquire_file` and `AcquiredFile`, whose callers are the daemon's `retain_file` and the CONTROL test crates/search-control-redb/tests/source_cas.rs:20; both move to `StableFile`):
 
 | Item | Contract |
 |---|---|

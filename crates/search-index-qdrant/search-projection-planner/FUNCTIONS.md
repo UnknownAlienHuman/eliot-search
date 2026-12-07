@@ -62,9 +62,9 @@ avg_len or locally generated identifier aliases.
 ## Stage 3B — complete replacement of changed sources
 
 The [delivery sequence](../../../docs/implementation/README.md#3b-measured-incremental-publication) selects the
-per-source delta in W3. A changed text projection has no retained unit occurrences: stream every exact old text
-point ID from its per-source current-point pages into durable ordered `close_ids`, then stream all new units into
-durable `insert_pages`. Added sources have no text closes; removed, Empty and Gap outcomes have no text inserts.
+per-source delta in W3. A changed text projection has no retained unit occurrences: its exact old text point IDs
+are the old source row's ordinal ranges (closed by range, no close-ID pages), and all new units stream into
+durable `insert_pages` ([CONTROL delta lifecycle](../../search-control-redb/FUNCTIONS.md#w3c-table-layouts-and-delta-lifecycle)). Added sources have no text closes; removed, Empty and Gap outcomes have no text inserts.
 Catalogue members still have source cards when empty, unsupported or unavailable. Close/replace a changed
 metadata card by its exact ID in the same pending delta; a failed refresh can update its status while preserving
 the prior served text projection. Remove the card only after confirmed removal of the source's last membership.

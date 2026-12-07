@@ -10,8 +10,8 @@ Stage 2/3A uses one serialized publisher, fixed complete generation input, Inser
 bounded evidence/current commit and explicit view installation. No sequence, closure or occurrence matching.
 Stage 3B per-source publication, selected in W3, follows its own recipe.
 
-Retired generations are deleted whole; Stage 3B replaces all points for a changed source using exact durable
-close-ID and insert pages, then conservatively deletes closed points below the oldest live view. Do not close by
+Retired generations are deleted whole; Stage 3B replaces all points for a changed source: close IDs are the old
+source row's ordinal ranges and new points come from durable insert pages; it then conservatively deletes closed points below the oldest live view. Do not close by
 source filter when births share that source ID. No point-cleanup ledger. Never treat a timeout or matching
 readback as proof that every earlier dispatched writer has stopped; unresolved same-collection effects require
 a fresh physical generation. No redb writer/view-manager lock spans backend or object I/O. Local object collection
