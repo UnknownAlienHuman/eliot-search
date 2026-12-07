@@ -340,10 +340,9 @@ foreach ($blocks in 128, 1024) {
 }
 ```
 
-Each large file is exactly `blocks x 1 MiB`; its last line is `b1023-l32767 w3-large-file-xxxx` (1 GiB file), and
-Exact for `b1023-l32767` must find it. The format 1 root is built by the previous build: check out the merge
-base of the W3b PR into its own worktree, `cargo build --release`, run its `eliot-search index` on `tree10000`
-with its own data root, and record one Search hit. The new build then opens that root unchanged.
+Each large file is exactly `blocks x 1 MiB` of 32-byte lines. In the 1 GiB file the last line
+`b1023-l32767 w3-large-file-xxxx` starts at byte 1,073,741,792 and is line 33,554,432; the steps below use these
+values.
 
 **Working-set observation.** Start each Index or Search through the CLI and sample its daemon child until it
 exits. `PeakWorkingSet64` is the OS's lifetime peak for the process, so the last sample before exit is the
@@ -365,6 +364,161 @@ while (-not $cli.HasExited) {
 Record both values of each pair (10,000/100,000 files; 128 MiB/1 GiB) with the result. They are observations,
 not gates. The run passes when every case completes correctly. A peak that grows with input size points at a
 corpus- or object-sized buffer, which the W3b design forbids; report it as a defect with the two numbers.
+
+<a id="w3b-runbook"></a>
+#### W3b runbook
+
+Common values: `$Q = 'http://127.0.0.1:6334'` (gRPC, as `--qdrant-url`), `$Rest = 'http://127.0.0.1:6333'`, and
+one fresh data root per input, created with `eliot-search initialize-data-root --data-root $R`. Every `index`
+prints exactly `{"operation":"index","state":"refreshed"}`.
+
+1. **Index and search the large inputs.**
+
+   ```powershell
+   eliot-search index "$Base\tree100000" --data-root $RTree --qdrant-url $Q
+   eliot-search search --query "w3-tree-99999" --limit 5 --source-info --data-root $RTree --qdrant-url $Q
+   eliot-search index "$Base\big1024" --data-root $RBig --qdrant-url $Q
+   ```
+
+   The search's first item names `...\d099\f099999.txt` in its source info.
+
+2. **Read back the end of the 1 GiB file.** Without W1 there are two reads, Exact and expansion:
+
+   ```powershell
+   eliot-search exact --decoded-utf8 --literal "b1023-l32767" --limit 1 --data-root $RBig
+   eliot-search exact --raw --literal "b1023-l32767" --limit 1 --data-root $RBig
+   ```
+
+   Each prints one terminal whose result has `scan_complete: true` and one match item. The decoded match has
+   `source_start: 1073741792`, `source_end: 1073741804`, `line: 33554432` and `text: "b1023-l32767"`. The raw
+   match has `start: 1073741792`, `end: 1073741804`, `line: 33554432` and `bytes_ascii: "b1023-l32767"`. Then
+   expand the decoded hit through a session:
+
+   ```powershell
+   @'
+   {"type":"open","request_id":1,"remaining_ms":110000,"query":{"mode":"decoded_utf8","request":{"literal":"b1023-l32767","source_ids":null,"limit":1}}}
+   {"type":"expand","request_id":2,"remaining_ms":100000,"window_id":1,"item_index":0,"before_bytes":64,"after_bytes":32}
+   {"type":"close","request_id":3}
+   '@ | eliot-search session --data-root $RBig
+   ```
+
+   The second reply is `"status":"expanded"`. Its `before` range is `[1073741728, 1073741792)` with
+   `content.text` = `"b1023-l32765 w3-large-file-xxxx\nb1023-l32766 w3-large-file-xxxx\n"`. Its `after` range
+   starts at 1073741804 and ends at the file end 1073741824 with text `" w3-large-file-xxxx\n"`.
+
+   With W1 landed, Read the same bytes through the `r1:` ref built from that match's `prepared`
+   (`r1:{version}:{bytes}:{digest}`):
+
+   ```powershell
+   eliot-search read $Ref --range 1073741792 1073741804 --lines 33554432 33554432 --data-root $RBig
+   ```
+
+   Both targets are `complete`. The byte target's text is `b1023-l32767`; the line target covers
+   `[1073741792, 1073741824)`, text `b1023-l32767 w3-large-file-xxxx\n`.
+
+3. **Archive round trip and collection on the large root.**
+
+   ```powershell
+   eliot-search archive-export --archive-path "$Base\archive-big" --data-root $RBig
+   eliot-search archive-import --archive-path "$Base\archive-big" --data-root "$Base\imported-big" --qdrant-url $Q
+   eliot-search exact --decoded-utf8 --literal "b1023-l32767" --limit 1 --data-root "$Base\imported-big"
+   eliot-search collect-objects --data-root $RBig
+   eliot-search collect-objects --data-root $RBig
+   eliot-search exact --decoded-utf8 --literal "b1023-l32767" --limit 1 --data-root $RBig
+   ```
+
+   - Export prints `{"operation":"archive-export","state":"complete","generation":G,"control_bytes":B,"objects":O}`.
+     `O` counts every copied file, nodes and segments included, and `archive.header` has `"version": 2` with
+     `"object_formats": [2]`.
+   - Import prints `"operation":"archive-import","state":"complete"` with `"source_count":1`, and Exact on the
+     imported root prints the same match as step 2.
+   - Each collect prints `{"operation":"collect-objects","state":"collected","marked":M,"verified":M,...}`. The
+     second run has `"deleted":0` and the same `M` as the first. "Nothing reachable is deleted" is shown by the
+     final Exact printing the same match and by a second export reporting the same `O`.
+
+4. **Format 1 root from the previous build.**
+
+   ```powershell
+   git worktree add "$Base\prev" (git merge-base origin/main HEAD)    # run in the W3b checkout
+   cargo build --release --manifest-path "$Base\prev\Cargo.toml"
+   $Prev = "$Base\prev\target\release"
+   & "$Prev\eliot-search.exe" initialize-data-root --data-root $RV1 --daemon "$Prev\eliot-searchd.exe"
+   & "$Prev\eliot-search.exe" index "$Base\tree10000" --data-root $RV1 --qdrant-url $Q --daemon "$Prev\eliot-searchd.exe"
+   & "$Prev\eliot-search.exe" exact --decoded-utf8 --literal "w3-tree-1234" --limit 1 --data-root $RV1 --daemon "$Prev\eliot-searchd.exe" > "$Base\v1-exact.json"
+   ```
+
+   With the new build on the same `$RV1`, `exact` for `w3-tree-1234` prints a match with the same `source`,
+   `prepared`, `source_start` and `source_end` as `v1-exact.json`, and a search for `w3-tree-1234` returns
+   `f001234.txt`. An archive export writes `"version": 1` with `"object_format": 1`, its import succeeds, and
+   collect-objects followed by that Exact still prints the same match. Then index one edited file in
+   `tree10000`: its new Source and Prepared objects are format 2, and the Exact for an unedited file is
+   unchanged.
+
+<a id="w3c-runbook"></a>
+#### W3c runbook
+
+Uses `$RTree` from the W3b runbook, or a root built the same way from `tree10000`, indexed once by the W3c build
+so that its current generation has the `validity1` profile. The current collection is the `eliot_*` collection
+with the highest `_g<number>` that `Invoke-RestMethod "$Rest/collections"` lists; `$C` below is its name (recompute it after a rerun). Point counts use Qdrant's
+REST count:
+
+```powershell
+function Count-Points($filter) {
+  (Invoke-RestMethod -Method Post "$Rest/collections/$C/points/count" -ContentType 'application/json' `
+    -Body (@{ filter = $filter; exact = $true } | ConvertTo-Json -Depth 8)).result.count
+}
+$born   = @{ must = @(@{ key = 'valid_from'; range = @{ gte = 1 } }) }
+$closed = @{ must_not = @(@{ is_empty = @{ key = 'valid_to' } }) }
+```
+
+A closed point is deleted by the cleanup step right after its commit whenever no older view is locked, which is
+the case in steps 1 and 2. Observe effects by comparing point-ID sets, not by counting closed points:
+
+```powershell
+function Save-Points($path) {           # every point ID with its source_key and validity
+  $offset = $null; $rows = @()
+  do {
+    $body = @{ limit = 10000; with_payload = @('source_key', 'valid_from', 'valid_to'); with_vector = $false }
+    if ($offset) { $body.offset = $offset }
+    $page = (Invoke-RestMethod -Method Post "$Rest/collections/$C/points/scroll" -ContentType 'application/json' `
+      -Body ($body | ConvertTo-Json -Depth 6)).result
+    $rows += $page.points | ForEach-Object { [pscustomobject]@{ id = $_.id; key = $_.payload.source_key;
+      from = $_.payload.valid_from; to = $_.payload.valid_to } }
+    $offset = $page.next_page_offset
+  } while ($offset)
+  $rows | Export-Csv $path -NoTypeInformation
+}
+```
+
+1. **One-file edit.** `Save-Points before.csv`. Append `"edited marker w3-edit-1234"` to
+   `tree100000\d001\f001234.txt`, run `eliot-search index "$Base\tree100000" --data-root $RTree --qdrant-url $Q`,
+   then `Save-Points after.csv`. Each tree file is one unit, so `Compare-Object` on the `id` columns shows exactly
+   one ID only in `before` and one only in `after`. Both rows have the same `key`; the new row has `from` >= 1 and
+   no `to`. `Count-Points $born` rose by 1, and a search for `w3-edit-1234` returns `f001234.txt`. Since nothing
+   else changed, only that source's insert and close pages were dispatched. A second `index` with no edit leaves
+   `Save-Points` output identical.
+2. **No mixed view after a kill during dispatch.** Append `"bulk marker w3-bulk"` to all 1,000 files in
+   `tree100000\d042`. Start `index` with `Start-Process -PassThru`, poll `Count-Points $born` every 100 ms, and
+   as soon as it exceeds its value before the run, run `Stop-Process -Id <eliot-searchd child id> -Force` (find
+   the child as in the working-set script). Then:
+   - Before any rerun, `search --query "w3-bulk"` returns no item: the inserted points have `valid_from = h`,
+     and the committed view `g` filters them out.
+   - Rerun `index`. It prints `refreshed`, and `search --query "w3-bulk" --limit 64` returns d042 files only. Record
+     which restart action ran, by whether `$Rest/collections` lists the same collection (the delta resumed and
+     committed `h`) or a new `eliot_*_g<p+1>` collection (in-flight dispatch, so a fresh complete build; the old
+     collection stays until cleanup proves its writers gone). Either passes.
+   - After the rerun, the open points of the current collection (`Count-Points @{ must = @(@{ is_empty = @{ key =
+     'valid_to' } }) }`) number exactly 100,000, one per file.
+   - If `index` printed `refreshed` before the kill landed (the delta committed first), repeat with two more
+     directories edited, so dispatch lasts longer.
+3. **An old window still resolves (needs W3a).** Start `eliot-search session --data-root $RTree --qdrant-url $Q`
+   as a `System.Diagnostics.Process` with redirected stdin/stdout. Send
+   `{"type":"open","request_id":1,"remaining_ms":110000,"query":{"mode":"search","request":{"query":"w3-tree-5678","limit":1}}}`
+   and read the page reply, whose item 0 is `f005678.txt`. While that session stays open, append a line to
+   `f005678.txt` and run `index` in another shell (it succeeds because W3a shares the root). Then send
+   `{"type":"expand","request_id":2,"remaining_ms":100000,"window_id":1,"item_index":0,"before_bytes":0,"after_bytes":64}`.
+   The reply is `"status":"expanded"` with the old file's text (no appended line), then
+   `{"type":"close","request_id":3}`. A new search for the appended text finds the edited file.
 
 <a id="s12-procedure"></a>
 **S12 procedure (W1).** Placeholders: `<REPO>` this repository, `<CORPUS>` and `<ROOT>` new directories,

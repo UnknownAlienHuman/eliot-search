@@ -155,7 +155,8 @@ objects and format 2 roots; with format_version 2, tag 3 is an interior node and
 nodes and segments, skipping the subtree of a node already marked (shared subtrees are walked once). A missing or
 malformed child aborts collection/export/import before deletion or completion. Unknown state keeps bytes.
 
-**Archive.** `archive.header` (archive_export.rs:30-42) becomes this type:
+**Archive.** W3b PR 2 replaces `archive.header` (`Header`, archive_export.rs:30-42) with this type. It has no
+W3c field: W3c later adds one field, below.
 
 ```rust
 #[derive(Serialize, Deserialize)]
@@ -170,20 +171,29 @@ pub struct Header {
     object_formats: Option<Vec<u16>>,      // version 2 only: nonempty, strictly ascending, each 1 or 2
     baseline: String,                      // "served"
     served_generation: Generation,
-    #[serde(default, skip_serializing_if = "is_zero")]
-    served_seq: u64,                       // W3c: PublicationSeq of the served view; version 2 only
     control_bytes: u64,
     control_digest: [u8; 32],
     closure_objects: u64,
 }
 ```
 
-Parse rule (replacing archive_export.rs:148-150): version 1 requires `object_format == Some(1)`,
-`object_formats == None` and `served_seq == 0`; version 2 requires `object_format == None` and a valid
-`object_formats`; anything else is `ARCHIVE_FORMAT_UNSUPPORTED`. Export writes version 1 with `object_format: 1`
-only when the closure holds only format 1 objects and the served view is at sequence 0 (so an older build can
-still import it), and version 2 otherwise. Import reads the served inventory as the rows eligible at
-`served_seq` ([CONTROL layouts](../../search-control-redb/FUNCTIONS.md#w3c-table-layouts-and-delta-lifecycle)).
+W3b rule, replacing the checks at archive_export.rs:146-153 (`version != 1`, `object_format != 1` at :148, :150):
+- Parse: version 1 requires `object_format == Some(1)` and `object_formats == None`. Version 2 requires
+  `object_format == None` and a valid `object_formats`. Anything else is `ARCHIVE_FORMAT_UNSUPPORTED`.
+- Export: version 1 with `object_format: 1` when the closure holds only format 1 objects (so an older build can
+  still import it), version 2 with the formats present otherwise.
+- Import: accepts both versions. It reads the served inventory from the `generation_sources` rows of
+  `served_generation`, exactly as today.
+
+W3c adds `#[serde(default, skip_serializing_if = "is_zero")] served_seq: u64` (the served view's
+PublicationSeq; `is_zero` is `|v: &u64| *v == 0`):
+- Parse: version 1 requires it absent (0).
+- Export: writes version 2 whenever `served_seq > 0`, even with only format 1 objects.
+- Import: reads the served inventory as the rows eligible at `served_seq`
+  ([CONTROL layouts](../../search-control-redb/FUNCTIONS.md#w3c-table-layouts-and-delta-lifecycle)).
+
+If W3c lands before W3b PR 2, W3c introduces this version 2 header itself (with `object_formats: [1]`) so it can
+carry `served_seq`.
 `objects/` receives the same basenames copied verbatim (`v1-*`, `v2-*`); `closure_objects` counts every copied
 file including nodes and segments (it equals `ObjectMarks::len`). Import keeps `copy_objects` (archive_import.rs:93)
 per referenced ObjectRef: a format 1 object is read with `read_object_in` and re-stored as today; a format 2 object

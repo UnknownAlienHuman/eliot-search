@@ -296,12 +296,26 @@ payload. W4, W5, W9 and W10 add kinds/fields to this one table, usable by either
 This table owns the payload names; the [query recipe](../../search-query/README.md#reverse-link-resolution) uses
 them unchanged.
 
+**Fields per profile.** A point carries exactly the fields of its profile's tokens:
+
+| Profile | Point fields | `PointInput` (model.rs:102-110) |
+|---|---|---|
+| `text1` (today's legacy collections) | `retrieval_text`, `source_id`, and `source_class` in classified generations (codec.rs:55-70) | unchanged |
+| `text1+validity1` (W3c, before W4) | `retrieval_text`, `kind = "body"`, `source_key`, `valid_from`, `valid_to` once closed, and `source_class` exactly as in classified `text1` generations. `source_id` is replaced by `source_key`; there are no name points yet | adds `source_namespace_id: SourceNamespaceId` beside `source_id`, from which the codec writes `source_key` = lowercase hex of the 16 namespace bytes ‖ 16 source bytes (no new type); adds `kind` and `valid_from`; `source_class` stays |
+| `+scope1` (W4) | adds `name` points with `name_text`, and `scope_set_id`, `source_locator_key`, `candidate_bucket` on every point; drops `source_class` (class comes from the pinned membership pages) | adds the W4 fields; `source_class` is `None` |
+| `+relation1` (W10) | adds `relation` points with the relation fields above | adds the relation fields |
+
+`source_class` keeps today's keyword index (schema.rs:13) wherever it is present, so the current class-lane
+scoring works unchanged until W4. verify_points compares `source_key`, `kind`, `valid_from`, `valid_to` and, when
+present, `source_class` for `validity1` profiles.
+
 A `relation` point carries its **target name in `name_text`** (the lexical name lane), so a name query with
 `kind` in (`name`, `relation`) finds both; the payload binds the exact source and range and CONTROL
 `generation_evidence` repeats the binding under a third tag `Relation`. Qdrant is the relation index: there is no
 separate store. Legacy (`text1` only) points have no `kind`: they are `body`.
 
-Do not also store a namespace ID, SourceId, class or any evidence-routing field: `kind` and the point-ID
+Beyond the per-profile fields above (from `scope1` on, that excludes `source_class`), do not also store a
+namespace ID, SourceId, class or any evidence-routing field: `kind` and the point-ID
 lookup in CONTROL select the tagged location. `source_key` is collision-free fixed-width namespace bytes plus
 source bytes; validate/decode it once against the CONTROL binding. Never dedupe by content or by SourceId without
 its namespace. A point carries a scalar `scope_set_id`, not an array of collections, paths and classes.
@@ -348,12 +362,13 @@ framing, not a numeric-vector fallback. The shared actual encoded_len preflight 
 Server conversion/source support and corrected native SDK qualification are separate evidence; an optional
 SDK field alone never proves that omission is accepted by the server.
 
-Query explicitly requests (one payload set, shared by every `validity1` collection; `text1` collections request
-`["source_id", "source_class"]` as today):
+Query explicitly requests `["source_key", "kind"]` from a `scope1` collection, `["source_key", "kind",
+"source_class"]` from a `text1+validity1` collection, and `["source_id", "source_class"]` from a `text1`
+collection as today:
 
 ```rust
 .with_vectors(false)
-.with_payload(vec!["source_key", "kind"])
+.with_payload(vec!["source_key", "kind"])   // scope1; add "source_class" for text1+validity1
 ```
 
 Do not return vectors or `retrieval_text`; retained evidence/object reads supply excerpts. Bound response points and
