@@ -11,7 +11,9 @@ operator-owned: connect or report the error; never adopt or stop it.
 **Selected W2 implementation, not yet connected:** the `eliot-searchd` daemon (`bins/eliot-searchd/src/managed_qdrant.rs`)
 starts the packaged `qdrant.exe` on demand when no `--qdrant-url` is supplied, using `qdrant/start.lock`, the
 `qdrant/endpoint` and `config.yaml` files, a collision-checked short per-user storage directory with an
-`owner.json` marker, and the recorded OS process identity including creation time. The exact formats are in the
+`owner.json` marker, and the recorded OS process identity including creation time, read through the one
+[Win32 boundary module](../../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#win32-boundary) `bins/eliot-searchd/src/win32.rs`.
+The exact formats are in the
 [root owner](../../search-runtime/search-runtime-owner/FUNCTIONS.md#managed-qdrant-files); the start algorithm,
 identity proof (including the crash-before-marker case) and ownership proof are in the
 [Windows runtime page](../../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#managed-start-algorithm). Readiness alone is

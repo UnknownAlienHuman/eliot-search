@@ -155,10 +155,18 @@ Read: [local connection](../../crates/search-index-qdrant/search-qdrant-bridge/F
 [Windows runtime](../runtime/QDRANT_NATIVE_WINDOWS.md) when changing process/storage handling.
 
 Code: [bootstrap](../../bins/eliot-searchd/src/app/bootstrap.rs) (`PublicationOptions::finish`, which today
-requires `--qdrant-url`), [bridge connection](../../crates/search-index-qdrant/search-qdrant-bridge/src/lib.rs),
+requires `--qdrant-url`), [Search dispatch](../../bins/eliot-searchd/src/framed_search.rs) and
+[window Open](../../bins/eliot-searchd/src/framed_search/window.rs) (`QUERY_ENDPOINT_REQUIRED`),
+[publication connect](../../bins/eliot-searchd/src/published_corpus.rs),
+[bridge connection](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend.rs),
 [CLI publication options](../../bins/eliot-search/src/app.rs), [MCP entry](../../bins/eliot-search-mcp/src/entry.rs)
 (`MCP_QDRANT_URL_REQUIRED`), [root classifier](../../crates/search-runtime/search-runtime-owner/src/plain_root.rs),
-[package builder](../../integrations/eliot-search/scripts/build-packages.ps1).
+[package builder](../../integrations/eliot-search/scripts/build-packages.ps1). New daemon modules:
+`bins/eliot-searchd/src/managed_qdrant.rs` and `bins/eliot-searchd/src/win32.rs`, the only `unsafe` in the binaries
+([Win32 boundary](../runtime/QDRANT_NATIVE_WINDOWS.md#win32-boundary)). New bridge method:
+[`ensure_server_marker`](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#local-connection). New
+command: [`stop-backend`](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#stop-backend-w2). New setting:
+`[qdrant] storage_parent` ([config](../../crates/search-config/FUNCTIONS.md#planned-fields-added-with-their-consumer)).
 
 Every operation that needs Qdrant starts the managed server the same way: Search, session windows, Index, watch,
 publish-prepared, archive-import and MCP. The `--qdrant-url` requirement becomes the explicit external-endpoint
@@ -193,8 +201,9 @@ Change:
   never another root's data. A data root keeps the lock, configuration and endpoint/process record. A start failure
   reports Qdrant's captured diagnostic; there is no silent fallback location.
   The two observed path lengths are not a proven maximum. Qualify the expanded per-user storage path, including
-  long/custom profiles. An explicit short managed-storage directory may be selected before creation; it follows
-  the same ownership/no-clobber checks and never silently relocates an existing store.
+  long/custom profiles. An explicit short parent can be selected before creation with the `[qdrant] storage_parent`
+  setting; it follows the same ownership/no-clobber checks and never relocates an existing store
+  (`BACKEND_STORAGE_MISMATCH`).
 - **Identity.** At first start ELIOT draws a random 128-bit server identity (an identifier, not a credential),
   saves it in `qdrant/endpoint` and creates an empty marker collection `eliot-server-<identity>` in the new
   server. A server that answers at the saved endpoint is used only if that collection exists. Otherwise the port
@@ -223,11 +232,12 @@ Change:
 
 Done: an installed package on a machine with no running Qdrant indexes and answers its first Search, two clients
 end up on one server (one after another before W3a, where a concurrent second client gets `ROOT_BUSY`; at the same
-time after W3a), an ELIOT-started server that crashed before its marker collection existed is still recognized
-through `owner.json`, a data root with a 150-character path works, a foreign server listening on the
-saved port is not used, long expanded storage paths fail diagnostically or work through the explicitly selected
-owned location, the CLI that started the server exits as soon as its Search finishes, and `stop-backend`
-stops it.
+time after W3a), an ELIOT-started server whose daemon died before the pid was recorded or the marker collection
+existed is adopted (I1-snapshot + I2) rather than duplicated, a data root with a 150-character path works, a
+foreign server listening on the saved port is not used, long expanded storage paths fail diagnostically or work
+through `storage_parent`, the CLI that started the server exits as soon as its Search finishes, and `stop-backend`
+stops it. The probes P1-P5 ([Windows evidence](../runtime/QDRANT_NATIVE_WINDOWS.md#windows-evidence-required-for-qdrant-120))
+are recorded before merge. Every step of the [W2 runbook](TEST_CUTOVER.md#w2-server-start) gives its expected output.
 
 <a id="w3"></a>
 ### W3 — Shared readers, cheap updates and no ceilings
@@ -241,23 +251,37 @@ rollover and shares the point projection with W3c. Limits below are defects in c
 
 Needs: Existing root/CONTROL path; coordinate W2's `qdrant/` layout when it is present.
 
-Read: [root locks](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#stable-lock-and-initialization),
-[CONTROL modes and callers](../../crates/search-control-redb/FUNCTIONS.md#w3a-shared-readers-and-serialized-writers-selected-target-not-yet-implemented).
+Read: [root admissions, API and callers](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#w3a-admission),
+[lock order](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#lock-order-and-failure-codes),
+[CONTROL modes and callers](../../crates/search-control-redb/FUNCTIONS.md#w3a-shared-readers-and-serialized-writers-selected-target-not-yet-implemented),
+[MCP after W3a](../../bins/eliot-search-mcp/FUNCTIONS.md#persistent-query-child).
 
 Code: [root classifier/lock](../../crates/search-runtime/search-runtime-owner/src/plain_root.rs),
 [CONTROL open](../../crates/search-control-redb/src/plain_control.rs), [pin/CAS](../../crates/search-control-redb/src/publication.rs),
-[Retain/Prepare/Index](../../bins/eliot-searchd/src/native_root_command.rs), [MCP admission](../../bins/eliot-search-mcp/src/server.rs).
+[Retain/Index](../../bins/eliot-searchd/src/native_root_command.rs), [Prepare](../../bins/eliot-searchd/src/prepared_source.rs),
+[publish-prepared](../../bins/eliot-searchd/src/published_corpus.rs), [MCP admission](../../bins/eliot-search-mcp/src/server.rs).
 
-Change: Share root admission for reads and CONTROL work; serialize all writers with `writer.lock` and explicit
-redb SingleWriter handles. Move classification, `pin_published`, standalone Retain/Prepare and the reopened CAS
-together, including every CONTROL open the [CONTROL recipe](../../crates/search-control-redb/FUNCTIONS.md) lists.
-Accept absent `writer.lock`/`views/` in existing roots and create them as the root recipe says; W2 owns `qdrant/`.
-A second writer gets the recipe's busy code instead of waiting. Replace MCP's single read-admission permit.
-Initialization/recovery/maintenance keep exclusive root/ExclusiveWriter. Release all shared handles before
-exclusive acquire/recheck/repair; ordinary Read does not repair. Keep current query snapshots until W3c.
+Change:
+- **Root API.** Add `open_plain_writer`, `open_plain_writer_with_recovery`, `RootAdmission`,
+  `PlainRootGuard::writer_control_path()`, `PlainRootError::WriterBusy` (`writer_busy`) and `WriterRequired`, and
+  make `open_plain` shared, exactly as the [root recipe](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#w3a-admission)
+  tabulates.
+- **Callers.** Switch every caller in its table.
+- **CONTROL modes.** Convert every CONTROL handle that the
+  [CONTROL recipe](../../crates/search-control-redb/FUNCTIONS.md#w3a-shared-readers-and-serialized-writers-selected-target-not-yet-implemented)
+  lists to its stated mode, in the same change.
+- **Layout.** `writer.lock` is created lazily by the first writer; `views/` is W3c's and `qdrant/` is W2's.
+- **Exclusive work.** Initialization, recovery and maintenance keep the exclusive root and ExclusiveWriter.
+  Release all shared handles before an exclusive acquire, recheck or repair; ordinary Read does not repair.
+- **MCP.** Replace MCP's `Semaphore::new(1)` as its recipe's "After W3a" row says.
+- **Snapshots.** Keep current query snapshots until W3c.
 
-Done: Two searches proceed during Index, including through separate MCP processes; only another writer or
-maintenance conflicts. Every shared-root CONTROL open uses the selected mode.
+Done: through the real binaries, as the [W3a runbook](TEST_CUTOVER.md#w3a-readers-and-one-writer) prints:
+- two CLI searches and searches from two separate MCP processes return results while an Index runs;
+- `retain-file` during that Index prints `{"error":"writer_busy"}` at once;
+- `collect-objects` during that Index gets `busy`;
+- a root created by the previous build (no `writer.lock`) is searched and then indexed;
+- the `rg` check in the root recipe shows every CONTROL mutation path coming from `writer_control_path()`.
 
 <a id="w3b"></a>
 ### W3b — Paged catalogue and retained data
@@ -577,13 +601,19 @@ lands, so a small edit stays cheap). W8 introduces the background worker and tak
 Read: [worker lifetime](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#w5w8-worker-lifetime-and-stopped-root-maintenance),
 [source observations](../../crates/search-source/README.md#identity-and-current-state).
 
-Code: [foreground watch](../../bins/eliot-search/src/app.rs), [Index/reconcile](../../bins/eliot-searchd/src/native_root_command.rs),
-[daemon startup](../../bins/eliot-searchd/src/app.rs), [root locks](../../crates/search-runtime/search-runtime-owner/src/plain_root.rs).
+Code: [foreground watch](../../bins/eliot-search/src/app/watch.rs), [Index/reconcile](../../bins/eliot-searchd/src/native_root_command.rs)
+(`index_sources`, `index_command`, the `CANCELLED` flag), [daemon commands](../../bins/eliot-searchd/src/app/bootstrap.rs)
+(`is_command`), [Search/window launch points](../../bins/eliot-searchd/src/framed_search.rs),
+[root locks](../../crates/search-runtime/search-runtime-owner/src/plain_root.rs). New daemon module
+`bins/eliot-searchd/src/worker.rs`; new daemon commands `--worker` and `--worker-status`; new setting
+`[worker] interval_ms`; new CONTROL table `reconcile_status`; new summary field `QuerySummary.freshness`
+([protocol](../../crates/search-provider-protocol/FUNCTIONS.md#query-scope-summary)).
 
 Change:
 
-One background mode of the existing daemon reconciles saved selections and embeds corpus inputs. CLI/MCP start
-it on demand; `watch` observes that same worker, replacing its independent bare-Index polling loop. Leaving the
+One background mode of the existing daemon reconciles saved selections and embeds corpus inputs. CLI and MCP
+start it on demand through the `eliot-searchd` child that already holds the root (after Index, at Search/window
+Open, in `--worker-status`); `watch` observes that same worker, replacing its independent bare-Index polling loop. Leaving the
 foreground watcher stops its wait, not the shared worker.
 
 The [root owner](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#w5w8-worker-lifetime-and-stopped-root-maintenance)
@@ -597,8 +627,14 @@ Coalesce duplicate input/profile work and publish successful independent changes
 acquisition, intervals and stop marker follow the root recipe. Live verification is opt-in for selected sources: size/time are hints, a digest is an observed content
 match. Status uses last reconcile, known lag and coverage; never scan/stat/hash the corpus for a small response.
 
+The launch points, the batch (`index_sources` over stored admissions, then W5's fill), the no-deadline batch with
+cooperative stop, the stop pre-signal and the status probe are all in the
+[worker recipe](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#w5w8-worker-lifetime-and-stopped-root-maintenance).
+
 Done: edits become searchable without a command, multiple clients cause one reconcile loop, embedding
-resumes after exit, maintenance stops an idle worker, and observed staleness is visible.
+resumes after exit, maintenance stops an idle worker and a worker in a long batch, and observed staleness is
+visible in `watch` output and `QuerySummary.freshness`. Every step of the
+[W8 runbook](TEST_CUTOVER.md#w8-continuous-freshness) gives its expected output.
 
 <a id="w9"></a>
 ### W9 — Code outline

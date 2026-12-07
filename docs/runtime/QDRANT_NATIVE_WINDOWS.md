@@ -34,44 +34,111 @@ Configuration fields without consumers remain rejected.
 <a id="managed-start-algorithm"></a>
 ## Managed start algorithm (W2)
 
-`managed_qdrant::resolve(root_guard, explicit_url, deadline, cancel)` in the daemon, called with the root lock
-held (exclusive before W3a, shared after) and before every `Backend::connect`:
+New daemon module `bins/eliot-searchd/src/managed_qdrant.rs`; its Win32 calls live in `bins/eliot-searchd/src/win32.rs`
+([below](#win32-boundary)). Signature:
 
-1. `explicit_url` present: return it; no managed file is read or written.
-2. Read `qdrant/endpoint`. If `state = running` and the [identity proof](#process-identity-and-ownership-proof)
-   plus `GET /readyz` on `http_port` succeed, return `http://127.0.0.1:<grpc_port>` (no lock taken; this is the
-   normal path for every call after the first).
-3. Take `qdrant/start.lock` (nonblocking, polled until the deadline); re-read `qdrant/endpoint` and repeat step 2.
-   A concurrent client that won the lock has usually finished, and this client joins its server.
-4. Classify under the lock. (a) A recorded or command-line-identified process of ours is alive: wait for
-   `readyz` up to the deadline, then continue at step 9. (b) The record names a process that is gone and the
-   [ownership proof](#process-identity-and-ownership-proof) shows no process owns the storage: reuse the same
-   `server_id` and storage, choose new ports. (c) No record: new `server_id` and new storage directory. (d) Anything
-   answers on the recorded ports without passing the identity proof: it is foreign; keep it, never kill it, choose
-   new ports. (e) The ownership proof is uncertain: stop with `BACKEND_START_UNCERTAIN`, change nothing.
-5. Verify the package: `components.json` beside `eliot-searchd.exe` lists `qdrant.exe` with its SHA-256 and
-   version; hash the file (once per start, not per call), run `qdrant.exe --version` with a 5 s bound and require
-   version 1.20.0 or later. Mismatch: `BACKEND_PACKAGE_INVALID`.
-6. Storage: reuse the recorded directory when its `owner.json` carries the same `server_id`; otherwise
-   `create_dir` a new `%LOCALAPPDATA%\eliot\q\<id>` (collision: another `<id>`) and `create_new` its `owner.json`.
-7. Ports: bind `127.0.0.1:0` twice (http, grpc), read the two numbers, close the sockets. The ports are in
-   `config.yaml` and the `starting` record before the spawn, so a crash after spawn always leaves them on disk.
-8. Write `config.yaml`, write `qdrant/endpoint` with `state = starting` (`pid`/`process_creation` null), spawn,
-   then rewrite it at once with the child's `pid` and `process_creation` (`GetProcessTimes`), still `starting`.
-   Spawn: `qdrant.exe --config-path <root>\qdrant\config.yaml`, working directory the storage `<id>` directory,
-   creation flags `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB` (retry once without the
-   breakaway flag on `ERROR_ACCESS_DENIED` from a restrictive job), stdin NUL, stdout and stderr to
-   `qdrant/server.log`, exactly those three inheritable handles. Before spawning, the daemon clears the inherit flag
-   on its own standard handles so the server never holds the client's pipes (the
-   [descendant-pipe test](../../bins/eliot-search/src/app/pipe_deadline_tests.rs) shows a surviving descendant holds the
-   CLI until its deadline; the MCP host's stdio pipes behave the same).
-9. Wait: poll `readyz` every 100 ms while the child handle is alive, up to the deadline. If the child exits or the
-   deadline passes, read at most the last 4 KiB of `server.log` and fail `BACKEND_START_FAILED` with that
-   excerpt; no silent fallback location. **Port race:** the ports were released before Qdrant bound them, so another
-   program can take one. When the child exits and the log contains a bind failure (`Address already in use`, OS
-   error 10048 or 10013), repeat from step 7 with new ports, at most 8 attempts and never past the deadline.
-10. Marker: create the vectorless collection `eliot-server-<server_id>` if absent and verify it exists. Rewrite
+```rust
+pub(crate) struct ResolvedEndpoint {
+    pub url: String,                 // "http://127.0.0.1:<grpc_port>", or the explicit URL unchanged
+    pub hosted_by: Option<[u8; 16]>, // server_id of the managed server; None for an explicit URL
+    pub api_key: Option<String>,     // explicit URL: published_corpus::api_key(); managed: always None
+}
+pub(crate) fn resolve(
+    root: &PlainRootGuard,           // held for the whole call: exclusive before W3a, shared after
+    explicit_url: Option<&str>,
+    storage_parent: Option<&Path>,   // the [qdrant] storage_parent setting, see the config recipe
+    deadline: Instant,
+    cancelled: &AtomicBool,
+) -> Result<ResolvedEndpoint, &'static str>  // Err = one code from the table below
+```
+
+Call sites (each replaces today's required endpoint): `framed_search.rs:96-97` (one-shot Search,
+`QUERY_ENDPOINT_REQUIRED` today), `framed_search/window.rs:73` (window Open, same code) and the publication connect at
+`published_corpus.rs:750-752`, whose `PublicationRequest.endpoint` becomes `Option<String>`. The result's `url` and
+`api_key` go into `Backend::connect` (`verified_query.rs:326`, `published_corpus.rs:752`), so a managed server never
+receives `ELIOT_QDRANT_API_KEY`. `hosted_by` is copied into the publication target rows
+([stop fields](../../crates/search-control-redb/FUNCTIONS.md#managed-server-stop-fields)).
+
+Steps:
+
+1. `explicit_url` present: return it with `hosted_by: None`. Nothing under `qdrant/` is read or written.
+2. Read `qdrant/endpoint` ([format](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#managed-qdrant-files)).
+   Absent: go to step 3. Unparsable, unknown field or other `version`: `BACKEND_START_UNCERTAIN`, change nothing. If
+   `state = running`, the [identity proof](#process-identity-and-ownership-proof) holds for the recorded
+   `(pid, process_creation)` and the [readiness probe](#readiness-probe) succeeds, return
+   `http://127.0.0.1:<grpc_port>`. No lock is taken; this is the path of every call after the first.
+3. Lock `qdrant/start.lock` (exclusive `try_lock` polled every 25 ms; if the deadline passes while another client
+   holds it, return `BACKEND_STARTING`). Re-read `qdrant/endpoint` and repeat the step 2 check; success releases the
+   lock and returns.
+4. Classify under the lock:
+   - (a) A process of ours is alive: the recorded `(pid, process_creation)` passes I1+I2, or the record has a null
+     `pid` and exactly one process passes I1-snapshot+I2. Record its `pid`/`process_creation` if they were null,
+     then go to step 9 (wait) without spawning.
+   - (b) The record names a process that is gone and the [ownership proof](#process-identity-and-ownership-proof)
+     holds: reuse the same `server_id` and storage directory, go to step 5.
+   - (c) No `qdrant/endpoint`: new 128-bit `server_id` (OS random), go to step 5 with no storage yet.
+   - (d) Something answers the readiness probe on the recorded ports but fails I2: it is foreign. Keep it and never
+     kill it. Continue as (b) if the ownership proof holds, otherwise (e).
+   - (e) Any proof is uncertain: return `BACKEND_START_UNCERTAIN`, change nothing.
+5. Verify the package. Read `components.json` beside `std::env::current_exe()`
+   ([format](../../integrations/eliot-search/README.md#package-components)).
+   - It is missing or unparsable, has no `qdrant` entry, `qdrant.exe` is missing, or `qdrant.exe --version` fails,
+     exceeds 5 s or reports below 1.20.0: `BACKEND_PACKAGE_INVALID`. The version is the last whitespace-separated
+     token of its first stdout line, read as `major.minor.patch`; a pre-release suffix is refused, as
+     `Backend::connect` refuses one (backend.rs:113).
+   - The file's SHA-256 differs from the entry: `COMPONENT_HASH_MISMATCH`.
+
+   The hash runs once per start, never per call.
+6. Storage:
+   - The recorded directory is reused when its `owner.json` carries the same `server_id`.
+   - Otherwise the parent is `storage_parent` or else `%LOCALAPPDATA%\eliot\q`. If `LOCALAPPDATA` is unset or not
+     absolute and no setting is given: `BACKEND_STORAGE_UNAVAILABLE`. Create the parent with `create_dir_all`, then
+     `create_dir` `<parent>\<id>`; `AlreadyExists` draws another `<id>`. Then `create_new` its `owner.json` and
+     create `s`, `sn`, `tmp`; any other I/O failure is `BACKEND_STORAGE_UNAVAILABLE`.
+   - A `storage_parent` given while a record exists whose storage has another parent: `BACKEND_STORAGE_MISMATCH`.
+     An existing store is never relocated.
+7. Ports: bind `std::net::TcpListener` to `127.0.0.1:0` twice (http, grpc), read both port numbers, then drop the
+   listeners.
+8. Write `qdrant/config.yaml`, then `qdrant/endpoint` with `state = starting` and null `pid`/`process_creation`.
+   Call `win32::clear_std_inheritance()` once per process, then spawn with `std::process::Command`:
+   - command: `qdrant.exe --config-path <root>\qdrant\config.yaml`;
+   - working directory: the storage `<id>` directory;
+   - stdin `Stdio::null()`; stdout and stderr to `qdrant/server.log` (opened append, a `try_clone` for stderr);
+   - creation flags: `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB`, set with
+     `std::os::windows::process::CommandExt::creation_flags`. If `spawn` fails with `raw_os_error() == Some(5)`
+     (a job that forbids breakaway), retry once without `CREATE_BREAKAWAY_FROM_JOB`.
+
+   Std creates its own files and sockets non-inheritable. After the daemon's three standard handles are cleared, the
+   child therefore inherits only the handles std passes for its stdio. Rewrite `qdrant/endpoint` at once with
+   `pid = child.id()` and `process_creation = win32::creation_of(&child)`, state still `starting`.
+9. Wait: run the readiness probe every 100 ms while `child.try_wait()` reports it running (in case 4(a), while
+   I1 still holds).
+   - **Deadline, process still alive:** return `BACKEND_STARTING` and leave the process running with its
+     `starting` record. A long WAL replay finishes in the background, and the next call continues at 4(a).
+   - **Process exited, port race:** if `server.log` written since this spawn contains `Address already in use`,
+     `os error 10048` or `os error 10013`, the ports were taken between step 7 and the bind. Repeat from step 7 with
+     new ports, at most 8 spawns per call, never past the deadline.
+   - **Process exited otherwise, or after the 8th bind failure:** `BACKEND_START_FAILED`.
+
+   Diagnostics stay in `qdrant/server.log`; protocol errors carry only the code.
+10. Marker: `Backend::connect(url, None, ..)`, then `Backend::ensure_server_marker(server_id, ..)`
+    ([bridge](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#local-connection)). Rewrite
     `qdrant/endpoint` with `state = running`, release `qdrant/start.lock`, return the endpoint.
+
+| Code | Trigger | State left |
+|---|---|---|
+| `BACKEND_PACKAGE_INVALID` | step 5: components file, entry, binary or version | nothing written |
+| `COMPONENT_HASH_MISMATCH` | step 5: SHA-256 differs | nothing written |
+| `BACKEND_STORAGE_UNAVAILABLE` | step 6: no storage parent, or a create/write failure | no record for a new server |
+| `BACKEND_STORAGE_MISMATCH` | step 6: setting differs from the recorded store | unchanged |
+| `BACKEND_START_UNCERTAIN` | step 2 malformed record; step 4(e); more than one candidate process | unchanged, nothing killed |
+| `BACKEND_STARTING` | step 3 lock or step 9 wait reached the deadline while our process is alive | `starting` record, process running |
+| `BACKEND_START_FAILED` | step 9: process exited before readiness | `starting` record with the dead pid; next call takes 4(b) |
+
+Each code is returned unchanged:
+- **Query path:** through `QueryFailure::Code`; the CLI prints the terminal with a `Failed` outcome carrying the
+  code, exit 2 (search_command.rs:93-117), and the MCP returns the code as its error text.
+- **Root/publication path:** `{"error":"<CODE>"}` on stderr, exit 2 (`emit_source_error`, native_root_command.rs:86).
 
 The CLI that triggered the start exits as soon as its own work finishes; the detached server keeps running. A host
 that ends the client's whole job object also ends the server (when breakaway was refused); the next call starts it
@@ -79,53 +146,99 @@ again by this algorithm, reusing the same storage and `server_id`. Every created
 back `optimizer_config.prevent_unoptimized=false`, so a restart replays the whole WAL before serving; ELIOT starts
 the server with `cluster.enabled=false`.
 
+<a id="readiness-probe"></a>
+**Readiness probe.** It uses `std::net::TcpStream` only; no HTTP client dependency is added.
+1. `connect_timeout` to `127.0.0.1:<http_port>` with min(1 s, time left).
+2. Set read and write timeouts to the same value.
+3. Write exactly `GET /readyz HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n`.
+4. Read until EOF or 4096 bytes.
+
+The server is ready when the response starts with `HTTP/1.1 200` or `HTTP/1.0 200`. A failed probe proves nothing
+about ownership.
+
 <a id="process-identity-and-ownership-proof"></a>
 ## Process identity and ownership proof
 
 **Identity: "this server is ELIOT's for this root."** True when all hold:
 
-| # | Proof | Windows API |
+| # | Proof | Call (`win32.rs`) |
 |---|---|---|
-| I1 | A live process matches the record (`pid` + `process_creation` equal), or, when the record is `starting` with null pid after a crash, the process that listens on the recorded `grpc_port` on 127.0.0.1 | `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)`, `GetProcessTimes`, `GetExtendedTcpTable(TCP_TABLE_OWNER_PID_LISTENER)` |
-| I2 | Its image path equals the recorded `qdrant_exe` (case-insensitive, full path) and its command line contains the exact `--config-path` of this root's `qdrant/config.yaml` | `QueryFullProcessImageNameW`, `NtQueryInformationProcess(ProcessCommandLineInformation)` |
-| I3 | For a `running` server: collection `eliot-server-<server_id>` exists (created after readiness) | gRPC |
+| I1 | A live process matches the record: `inspect(ProcessId { pid, creation })` returns `Alive`. When the record is `starting` with a null `pid` (a crash between spawn and the pid rewrite), use I1-snapshot instead: exactly one process from `processes_named("qdrant.exe")` passes I2 | `OpenProcess`, `GetProcessTimes`, `GetExitCodeProcess`, `CreateToolhelp32Snapshot` |
+| I2 | Its full image path equals the recorded `qdrant_exe` (case-insensitive), and its command line contains `--config-path` followed by this root's `qdrant\config.yaml` path (case-insensitive, quotes ignored) | `QueryFullProcessImageNameW`, `NtQueryInformationProcess(ProcessCommandLineInformation)` |
+| I3 | For a `running` server: collection `eliot-server-<server_id>` exists (created after readiness) | bridge `exists` |
 
-I1+I2 hold the moment the process is spawned, so a crash **between spawn and marker-collection creation** does not
-make ELIOT's own server look foreign: the next client adopts it through I1(listener)+I2, records its `pid`/
-`process_creation`, then creates the missing marker (I3). A process that answers on the recorded port but fails I2
-is foreign.
+I1 and I2 hold from the moment of spawn. A crash between spawn and marker creation therefore does not make ELIOT's
+own server look foreign: the next client adopts it through I1 and I2, records its `pid`/`process_creation`, then
+creates the missing marker (I3). A process that answers on the recorded port but fails I2 is foreign.
 
 **Ownership: "no process still owns this storage."** Required before reusing a recorded server's storage with new
 ports, before declaring a stop complete, and before any retirement:
 
 | # | Proof |
 |---|---|
-| O1 | The recorded `(pid, process_creation)` is gone: `OpenProcess` fails with `ERROR_INVALID_PARAMETER`, or `GetProcessTimes` returns a different creation time (pid reuse guard) |
-| O2 | A process snapshot contains no process whose image path equals `qdrant_exe` and whose command line contains this root's config path or the storage directory; any process that cannot be opened to read these (access denied) makes the result uncertain |
-| O3 | Renaming `<id>\s` to `<id>\s.probe` and back succeeds, which fails while any process holds a file inside it open (assumption, see evidence) |
+| O1 | `inspect` of the recorded `(pid, process_creation)` returns `Gone`. A null record pid counts as gone only if O2 also holds |
+| O2 | `processes_named("qdrant.exe")` contains no process whose command line names this root's `config.yaml` or the storage directory. An `Uncertain` snapshot (a same-named process that cannot be opened) makes the result uncertain |
+| O3 | `std::fs::rename(<id>\s, <id>\s.probe)` and back both succeed. The first rename failing with OS error 5 or 32 means a process holds a file inside: uncertain. If the rename back fails: `BACKEND_START_UNCERTAIN`, and `s.probe` is left in place. A later start that finds `s` absent and `s.probe` present renames it back first. Probe P3 below decides whether O3 stays |
 
 Any uncertainty returns `BACKEND_START_UNCERTAIN`: report, retain, never overlap and never kill by port or PID
 alone. A failed readiness probe alone proves nothing.
 
+<a id="win32-boundary"></a>
+## Win32 boundary (W2, W8)
+
+Std offers no stable safe API for the following: clearing the inherit flag of the process's own standard handles,
+reading another process's creation time, image path or command line, enumerating processes, and terminating a
+process by identity. `CommandExt::inherit_handles` and `raw_attribute` are unstable. The workspace denies
+`unsafe_code` (Cargo.toml `[workspace.lints.rust]`), and `bins/eliot-searchd/src/entry.rs:3` forbids it. The selected
+boundary is exactly one module, nothing else:
+
+- **Lint scope.** `bins/eliot-searchd/src/entry.rs:3` changes from `#![forbid(unsafe_code)]` to
+  `#![deny(unsafe_code)]`. `bins/eliot-searchd/src/win32.rs` is `#[cfg(windows)]` and starts with
+  `#![expect(unsafe_code, reason = "Win32 process identity and handle inheritance have no stable safe std API")]`.
+  Every `unsafe` block carries a `// SAFETY:` comment. No other module or crate gains `unsafe`.
+- **Dependency.** In `bins/eliot-searchd/Cargo.toml`, `[target."cfg(windows)".dependencies]`:
+  `windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Threading",
+  "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Wdk_System_Threading"] }`. This is the same caret floor
+  that search-safe-reader and search-revision-store already use; every function and constant below exists in it.
+
+Its whole safe surface, used by `managed_qdrant.rs` and the W8 `worker.rs`:
+
+```rust
+pub(crate) struct ProcessId { pub pid: u32, pub creation: u64 }   // creation: FILETIME as u64, 100 ns since 1601
+pub(crate) enum Liveness { Alive { image: PathBuf, command_line: String }, Gone, Uncertain }
+pub(crate) fn inspect(id: ProcessId) -> Liveness;
+pub(crate) fn creation_of(child: &std::process::Child) -> std::io::Result<u64>;
+pub(crate) fn processes_named(file_name: &str) -> Result<Vec<(ProcessId, PathBuf, String)>, Uncertain>;
+pub(crate) fn clear_std_inheritance() -> std::io::Result<()>;
+pub(crate) fn terminate(id: ProcessId, deadline: Instant) -> Result<(), &'static str>;
+```
+
+| Function | Exact calls |
+|---|---|
+| `inspect` | `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)`. Null with `ERROR_INVALID_PARAMETER` (87): `Gone`; null otherwise (for example `ERROR_ACCESS_DENIED`): `Uncertain`. Then `GetProcessTimes`: a creation time other than `id.creation` means `Gone`. `GetExitCodeProcess` other than `STILL_ACTIVE` (259): `Gone`. Then `QueryFullProcessImageNameW(h, 0, ..)` and the command line through `NtQueryInformationProcess(h, ProcessCommandLineInformation /* 60 */, ..)`. Call it first with length 0: it returns `STATUS_INFO_LENGTH_MISMATCH` (0xC0000004) and the needed length. Call it again with a buffer of that length, which starts with a `UNICODE_STRING` whose `Buffer` points inside it. Any failure here is `Uncertain`. `CloseHandle` on every path |
+| `creation_of` | `GetProcessTimes` on `child.as_raw_handle()`; the `Child` handle keeps the pid from being reused |
+| `processes_named` | `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)`, `Process32FirstW`/`Process32NextW`. For each entry whose `szExeFile` equals `file_name` case-insensitively: open it, read its creation time with `GetProcessTimes`, then `inspect`. Any such entry that is `Uncertain` makes the whole result `Err(Uncertain)` |
+| `clear_std_inheritance` | For `STD_INPUT_HANDLE`, `STD_OUTPUT_HANDLE` and `STD_ERROR_HANDLE`: `GetStdHandle`, skip a null handle or `INVALID_HANDLE_VALUE`, then `SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0)` |
+| `terminate` | `OpenProcess(PROCESS_TERMINATE \| PROCESS_SYNCHRONIZE \| PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)`; recheck the creation time (a mismatch means already gone: `Ok`); `TerminateProcess(h, 1)`; `WaitForSingleObject(h, ms until deadline)`. `WAIT_OBJECT_0` is `Ok`; anything else is `BACKEND_STOP_FAILED` |
+
 ## Windows evidence required for Qdrant 1.20
 
 For current bridge use, record exact server origin/version/bytes, Rust client version, platform and commands. The
-[registry](../audit/ANALYSIS_REGISTRY.md#qdrant-update-2026-11-17) records the executed scope. Before W2 lands,
-execute and record on Windows (each is an unexecuted assumption above):
+[registry](../audit/ANALYSIS_REGISTRY.md#qdrant-update-2026-11-17) records the executed scope. Before W2's
+managed path is merged, run these probes on Windows x64 with the packaged `qdrant.exe` and record each result in the
+registry. Each states what its result changes:
 
-- spawn with the flags above: the CLI exits at once, no inherited pipe, `qdrant/server.log` filled, host job-kill
-  behavior with and without breakaway;
-- command-line read (`ProcessCommandLineInformation`) for a same-user child, and `GetExtendedTcpTable` listener
-  mapping;
-- the rename probe O3 with a running and a stopped server (does a held file inside block the rename?);
-- config keys (`service.host/http_port/grpc_port`, `telemetry_disabled`, `cluster.enabled`, `storage.*`) accepted by
-  the packaged 1.20 binary;
-- two clients started together end on one server, a 150-character data root, an expanded long profile path and a
-  foreign server on the saved port;
-- first managed build and query, then `stop-backend` with verified process death.
+| Probe | Exact procedure | Result that changes the design |
+|---|---|---|
+| P1 spawn and inheritance | Build the daemon. From PowerShell run `eliot-search search --query x --data-root R --daemon D` on a root whose server is stopped, timing it with `Measure-Command`. Then repeat inside `Start-Job { ... }` followed by `Stop-Job`/`Remove-Job` | CLI wall time includes the 120 s budget or any wait for Qdrant: the handle clearing is incomplete, so fix `clear_std_inheritance` before merging. Qdrant dying with the job is recorded as host behavior, with no design change |
+| P2 command-line read | Start `qdrant.exe --config-path C:\t\x\config.yaml` as the same non-elevated user; `win32::inspect` must return that exact command line | If `ProcessCommandLineInformation` fails for a same-user process: I2 and O2 drop the command-line part; I2 becomes image path plus storage-held (O3 failing while the process runs); the record must then always carry a pid (no I1-snapshot adoption: a null-pid `starting` record becomes `BACKEND_START_UNCERTAIN`) |
+| P3 rename probe | With the server running, run O3 on its `s` directory; stop it with `stop-backend` and run O3 again | Running must fail and stopped must succeed. If the rename succeeds while it runs, delete O3: O1+O2 alone decide ownership |
+| P4 config keys | Start the packaged 1.20 binary with a written `config.yaml`; `GET /readyz` on `http_port` returns 200; `Backend::connect` on `grpc_port` succeeds; `server.log` shows no config error | A rejected key is changed in the [config.yaml format](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#managed-qdrant-files), not worked around in code |
+| P5 path lengths | A 150-character data root; `LOCALAPPDATA` set to a 100-character directory for a fresh root; then `[qdrant] storage_parent = "C:\q"` | A long-path failure must surface as `BACKEND_START_FAILED` with the OS error in `server.log`, and the setting must then work. Silent success under a broken path is a defect |
 
-Restart/old-view/cleanup/resource cases join their delivery stages; do not run a broad qualification platform as
-a prerequisite for writing the first path.
+The behavioral checks (two clients, foreign server, first build and query, `stop-backend`) are the
+[W2 runbook](../implementation/TEST_CUTOVER.md#w2-server-start). Restart/old-view/cleanup/resource cases join their
+delivery stages; do not run a broad qualification platform as a prerequisite for writing the first path.
 
 <a id="optional-managed-child-mode"></a>
 ## On-demand server start

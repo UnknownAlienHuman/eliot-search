@@ -64,9 +64,11 @@ exclusive root excludes every other writer; shared-mode inspection uses `ReadOnl
 probe, and the savepoint probe stays in plain_control.rs:314 (empty probe), object_marks.rs:234 and recovery,
 all exclusive root.
 
-A second writer never queues: `open_plain_writer` returns `WRITER_BUSY` at once, and the caller reports it (the
-CLI exit/JSON code `WRITER_BUSY`). Index holds `writer.lock` for its whole run, so Retain, Prepare and
-selection writes fail fast with `WRITER_BUSY` while an Index runs; readers are unaffected.
+A second writer never queues: `open_plain_writer` returns `PlainRootError::WriterBusy` at once, and the root
+command prints `{"error":"writer_busy"}` with exit 2 ([root admissions](../search-runtime/search-runtime-owner/FUNCTIONS.md#w3a-admission)).
+Index holds `writer.lock` for its whole run, so Retain, Prepare and selection writes fail fast with `writer_busy`
+while an Index runs; readers are unaffected. search-control-redb cannot take the root guard (the dependency runs
+the other way), so writer call sites pass the path from `PlainRootGuard::writer_control_path()`.
 
 This is the selected W3 ownership boundary, not a claim that all current entrypoints already follow it. Move
 the Index-owned `ControlWriter`, `inspect_plain_control` and `pin_published`, `commit_generation`'s post-staging
@@ -98,7 +100,7 @@ Tables by program (responsibilities are in the table under [Publication state](#
 
 | Program | New CONTROL tables or row changes |
 |---|---|
-| W2 | no table. `physical_generations`/`retired_generations` rows gain `hosted_by` and `stop_mark` ([fields](#managed-server-stop-fields)) |
+| W2 | no table. Target rows gain `hosted_by` and `stop_mark` ([fields](#managed-server-stop-fields)): before W3c, the current/pending target records in `publication_state` and the `retired_generations` rows (publication.rs:31-37); after W3c, `physical_generations` rows |
 | W3a | none (file locks only) |
 | W3b | none. Row validators accept `ObjectRef.format_version` 1 or 2 and any length; `current_source_totals` loses its ceiling; reads become the [paged APIs](#w3b-paged-catalogue-and-capture). Scan staging is a disposable scratch redb outside the root, never CONTROL ([layout](../search-source/README.md#w3b-scan-staging)) |
 | W3c | `physical_generations`, `generation_delta_pages` (the five existing publication tables are unchanged in name); `generation_sources` rows gain `valid_from/valid_to` |
@@ -106,14 +108,16 @@ Tables by program (responsibilities are in the table under [Publication state](#
 | W4 | `collections` (128-bit collection id -> editable name and member namespace), `source_memberships`, `scope_sets`, `scope_set_members`, `scope_set_selectors`, `generation_membership_pages`, `generation_collection_bindings`, `generation_member_paths`, `generation_member_components`, `generation_name_metadata_pages` |
 | W5 | `published_view_profiles`, `vector_fill_progress` (key `(PhysicalGenerationId u64, slot name)`, value `{next_point_ordinal u64, filled u64}`, advanced in short transactions so the next Index resumes), `semantic_coverage` (key `(PhysicalGenerationId u64, profile slot, point kind, scope_set_id u64)`, value `{total u64, with_vectors u64}`; maintained at publication and fill; a path-narrowed scope without a set reports `unknown` per the [query recipe](../search-query/README.md#semantic-coverage)) |
 | W6-W7, W9-W10 | `producer_attempts` ([below](#producer-attempt-markers)); Prepared records themselves live in objects, not CONTROL |
-| W8 | `reconcile_status` (key `CollectionId u128`, value `{last_started_unix_ms u64, last_completed_unix_ms u64, pending_sources u64, last_error_code: string or absent}`), written by the worker in short transactions; Status reads it instead of scanning the corpus. Desired-state and pending-preparation rows are the existing ones |
+| W8 | `reconcile_status`, `TableDefinition<&[u8], &[u8]>`. Key: 16 bytes, a `CollectionId` u128 big-endian; before W4 there are no collections and the one row uses key 0 (the root-wide admission union). Value: `u8` schema 1, `last_started_unix_ms` u64 LE, `u8` completed flag, `last_completed_unix_ms` u64 LE (0 when the flag is 0), `u16` LE error length, then that many ASCII bytes of `last_error_code` (0 = none). The worker writes it in short transactions under its writer guard; status reads it instead of scanning the corpus ([worker](../search-runtime/search-runtime-owner/FUNCTIONS.md#w5w8-worker-lifetime-and-stopped-root-maintenance)). API, in a new `reconcile_status.rs`: `pub struct ReconcileStatus { last_started_unix_ms: u64, last_completed_unix_ms: Option<u64>, last_error_code: Option<String> }`, `ControlWriter::put_reconcile_status(&self, collection: u128, row: &ReconcileStatus, deadline, cancellation)` and `read_reconcile_status(path: &Path, collection: u128, deadline, cancellation) -> Result<Option<ReconcileStatus>, PlainControlError>` (SingleWriter `ReadOnlyDatabase`; an absent table reads as `None`). Desired-state and pending-preparation rows are the existing ones |
 | W11 | `history_tips` (key `(history namespace id, ref name)`, value last ingested commit id) for incremental ingestion; each commit is a source in the per-repository history namespace, so it otherwise uses the existing source tables ([history](../search-source/README.md#history-acquisition)) |
 | W12 | none: note citations and reverse links are Qdrant `relation` points; citation staleness is computed at Inspect/Follow time against the pinned view ([notes](../search-query/README.md#version-bound-notes)) |
 
 <a id="managed-server-stop-fields"></a>
 ### Managed-server stop fields (W2)
 
-`physical_generations` and `retired_generations` rows (row schema version bump) add:
+Target rows (row schema version bump) add the fields below. Before W3c these are the current/pending target
+records in `publication_state` and the `retired_generations` rows; after W3c they are `physical_generations` and
+`retired_generations` rows:
 
 | Field | Type | Meaning |
 |---|---|---|
