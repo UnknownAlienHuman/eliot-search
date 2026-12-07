@@ -112,11 +112,13 @@ document; `--source-info` applies to `search`/`exact` only.
 | Command | Slice | Shape |
 |---|---|---|
 | `eliot-search read REF (--range START END \| --lines FIRST LAST)... [REF ...]` | W1 | [Read contract](../../crates/search-query/README.md#first-public-contract); exit 0 / 3 as defined there |
-| `eliot-search search --query TEXT [--limit N] [--documents] [--collection NAME]... [--collection-id UUID]... [--path-prefix DIR]... [--class primary\|documentation\|vendor]... [--query-file PATH\|-] [--source-info]` | W3d/W4 | `--limit` is the first page size (default 10, no maximum after W3d); `--query-file` streams the file as staged input; repeated scope flags add entries and cannot spell an empty list; `--query` and `--query-file` are mutually exclusive |
+| `eliot-search search --query TEXT [--limit N] [--documents] [--collection NAME]... [--collection-id UUID]... [--path-prefix DIR]... [--class primary\|documentation\|vendor\|history]... [--query-file PATH\|-] [--source-info]` | W3d/W4 | `--limit` is the first page size (default 10, no maximum after W3d); `--query-file` streams the file as staged input; repeated scope flags add entries and cannot spell an empty list; `--query` and `--query-file` are mutually exclusive |
 | `eliot-search exact ... [--literal-file PATH\|-] [--collection NAME]... [--collection-id UUID]...` | W3d/W4 | same staging and scope flags |
 | `eliot-search inspect (--path P [--collection NAME] \| --ref REF [--range S E \| --lines A B] \| --scope) [--include TOKEN]... [--view NS:SEQ] [--page-size N] [--after C]` | W6 | [Inspect shape](../../crates/search-query/README.md#inspect); `--scope` takes the same scope flags as `search`; prints `view` as `NS:SEQ` echo input |
 | `eliot-search follow (--ref REF --link N \| --ref REF --range S E \| --commit REF) [--relation KIND]... [--direction in\|out] [--view NS:SEQ] [--page-size N] [--after C]` | W6/W10/W11 | [Follow shape](../../crates/search-query/README.md#follow) |
 | `eliot-search collection add NAME PATH \| rename OLD NEW \| remove NAME \| list` | W4 | defined by the [source recipe](../../crates/search-source/README.md#catalogue-collections-and-source-outcomes); `search` and `inspect` only reference names |
+| `eliot-search history add COLLECTION PATH \| remove COLLECTION PATH \| list` | W11 | defined by the [history recipe](../../crates/search-source/README.md#history-acquisition) |
+| `eliot-search prepare-source --source-id UUID [--unit N] [--structural-profile N] [--extraction-profile N] [--relation-profile N] [--retry]` | W6/W7/W9/W10 | profile ids and `--retry` as the [preparation recipe](../../crates/search-prep/README.md#settings-fields) defines; the daemon form `eliot-searchd --prepare-source` takes the same flags |
 
 Exit codes: 0 complete; 2 failure or local rejection (existing); 3 an unfinished page or per-item outcome that is
 not complete (`partial`, `unavailable`, `invalid_range`, `next` present, `ambiguous`, `not_found`); 124 deadline

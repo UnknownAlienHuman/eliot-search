@@ -484,7 +484,8 @@ Read: [passage preparation](../../crates/search-prep/README.md#w5-semantic-passa
 
 Code: [preparation caller](../../bins/eliot-searchd/src/prepared_source.rs), [stored ranges](../../crates/search-prep/search-unitizer/src/prepared.rs),
 [bridge](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/query.rs),
-[verified query](../../bins/eliot-searchd/src/verified_query.rs), [daemon](../../bins/eliot-searchd/src/app.rs).
+[verified query](../../bins/eliot-searchd/src/verified_query.rs), [daemon](../../bins/eliot-searchd/src/app.rs); new
+`bins/eliot-searchd/src/embedding.rs` ([code locations](../../crates/search-prep/README.md#producer-code-locations)).
 Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
 
 Change:
@@ -514,7 +515,7 @@ Change:
   bridge owns initial HNSW/quantization settings and readback; supported MaxSim HNSW does not prove constant server
   work or ELIOT quality. Background fill may change coverage and fresh nomination order within the same profile.
 - **Query.** Lexical body/name and semantic body/name are four real lanes. Reuse W4/continuation fusion and evidence
-  resolution; do not create another ranking service. State lexical-only, partial hybrid or covered hybrid, with
+  resolution; do not create another ranking service. State `lexical_only`, `partial_hybrid` or `full_hybrid` ([states](../../crates/search-query/README.md#semantic-coverage)), with
   separate body/name coverage and unfinished input/scope progress. Missing vectors do not disable covered sources.
 
 Done: a query without the source's words (S4) and a Russian query over English sources (S8) reach their
@@ -533,7 +534,8 @@ Read: [Markdown producer](../../crates/search-prep/README.md#first-structural-pr
 [Inspect/Follow](../../crates/search-query/README.md#guide-outline-and-link-navigation).
 
 Code: [preparation caller](../../bins/eliot-searchd/src/prepared_source.rs), [current codec](../../crates/search-prep/search-unitizer/src/prepared.rs),
-[published inventory](../../crates/search-control-redb/src/publication.rs), [query dispatch](../../bins/eliot-searchd/src/framed_search.rs).
+[published inventory](../../crates/search-control-redb/src/publication.rs), [query dispatch](../../bins/eliot-searchd/src/framed_search.rs);
+new `search-unitizer/src/prepared/codec2.rs` and `search-unitizer/src/structure/markdown.rs` ([code locations](../../crates/search-prep/README.md#producer-code-locations)).
 Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
 
 Change:
@@ -563,7 +565,8 @@ Read: [PDF memory/coordinates](../../crates/search-prep/README.md#w7-pdf-extract
 
 Code: [prepare](../../bins/eliot-searchd/src/prepared_source.rs), [Prepared codec](../../crates/search-prep/search-unitizer/src/prepared.rs),
 [query](../../bins/eliot-searchd/src/verified_query.rs), [Exact](../../bins/eliot-searchd/src/decoded_exact.rs),
-[wire](../../crates/search-provider-protocol/src/dto.rs), [package](../../integrations/eliot-search/scripts/build-packages.ps1).
+[wire](../../crates/search-provider-protocol/src/dto.rs), [package](../../integrations/eliot-search/scripts/build-packages.ps1); new
+`bins/eliot-searchd/src/pdf_extract.rs` and `owned_child.rs` ([code locations](../../crates/search-prep/README.md#producer-code-locations)).
 Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
 
 Change:
@@ -582,17 +585,21 @@ Change:
   handles, the [frame protocol](../../crates/search-prep/README.md#extraction-child-protocol)); a crashed or stalled
   child is recorded as `producer_crashed`/`producer_stalled` for that input instead of a retry loop. Missing library,
   encrypted or unloadable PDFs and unreadable pages are per-source/per-page gaps with the recipe's codes.
-  Text comes per page in PDFium's order with character positions where needed for coordinates.
+  Text comes per page in PDFium's order; a citation is a page number plus a range in the extracted text, never a
+  raw-PDF offset.
 - **Pages without a text layer** are reported per page as unsupported. OCR is later depth.
-- **Metadata.** Persist title, author entries, abstract and bibliography in the same immutable Prepared artifact,
-  with paged field descriptors/text ranges and optional genuine page/source mapping. Name search and orientation
-  reference those fields; CONTROL does not copy them. Missing fields remain explicit. A bibliography entry is followed to a document in the collection only when an
-  identifier resolves (normalized DOI/arXiv ID with version distinction). Exact title is a candidate lookup, not
-  a unique identity: preserve ambiguous/unresolved matches. A citation does not assert support for a claim.
+- **Metadata.** Persist the PDF Info dictionary fields (title, author, subject, keywords, creator, producer, dates)
+  as METADATA records in the same immutable Prepared artifact; abstract and bibliography entries are recorded as
+  unsupported (`state` 2), because PDFium has no source for them. Name search and orientation reference those
+  records; CONTROL does not copy them. Missing fields remain explicit. Following a bibliography entry to a document
+  (normalized DOI/arXiv ID with version distinction; an exact title is only a candidate, ambiguity preserved)
+  belongs to the later producer that extracts bibliographies, not to W7. A citation does not assert support for a
+  claim.
 - **Scientific reading.** Page coordinates alone do not qualify column reading order, tables, equations or
   bibliography extraction. Record supported structure and extraction losses; preserve original page references
   and image-only gaps. Do not return interleaved columns as a verified reconstruction of the author's reasoning.
-- **Then** HTML (html2text), DOCX (docx-rs), notebooks (cells as coordinates) and LaTeX/BibTeX through the same route.
+- **Later, not part of W7's Done:** HTML (html2text), DOCX (docx-rs), notebooks (cells as coordinates) and
+  LaTeX/BibTeX through the same route, each with its own profile id.
 
 Done: the PDF seed tasks (S14–S16) over the [PDF corpus](../../qualification/pdf-corpus.md) are answered with
 page-cited evidence, unreadable pages are listed, and a PDF that PDFium rejects or crashes on becomes a gap without
@@ -651,7 +658,8 @@ Read: [Rust outline producer](../../crates/search-prep/search-code-enricher/FUNC
 [structure codec](../../crates/search-prep/README.md#first-structural-producer).
 
 Code: [prepare](../../bins/eliot-searchd/src/prepared_source.rs), [current Prepared codec](../../crates/search-prep/search-unitizer/src/prepared.rs),
-[query dispatch](../../bins/eliot-searchd/src/framed_search.rs). The outline policy directory has no live Rust crate.
+[query dispatch](../../bins/eliot-searchd/src/framed_search.rs); new `search-unitizer/src/structure/rust_tags.rs`
+([code locations](../../crates/search-prep/README.md#producer-code-locations)). The outline policy directory has no live Rust crate and gets none.
 Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
 
 Change:
@@ -679,7 +687,9 @@ Read: [code relations](../../crates/search-prep/search-code-enricher/FUNCTIONS.m
 
 Code: [prepare](../../bins/eliot-searchd/src/prepared_source.rs), [Prepared codec](../../crates/search-prep/search-unitizer/src/prepared.rs),
 [bridge projection](../../crates/search-index-qdrant/search-qdrant-bridge/src/lib.rs), [query dispatch](../../bins/eliot-searchd/src/framed_search.rs).
-There is no relation producer or handler yet.
+There is no relation producer or handler yet. New modules ([code locations](../../crates/search-prep/README.md#producer-code-locations)): own relations in
+`search-unitizer/src/structure/rust_tags.rs`; the graph client in `bins/eliot-searchd/src/code_graph.rs`, spawning
+through `bins/eliot-searchd/src/owned_child.rs`; anchor binding in `search-unitizer/src/structure/graph_facts.rs`.
 Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
 
 Change:
@@ -714,7 +724,8 @@ Read: [source identity](../../crates/search-source/README.md#identity-and-curren
 
 Code: [source admission](../../bins/eliot-searchd/src/native_root_command.rs), [prepare](../../bins/eliot-searchd/src/prepared_source.rs),
 [published inventory](../../crates/search-control-redb/src/publication.rs), [query dispatch](../../bins/eliot-searchd/src/framed_search.rs).
-History acquisition and Follow are planned integrations, not existing commands.
+History acquisition and Follow are planned integrations, not existing commands. New `bins/eliot-searchd/src/history.rs`
+and `search-unitizer/src/structure/commit_record.rs` ([code locations](../../crates/search-prep/README.md#producer-code-locations)).
 Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
 
 Change:
@@ -756,11 +767,12 @@ Read: [note bindings](../../crates/search-query/README.md#version-bound-notes),
 
 Code: [Prepared codec](../../crates/search-prep/search-unitizer/src/prepared.rs),
 [prepare caller](../../bins/eliot-searchd/src/prepared_source.rs), [published facts](../../crates/search-control-redb/src/publication.rs),
-[query dispatch](../../bins/eliot-searchd/src/framed_search.rs). Extend the W1/W6 handlers when delivered;
+[query dispatch](../../bins/eliot-searchd/src/framed_search.rs); citations are parsed in W6's
+`search-unitizer/src/structure/markdown.rs`. Extend the W1/W6 handlers when delivered;
 current root `Inspect` is a different operation, not an existing content-navigation handler.
 Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/results, schemas and agent delivery.
 
-Change: Keep notes as ordinary Markdown sources in a selected directory. The optional `eliot-citations` fenced
+Change: Keep notes as ordinary Markdown sources in any registered collection (a notes collection is a convention). The optional `eliot-citations` fenced
 block carries versioned JSON Lines with the path, emitted Read reference and half-open range. Stream it through
 the existing decoder; derive rebuildable citation rows at preparation. The note remains the original binding,
 not a sidecar/CONTROL-only record or new note RPC. Mark changed/deleted/unavailable/unchecked references without
@@ -769,8 +781,8 @@ a note alone does not promise perpetual retention.
 
 Inspect projects catalogue, Prepared structure and reverse relations: per-collection entry guides, authored
 directory/module responsibility cues, and the most-linked/referenced files, definitions and documents.
-Maintain affected incoming/outgoing counts and target resolution on Index, including unchanged neighbours when
-targets move, disappear, reappear or change structure/fragments. Keys include
+Maintain target resolution (`target_source_key` on relation points) on Index, including unchanged neighbours when
+targets move, disappear, reappear or change structure/fragments; counts are not stored. Keys include
 collection/view, origin membership and normalized target path, with unresolved destinations retained. Links and
 code relations are `relation` points in the shared projection, read at the view's `(physical generation, g)`;
 incoming counts are Qdrant counts over those points in that view, so old Inspect/Follow never read today's mutable

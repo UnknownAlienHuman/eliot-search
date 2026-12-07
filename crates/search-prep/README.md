@@ -123,6 +123,13 @@ The unitizer ends a unit before a CITATION_BLOCK and starts the next after it, s
 retrieval units, while Read still returns the block's bytes. Each valid citation line becomes a RELATION record
 of kind 6 and a Qdrant `relation` point, as the [notes recipe](../search-query/README.md#version-bound-notes) defines.
 
+<a id="relation-confidence"></a>
+**Confidence.** The stored value is an integer per mille. The graph's `confidence` is a decimal string, parsed
+digit by digit (never through a binary float): per mille = value × 1000, rounded half away from zero (`"0.12"` →
+120, `"0.1235"` → 124, `"1"` → 1000). A string that is not a decimal in 0..=1 makes the row unparseable. Every
+reader shows it as per mille / 1000, a JSON number with at most three decimals (120 → `0.12`, 820 → `0.82`): the
+Qdrant payload `confidence`, Follow's `confidence`. 0xFFFF (none) means the field is absent.
+
 RELATION fields per kind (a field not listed is NONE / NONE32 / domain 0 / 0xFFFF):
 
 | Kind (producer) | coverage | origin | target_name | target_qualified | target_path | target_start/end, target_line_* | strategy, confidence, candidates | origin_line_* |
@@ -132,8 +139,9 @@ RELATION fields per kind (a field not listed is NONE / NONE32 / domain 0 / 0xFFF
 | 6 citation (2 Markdown) | 4 | the citation line, without its LF | `read_ref` string contents (domain 1) | — | `path` value, unescaped (aux) | `start`/`end` of the record (bytes in the cited Prepared text) | — | — |
 | 7 commit (6 history) | 4 | the path line, without its LF | old path (domain 1) for `R`, else none | new blob id hex (domain 1), none for `D` | path (domain 1) | — | status letter (domain 1) | — |
 
-Cause codes (`u16`); status and gap JSON spell them in lower case (`PRODUCER_CRASHED` → `producer_crashed`, the
-style of `PreparationGap::code()`): 1 `PARSE_ERRORS`, 2 `OFFSET_RANGE`, 3 `MATCH_LIMIT_EXCEEDED`, 4
+Cause codes (`u16`). One name per cause. A source's preparation state (status, `PreparationGap::code()`, per-page
+and per-source gaps in Inspect) spells it in lower case (`PRODUCER_CRASHED` → `producer_crashed`); a query
+response's `gaps[].missing` uses the upper-case name, as all query codes do (`PRODUCER_UNAVAILABLE`): 1 `PARSE_ERRORS`, 2 `OFFSET_RANGE`, 3 `MATCH_LIMIT_EXCEEDED`, 4
 `PRODUCER_FAILED` (I/O or allocation at `last_position`), 5 `PRODUCER_CRASHED`, 6 `EXTRACTOR_UNAVAILABLE`, 7
 `PDF_ENCRYPTED`, 8 `PDF_PAGE_NO_TEXT`, 9 `PDF_PAGE_LOAD_FAILED`, 10 `PDF_PAGE_TEXT_FAILED`, 11
 `PRODUCER_UNAVAILABLE` (for example no graph configured; stated, not an error), 12 `PRODUCER_STALLED` (the
@@ -335,13 +343,65 @@ library must be ONNX Runtime 1.24 or later. Load order in the filling process, o
 The ONNX graph outputs token-level `last_hidden_state`, which is why mean pooling with the attention mask is
 correct. Verify vectors are finite and unit-normalized before publication. No downloads at build or run time.
 
-**Required executed check before W5 lands: offline load.** On a machine with no network access, run the packaged
-daemon's embedding load against the packaged files. Check: three fixed inputs (`query: hello`, `passage: hello`,
-`passage: привет`) yield 384 finite values each, with L2 norm 1 ± 1e-5, and the dot product of `query: hello` with
-`passage: hello` is greater than with `passage: the tax rate on imported steel`. No file outside the package is opened (Process
-Monitor or the equivalent file trace). Record the outcome in the
+**Code location.** The loading, splitting, embedding and vector-cache code is the new module
+`bins/eliot-searchd/src/embedding.rs` of the daemon (the process that fills vectors); `eliot-searchd/Cargo.toml` gains
+`fastembed`, `tokenizers` and `ort` (`default-features = false, features = ["load-dynamic", "std", "api-24"]`, a
+caret requirement on the version fastembed resolves; needed only for `ort::init_from`).
+
+<a id="w5-offline-load-check"></a>
+**Required executed check: offline load (the W5 implementer's first step).** It runs before any W5 code is written,
+in a scratch crate outside the repository, because the workspace has no embedding dependency yet:
+
+1. Get the five model files at the current revision of `intfloat/multilingual-e5-small` into `$m` (same layout as
+   the package: `onnx\model.onnx` and the four root files) and `onnxruntime.dll` from the current
+   `Microsoft.ML.OnnxRuntime` NuGet package (`runtimes\win-x64\native\`) into `$o`.
+2. `cargo new --bin $env:TEMP\w5-embed-probe`, then put the dependencies below in its `Cargo.toml` and the program
+   below in `src\main.rs`.
+3. `cargo tree --manifest-path $env:TEMP\w5-embed-probe\Cargo.toml -i hf-hub` must report that `hf-hub` matches no
+   package (no download code is linked); the same for `-i ureq`.
+4. With networking off: `cargo run --release --manifest-path $env:TEMP\w5-embed-probe\Cargo.toml -- $o\onnxruntime.dll $m`.
+
+```toml
+[dependencies]
+fastembed = { version = "7.8", default-features = false, features = ["ort-load-dynamic", "fancy-regex"] }
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["load-dynamic", "std", "api-24"] }
+```
+
+```rust
+use fastembed::{InitOptionsUserDefined, Pooling, TextEmbedding, TokenizerFiles, UserDefinedEmbeddingModel};
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<String> = std::env::args().collect();
+    let dir = std::path::Path::new(&args[2]);
+    let read = |p: &str| std::fs::read(dir.join(p));
+    let environment = ort::init_from(&args[1])?.build()?;
+    let model = UserDefinedEmbeddingModel::new(read("onnx/model.onnx")?, TokenizerFiles {
+        tokenizer_file: read("tokenizer.json")?, config_file: read("config.json")?,
+        special_tokens_map_file: read("special_tokens_map.json")?, tokenizer_config_file: read("tokenizer_config.json")?,
+    }).with_pooling(Pooling::Mean);
+    let mut options = InitOptionsUserDefined::default();
+    options.environment = Some(environment);
+    options.max_length = 512;
+    let mut embedder = TextEmbedding::try_new_from_user_defined(model, options)?;
+    let inputs = ["query: hello", "passage: hello", "passage: привет", "passage: the tax rate on imported steel"];
+    let v = embedder.embed(&inputs, None)?;
+    for (text, e) in inputs.iter().zip(&v) {
+        let norm = e.iter().map(|x| x * x).sum::<f32>().sqrt();
+        println!("{text}\tdims={}\tfinite={}\tnorm={norm:.6}", e.len(), e.iter().all(|x| x.is_finite()));
+    }
+    let dot = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f32>();
+    println!("same={:.6}\tunrelated={:.6}", dot(&v[0], &v[1]), dot(&v[0], &v[3]));
+    Ok(())
+}
+```
+
+Pass: exit 0; four lines with `dims=384`, `finite=true` and `norm` within 1 ± 0.00001 (fastembed L2-normalizes after
+pooling); `same` greater than `unrelated`. This program has not been run yet: if it does not compile against the
+resolved fastembed, correct the API calls in this recipe in the same change; a compile fix is not a failed check.
+Record the outcome (commit, versions, output) in the
 [Qdrant capabilities register](../../docs/audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#qdrant-capabilities-used-by-the-plan).
-A failed check stops W5: change this recipe first. Do not add a download, a second runtime or a fallback model.
+A failed check (a load error, wrong dimensions, non-unit norms or `same` ≤ `unrelated`) stops W5: change this
+recipe (files, runtime route or model) first. Never add a download, a second runtime or a fallback model. Once
+`embedding.rs` exists, the same four inputs and assertions become its unit test, run by `just test`.
 
 **Full-precision passage-vector cache** (rebuildable; the Qdrant int8 copy is only for nominations, not excerpt
 selection). Owner: the vector-filling process (Index now, W8 worker later). Key: BLAKE3 of `representation digest ||
@@ -446,9 +506,9 @@ Producer | CreationDate | ModificationDate)`; absent or empty is `state` 1.
 <a id="extraction-child-protocol"></a>
 **Extraction child protocol.** The child is `eliot-searchd --extract-pdf`, a mode of `bootstrap::parse`
 ([bootstrap.rs](../../bins/eliot-searchd/src/app/bootstrap.rs), a new `Parsed::ExtractPdf` variant; it opens no data
-root and takes no other argument). The preparing process spawns its own executable configured like `owned_command`
-in [child.rs](../search-provider-client/src/child.rs) (stdin and stdout piped, `kill_on_drop(true)`, no other
-inherited handle), with stderr set to null. The child exits on CANCEL, after sending DONE or FAIL, when stdin reaches
+root and takes no other argument). The preparing process spawns its own executable through the daemon's
+`owned_child::owned_command` ([code locations](#producer-code-locations): stdin and stdout piped, stderr null,
+`kill_on_drop(true)`, no other inherited handle). The child exits on CANCEL, after sending DONE or FAIL, when stdin reaches
 EOF or when a stdout write fails, so a parent that dies takes its child down without a job object. Exit status 0
 after DONE, FAIL or CANCEL; anything else is a crash. PDFium is not thread-safe: the child runs one extraction thread
 and one document at a time; more throughput means more children (`[extraction] children`, default 1). Frames reuse
@@ -476,6 +536,32 @@ exit without DONE or FAIL is `PRODUCER_CRASHED`. If no frame arrives for `[extra
 lifetime limit: a child that keeps sending frames runs as long as it needs. The operation's own deadline or cancel
 sends CANCEL, waits up to the existing cleanup allowance, kills, and leaves the previous outcome (no strike). The
 child holds no Prepared state.
+
+<a id="producer-code-locations"></a>
+## Code locations
+
+Every producer goes into an existing workspace member. The policy directory `search-code-enricher` has no
+`Cargo.toml` and gets none. Pure producers (text in, records out, no I/O) live in `search-unitizer`, beside the
+codec. Anything that spawns a process, opens a repository or loads a native runtime lives in the daemon.
+
+| Program | Module (new unless it exists) | Dependencies it adds (caret requirements, no pins) |
+|---|---|---|
+| Codec 2 (all) | `crates/search-prep/search-unitizer/src/prepared/codec2.rs`, beside the existing `encode.rs`/`decode.rs`; the v1 decoder stays | — |
+| W6, W12a | `search-unitizer/src/structure/markdown.rs` (headings, links, anchors, `eliot-citations`) | `pulldown-cmark` in `search-unitizer` |
+| W9, W10 own relations | `search-unitizer/src/structure/rust_tags.rs` (outline, owner capture, `@reference.*`) | `tree-sitter`, `tree-sitter-rust`, `streaming-iterator` in `search-unitizer` |
+| W10 graph facts | `search-unitizer/src/structure/graph_facts.rs`: rows plus retained text in, anchored RELATION records out (pure) | — |
+| W10 graph client | `bins/eliot-searchd/src/code_graph.rs`: spawn, MCP calls, paging; hands rows to `graph_facts` | `rmcp` with `client` and `transport-async-rw` in `eliot-searchd` |
+| W11 acquisition | `bins/eliot-searchd/src/history.rs`: gix reading, canonical records, tips | `gix`, `gix-diff` (for `Rewrites`) in `eliot-searchd` |
+| W11 record producer | `search-unitizer/src/structure/commit_record.rs`: path lines to RELATION kind 7 (pure) | — |
+| W7 | `bins/eliot-searchd/src/pdf_extract.rs`: the `--extract-pdf` child loop and the parent driver | `pdfium-render` in `eliot-searchd` |
+| W5 | `bins/eliot-searchd/src/embedding.rs` ([offline check](#w5-offline-load-check)) | `fastembed`, `tokenizers`, `ort` in `eliot-searchd` |
+| W7, W10 | `bins/eliot-searchd/src/owned_child.rs`: `pub(crate) fn owned_command(executable: &Path, args: &[OsString]) -> tokio::process::Command` | `tokio` feature `process` in `eliot-searchd` |
+
+`owned_command` mirrors the private helper of the same name in
+[search-provider-client child.rs](../search-provider-client/src/child.rs) (line 366): piped stdin and stdout,
+`kill_on_drop(true)`, no other inherited handle. Unlike that helper it sets stderr to null and has no Ctrl-C process
+group. The daemon does not depend on `search-provider-client`, and that crate's helper stays private.
+`structure.rs` declares the `structure` modules; `prepared_source.rs` calls them through the codec 2 writer.
 
 <a id="existing-code-disposition"></a>
 <a id="boundaries"></a>

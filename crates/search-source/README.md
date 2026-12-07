@@ -148,7 +148,8 @@ absolute path.
 
 The collection root and its ancestors do not take part, so a collection located inside a `vendor` directory keeps
 its own files `Primary`. Change `classify_path` to take the relative path and `source_class` to strip the membership's
-root first. W11 adds a fourth class `History` that is assigned only to sources of a history namespace (never by path).
+root first. W11 adds a fourth class `History` that is assigned only to sources of a history namespace (never by path); its
+ranking factor is 0.65 and the scope value is `history`.
 A different rule is a new rule version and rewrites membership rows through ordinary reconciliation.
 
 ## Identity and current state
