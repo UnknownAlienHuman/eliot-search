@@ -165,7 +165,7 @@ about ownership.
 |---|---|---|
 | I1 | A live process matches the record: `inspect(ProcessId { pid, creation })` returns `Alive`. When the record is `starting` with a null `pid` (a crash between spawn and the pid rewrite), use I1-snapshot instead: exactly one process from `processes_named("qdrant.exe")` passes I2 | `OpenProcess`, `GetProcessTimes`, `GetExitCodeProcess`, `CreateToolhelp32Snapshot` |
 | I2 | Its full image path equals the recorded `qdrant_exe` (case-insensitive), and its command line contains `--config-path` followed by this root's `qdrant\config.yaml` path (case-insensitive, quotes ignored) | `QueryFullProcessImageNameW`, `NtQueryInformationProcess(ProcessCommandLineInformation)` |
-| I3 | For a `running` server: collection `eliot-server-<server_id>` exists (created after readiness) | bridge `exists` |
+| I3 | Collection `eliot-server-<server_id>` exists. It is checked, and created if missing, when a server is started or adopted (step 10). Afterwards I1 and I2 identify the recorded process, so step 2 does not repeat I3 on every call | bridge `ensure_server_marker` |
 
 I1 and I2 hold from the moment of spawn. A crash between spawn and marker creation therefore does not make ELIOT's
 own server look foreign: the next client adopts it through I1 and I2, records its `pid`/`process_creation`, then
