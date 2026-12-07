@@ -197,9 +197,9 @@ boundary is exactly one module, nothing else:
   `#![expect(unsafe_code, reason = "Win32 process identity and handle inheritance have no stable safe std API")]`.
   Every `unsafe` block carries a `// SAFETY:` comment. No other module or crate gains `unsafe`.
 - **Dependency.** In `bins/eliot-searchd/Cargo.toml`, `[target."cfg(windows)".dependencies]`:
-  `windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Threading",
-  "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Wdk_System_Threading"] }`. This is the same caret floor
-  that search-safe-reader and search-revision-store already use; every function and constant below exists in it.
+  `windows-sys` with the version requirement search-safe-reader's Cargo.toml already declares and `features = ["Win32_Foundation", "Win32_System_Threading",
+  "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Wdk_System_Threading"]`. Copy that requirement; never
+  write a version here. Every function and constant below exists in the current release.
 
 Its whole safe surface, used by `managed_qdrant.rs` and the W8 `worker.rs`:
 
