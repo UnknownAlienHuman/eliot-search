@@ -17,5 +17,5 @@ Use original execution deadlines/cancellation/counters throughout. Exact and sta
 Retain view guards across work, not shared mutable window borrows or redb/view locks. A session serializes data
 requests while continuing to service cancellation/expiry; only complete output commits window progress.
 
-Move callers and delete displaced implementations/fixtures together. After Rust changes run minimal pinned
+Move callers and delete displaced implementations/fixtures together. After Rust changes run minimal locked
 check/Clippy for actual consumers; runtime and relevance claims require separate execution evidence.

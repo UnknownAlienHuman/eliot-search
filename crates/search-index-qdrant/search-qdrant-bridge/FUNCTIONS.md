@@ -20,7 +20,7 @@ Official Rust tag `v1.20.0` provides the selected surface:
 - `UpsertPointsBuilder::update_mode(UpdateMode::InsertOnly)`;
 - explicit payload/vector response selectors.
 
-Compile the exact pinned patch with real consumers. Source inspection is not build evidence.
+Compile the locked SDK with real consumers. Source inspection is not build evidence.
 
 ## Concrete current boundary
 
@@ -39,10 +39,18 @@ ceilings by paging inputs and outputs and by segmenting stored text. Keep a fixe
 The shipped 64-hit prefix, unit-text/source/object limits and request/response caps are replacement targets,
 not selected product limits. Candidate discovery and caller page delivery have separate cursors.
 
-Public ceilings are: complete page 128 points / 1,048,576 bytes, request 1,048,576 protobuf bytes, response 2,097,152
-protobuf bytes, query 4,096 UTF-8 bytes, 64 returned hits (CLI default 10), and complete unit text at most 65,536 bytes.
-These are fail-only execution ceilings, not physical/scoring identity. A response wire cap does not claim equal
-decoded heap size. Count and field validation apply after bounded decoding as well.
+Shipped constants (model.rs:9-23) and their D1 status:
+
+| Constant | Value | Status |
+|---|---|---|
+| `MAX_PAGE_POINTS`, `MAX_PAGE_BYTES` | 128 points, 1,048,576 bytes | default batch size for InsertOnly pages; persisted in each pending page, configurable per `BackendLimits`; not a corpus limit |
+| `MAX_REQUEST_BYTES`, `MAX_RESPONSE_BYTES` | 1,048,576 and 2,097,152 protobuf bytes | gRPC message sizes (transport pages); a larger result pages or splits across calls, never truncates |
+| `MAX_QUERY_BYTES`, `MAX_HITS`, `DEFAULT_HITS` | 4,096 UTF-8 bytes, 64, 10 | defects removed by W3d (paged query input, caller page size); 10 stays the CLI default page |
+| `MAX_POINT_TEXT_BYTES` | 65,536 | default maximum text of one point; the unitizer splits longer text on UTF-8 boundaries into more points recorded per range, so no content is refused |
+| `MAX_HITS_PER_SOURCE` (backend/query.rs:18) | 2 | defect: replaced by the per-page diversity preference (default 2), deferred hits remain available on later pages |
+
+These are execution limits, not physical/scoring identity. A response wire cap does not claim equal decoded heap
+size. Count and field validation apply after bounded decoding as well.
 
 Pure Backend::batch_request_bytes uses the same private SDK encoder as insert_only and actual encoded_len with
 the final persisted collection name. Count/per-unit/aggregate lower bounds precede SDK allocation; complete request
@@ -70,17 +78,48 @@ ExecutionContext even before any published view exists; only Search adds BM25 sc
 
 ## Local connection
 
-Follow [local product scope](../../../docs/architecture/LOCAL_SCOPE.md). Accept only the selected same-host
-loopback endpoint; there is no remote endpoint, transport fallback or auto-discovery mode. Today the operator owns
-server startup, storage and listener configuration, and ELIOT neither starts nor kills that server. An explicit
-`--qdrant-url` keeps that meaning. Otherwise [W2](../../../docs/implementation/README.md#w2) has ELIOT start the
-packaged server with its own loopback configuration, check that server's identity and stop it only through
-`stop-backend` or stopped-root maintenance. A loopback client URL does not establish the server's other bindings;
-keep deployment configuration separate from application code.
+Follow [local product scope](../../../docs/architecture/LOCAL_SCOPE.md). Accept only a same-host loopback endpoint;
+there is no remote endpoint, transport fallback or auto-discovery mode. `Backend::connect(endpoint, api_key,
+limits, deadline, cancelled)` (backend.rs:49) takes an endpoint string and nothing else: the bridge contains no
+process, lock or file code. Two sources produce that string, chosen by the daemon before connecting:
 
-Pass an existing API key directly to the SDK only when that local server requires it. Missing/wrong credentials
-fail the connection; no key generation, vault, lease, rotation or anonymous retry. No credentials in argv/status/errors.
-One daemon-owned client serves publication/query. Connect needs execution state, not a view or supervisor binding.
+| Source | When | Server ownership |
+|---|---|---|
+| Explicit `--qdrant-url URL` | the operator passes it | operator-owned: connect or report the error; never started, adopted, replaced or stopped; no managed-server fallback |
+| Managed endpoint `http://127.0.0.1:<grpc_port>` from `qdrant/endpoint` | no `--qdrant-url` | the packaged server that the daemon starts on demand ([algorithm](../../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#managed-start-algorithm), [files](../../search-runtime/search-runtime-owner/FUNCTIONS.md#managed-qdrant-files)) |
+
+**Process and crate.** The `eliot-searchd` daemon (new `bins/eliot-searchd/src/managed_qdrant.rs`) resolves the
+endpoint with `managed_qdrant::resolve(root_guard, explicit_url, deadline, cancel) -> Endpoint { url, hosted_by:
+Option<ServerId> }` immediately before each `Backend::connect` (published_corpus.rs:752, verified_query.rs:326). It
+never runs in the bridge, the CLI or the MCP process; those start the daemon.
+
+**Operations that resolve (and may start) the managed server** when no URL is given: ranked Search and window
+opens (verified_query.rs:326 path), Index and watch iterations, publish-prepared and archive-import (into the
+destination root). Operations that never touch Qdrant: help/version, inspect/initialize-data-root, Read, raw/Decoded
+Exact, retain-file, prepare-source, collect-objects, archive-export, `stop-backend`.
+
+**Code points that today require `--qdrant-url` and change in W2:**
+
+| Where | Today | W2 |
+|---|---|---|
+| bins/eliot-searchd/src/app/bootstrap.rs:197-216 `PublicationOptions::finish` | `PublishPrepared`/`Index`/`ArchiveImport` fail `publication_selection` without a URL; Search/Session pass an optional endpoint | the endpoint is optional for all five; `PublicationRequest.endpoint` becomes `Option<String>` |
+| bins/eliot-search/src/app.rs:396-418 `validate_request_selection`, :455-509 `PublicationRequest::take_option`, usage lines :1253-1265 | `matches!(command, PublishPrepared \| Index \| Search \| ArchiveImport) != publication.endpoint.is_some()` -> `USAGE_ERROR` | URL optional; usage shows `[--qdrant-url URL]`; `bins/eliot-search/src/app/watch.rs` forwards it only when given |
+| bins/eliot-search-mcp/src/entry.rs:33 (`MCP_QDRANT_URL_REQUIRED`), :18 | ranked requests fail without a URL | omit `--qdrant-url` from the daemon argv; delete the error code |
+| integrations/eliot-search/scripts/build-packages.ps1 `-QdrantUrl` | optional already (line 156); README says pass it | omit it for the managed default; supplying it bakes the explicit URL |
+
+A loopback client URL does not establish the server's other bindings; keep deployment configuration separate from
+application code. Pass an existing API key directly to the SDK only when the local server requires it. Missing or
+wrong credentials fail the connection; no key generation, vault, lease, rotation or anonymous retry. No credentials
+in argv/status/errors. The managed server is written without an API key. One daemon-owned client serves
+publication/query.
+
+**Roots whose current generation lives on an operator server.** An explicit `--qdrant-url` keeps working
+unchanged. The same root opened without a URL reaches the managed server, where the current physical collection
+does not exist: Search reports `INDEX_REQUIRED`-class "backend has no current generation" (read-only Search never
+repairs a missing backend), and the next `index` takes the existing [confirmed-missing-generation](../search-publication/FUNCTIONS.md#confirmed-missing-derived-generation)
+route: a fresh never-reused physical generation is built completely on the managed server and committed. The old
+operator collection is left untouched: its cleanup obligation carries `hosted_by = 0` (external) and is executed
+only by a run that connects with an explicit URL; meanwhile it blocks nothing. No data copy between servers exists.
 
 ## Connection versus index readiness
 
@@ -176,7 +215,7 @@ SourceCard is an output projection of the versioned published source row, not an
 retention succeeds. Every source, including empty, binary, unavailable and unsupported content, gets its logical
 card and searchable name input from available metadata. Do not fabricate a Source/Prepared ObjectRef.
 
-Publish bounded `name_unit` points for the actual global basename, title, authors, identifiers and later
+Publish bounded `name` points for the actual global basename, title, authors, identifiers and later
 heading/symbol names. The name producer streams fields into bounded UTF-8 work partitions with exact
 field/range/version bindings; it does not concatenate every name into a giant card or truncate a metadata tail.
 Keep lexical partitioning independent of model windows. The shared point-evidence lookup selects a tagged Name
@@ -185,41 +224,97 @@ name text into CONTROL. A genuine body mapping remains separate from a normalize
 A name hit is a location/status result; metadata bytes never become invented body evidence. A verified body
 excerpt requires an independently nominated body unit.
 
-Body `unit` points retain their exact Source/Prepared/unit/range bindings. Both kinds use the same existing
+Body points (`kind` = `body`) retain their exact Source/Prepared/unit/range bindings. Both kinds use the same existing
 physical-generation point-ID allocator, validity intervals and sealed source-current-point root. Name-only edits
 replace name points; body-only edits replace body points; a shared scope/locator change replaces all affected
 points. Publication owns the fixed complete closure. Document count is source_count; count body/name points
 separately and derive the remote total by checked addition.
 
+<a id="physical-profile-identity"></a>
+### Physical profile identity
+
+A physical profile is a sorted set of feature tokens recorded as a string with the physical generation
+(`physical_generations.profile`, for example `"text1+validity1"`; absent = the legacy Stage-2 profile, empty set).
+The bridge builds exactly the collection, indexes and payload fields each token implies and verifies them by
+readback before a view is installed. Each program adds its own token in the same change, so programs land in any
+order and nothing renumbers: `text1` (the BM25 text index above, always), `validity1` (W3c), `scope1` (W4: kind
+`name`, scope/locator fields and indexes), `relation1` (W10). W5 vectors are additive slots, not a token. A token
+change or removal is an incompatible physical-profile change: the next Index builds a fresh physical generation
+through the complete-generation route.
+
+**Shared point projection.** The existing complete-generation publisher (today profile `text1`, payload
+`source_id`, `retrieval_text`, optional `source_class`; codec.rs:55-70, schema.rs:12-13) and the planned W3c
+source-local publisher write the same projection through the same bridge `PointInput`; neither owns a private
+payload. W4, W5, W9 and W10 add kinds/fields to this one table, usable by either publisher.
+
+| Field | Qdrant payload type | Points | Payload index (explicit Cached residency, HNSW off unless stated) | Token |
+|---|---|---|---|---|
+| `retrieval_text` | string | `body` | text: Code tokenizer, BM25, `Memory::Pinned` (profile above) | text1 |
+| `kind` | string `body`, `name` or `relation` | all | keyword; payload-aware HNSW enabled (W5 filters) | validity1 |
+| `source_key` | string, hex of namespace bytes ‖ source bytes | all | keyword (grouping and exact selection) | validity1 |
+| `valid_from` | integer (i64) = PublicationSeq at birth | all | integer, `range=true`, `lookup=false` | validity1 |
+| `valid_to` | integer (i64) = PublicationSeq at close; **absent while the point is open** | all | integer, `range=true`, `lookup=false` | validity1 |
+| `name_text` | string, bounded name unit | `name` | text, same params as `retrieval_text` | scope1 |
+| `scope_set_id` | integer (u64 allocator, kept below 2^63) | `body`, `name`, `relation` | integer, `lookup=true`; payload-aware HNSW enabled | scope1 |
+| `source_locator_key` | string, lossless component-delimited native locator | all | keyword with `prefix=true` set at creation | scope1 |
+| `candidate_bucket` | integer, `u32(BLAKE3(16-byte point ID)[0..4])` (exact in the integer type) | all | integer, `range=true` | scope1 |
+| `relation_kind` | string: `link`, `citation`, `definition`, `reference`, `call`, `implementation`, `import`, `commit` | `relation` | keyword | relation1 |
+| `relation_producer` | string (`tree-sitter-tags@<grammar version>`, `codebase-memory-mcp@<graph version>`, `markdown@<profile>`, `history@<profile>`) | `relation` | keyword | relation1 |
+| `binding` | string: `name_resolved`, `graph_resolved`, `unbound` (code); `blob_bound`, `path_only` (history) | `relation` | keyword | relation1 |
+| `strategy`, `confidence` | string, float: the imported graph's resolver strategy/confidence (`graph_resolved` only) | `relation` | none | relation1 |
+| `prepared_ref` | string `r1:<object-format>:<byte-length>:<blake3>` | `relation` | none | relation1 |
+| `range_start`, `range_end` | integer, byte range in the Prepared artifact | `relation` | none | relation1 |
+| `target_key` | string: `collection_id` + normalized target path (links) or target name (code) | `relation` | keyword | relation1 |
+| `target_source_key` | string, set only while the target membership exists in the view | `relation` | keyword | relation1 |
+| `fragment` | string, link fragment as authored | `relation` | none | relation1 |
+| `path_key`, `blob_id` | string: changed path and git blob id (history `commit` relations) | `relation` | keyword | relation1 |
+
+This table owns the payload names; the [query recipe](../../search-query/README.md#reverse-link-resolution) uses
+them unchanged.
+
+A `relation` point carries its **target name in `name_text`** (the lexical name lane), so a name query with
+`kind` in (`name`, `relation`) finds both; the payload binds the exact source and range and CONTROL
+`generation_evidence` repeats the binding under a third tag `Relation`. Qdrant is the relation index: there is no
+separate store. Legacy (`text1` only) points have no `kind`: they are `body`.
+
+Do not also store a namespace ID, SourceId, class or any evidence-routing field: `kind` and the point-ID
+lookup in CONTROL select the tagged location. `source_key` is collision-free fixed-width namespace bytes plus
+source bytes; validate/decode it once against the CONTROL binding. Never dedupe by content or by SourceId without
+its namespace. A point carries a scalar `scope_set_id`, not an array of collections, paths and classes.
+
+**Validity interval.** A point is born open: `valid_from = h` and no `valid_to`. Closing sets `valid_to = h'` by
+exact point-ID list (`SetPayload` with a `PointsIdsList`, fixed pages; never by `source_key`, because the
+replacement points carry the same `source_key` and must stay open). Both values are integers checked as exact
+safe integers `0..=9,007,199,254,740,991` before payload or filter conversion (Qdrant Range bounds are
+doubles); readback rejects nonintegral values. The complete-generation publisher writes `valid_from = 0` and no
+`valid_to` on every point, so a fresh generation already satisfies the filter.
+
+**The view filter** at captured `(p, g)` is applied identically to every lane (BM25 body, BM25 name, vectors)
+and, without the scope selector, as the `idf.corpus` filter:
+
 ```text
-retrieval_text                      # body unit only
-name_text                           # bounded name unit only; never membership paths
-kind                                # name_unit | unit
-source_key                          # canonical hex of namespace bytes || source bytes
-scope_set_id                        # immutable CONTROL set of (CollectionId, source_class)
-source_locator_key                  # lossless native component key, not display text
-candidate_bucket                    # u32(BLAKE3(stable 16-byte point ID)[0..4])
-valid_from / valid_to                # same published-view semantics on every lane
-passages(profile_slot)              # named MaxSim vectors for this bounded body/name unit
+must:
+  - range valid_from <= g
+  - filter:                      # nested
+      should:
+        - is_empty valid_to      # open point
+        - range valid_to > g     # closed after g
+  - match kind == <lane kind>
+  - <scope selector from the scope compiler>   # not part of idf.corpus
 ```
 
-`source_key` is collision-free fixed-width namespace bytes plus source bytes; validate/decode it once against
-the exact CONTROL binding. Do not also store its component namespace/source IDs or another evidence-routing
-payload: `kind` and the point-ID lookup already select the tagged location. This W3/W4 schema replaces the
-Stage-2 source_id payload through the normal physical-profile change. Never dedupe by content or by SourceId
-without its namespace. A point carries a scalar set ID, not an unbounded array of every collection,
-relative path and class. Authoritative memberships and interned sets are paged in CONTROL. The
-[scope compiler](../../search-query/search-access/FUNCTIONS.md#bounded-scope-compilation) produces bounded exact
-set/locator predicates or source-key pages, preserving collection/path/class correlation. It never clones body
-points per membership or assumes Qdrant can join another collection/table.
+**Who bumps the profile, and old collections.** The first source-local-capable binary treats a current generation
+without the `validity1` token as legacy: it is served unchanged (the Stage-2 query path with no validity filter,
+requesting payload `source_id`, which stays valid because that collection is immutable) and never receives a delta.
+The next `index` builds a complete generation with the new tokens through the existing complete-generation
+route (fresh never-reused physical generation, `valid_from = 0`), commits it, and retires the old collection by
+the normal cleanup. Selecting a token set is the publisher's `create_generation(name, tokens)` argument; nothing
+else bumps a profile.
 
-Create/read back the W4 text and keyword/integer indexes with explicit Cached residency, including `scope_set_id`, `source_key`, `kind`, validity
-and `candidate_bucket`. In the W4 physical profile, enable payload-aware HNSW for `scope_set_id` and `kind`
-so W5 can use those existing filter indexes; other filter indexes keep it explicitly disabled. The Stage-2
-profile is replaced normally when these fields arrive. `source_locator_key` uses a keyword index with prefix support enabled at creation;
-component-delimited encoding and proof of relative-root translation belong to the scope owner. A raw string
-prefix or a filter on an unindexed field is not the selected path implementation. The full candidate-bucket
-u32 range is exactly representable by Qdrant's integer payload type.
+Create/read back the text and keyword/integer indexes above with explicit residency; the full
+candidate-bucket u32 range is exactly representable by Qdrant's integer payload type. The component-delimited
+encoding and proof of relative-root translation belong to the scope owner. A raw string prefix or a filter on an
+unindexed field is not the selected path implementation.
 
 Qdrant 1.20 gRPC requires the vectors container to be present even for a vectorless point. Use the official
 `PointStruct::new(id, NamedVectors { vectors: Default::default() }, payload)` constructor. It sets the outer
@@ -229,11 +324,12 @@ framing, not a numeric-vector fallback. The shared actual encoded_len preflight 
 Server conversion/source support and corrected native SDK qualification are separate evidence; an optional
 SDK field alone never proves that omission is accepted by the server.
 
-Query explicitly requests:
+Query explicitly requests (one payload set, shared by every `validity1` collection; `text1` collections request
+`["source_id", "source_class"]` as today):
 
 ```rust
 .with_vectors(false)
-.with_payload(vec!["source_namespace_id", "source_id", "source_key", "kind"])
+.with_payload(vec!["source_key", "kind"])
 ```
 
 Do not return vectors or `retrieval_text`; retained evidence/object reads supply excerpts. Bound response points and
@@ -305,7 +401,7 @@ for body BM25, name units for name BM25, with the pinned validity filter. Select
 class, selector pages and candidate buckets affect candidates only. State this statistics scope explicitly; it
 is a selected ranking tradeoff, not selected-union IDF. One ordinary shard keeps one statistics population.
 
-The [pinned Rust API](https://github.com/qdrant/rust-client/blob/v1.20.0/src/qdrant.rs) accepts one corpus Filter;
+The [Rust client API](https://github.com/qdrant/rust-client/blob/v1.20.0/src/qdrant.rs) accepts one corpus Filter;
 QueryBatch does not page the filter input, and lookup APIs do not provide a CONTROL membership join. Therefore
 large unions use the scope owner's bounded selector cursor with fixed statistics, not a giant repeated MatchAny,
 per-page IDF or a silent whole-corpus candidate query. Unknown/empty selection never widens. Fields need their
@@ -338,7 +434,7 @@ adding a dense slot to an empty map is supported. A `Single` config is the diffe
 also converted to a named map while preserving its existing slot. See the server's
 [`add_vector_to_config`](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/collection/src/collection/vector_name_schema.rs)
 and [`VectorsConfig`](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/collection/src/operations/types.rs), plus
-the pinned Rust client's [`CreateVectorNameRequest` and dense creation config](https://github.com/qdrant/rust-client/blob/v1.20.0/src/qdrant.rs)
+the Rust client's [`CreateVectorNameRequest` and dense creation config](https://github.com/qdrant/rust-client/blob/v1.20.0/src/qdrant.rs)
 and [`create_vector_name`](https://github.com/qdrant/rust-client/blob/v1.20.0/src/qdrant_client/points.rs).
 
 For the selected E5 profile, create a 384-dimensional `Cosine` named multivector with the `MaxSim` comparator;
@@ -368,6 +464,56 @@ or reinterpret its own slot when a new profile is added. Retain each prior slot 
 publication/view pins no longer reference them; the current, pending and live-window ownership contract is in the
 [W5 profile recipe](../../search-prep/README.md#w5-semantic-passage-preparation).
 
+#### Slot naming, profile identity and adding a slot
+
+**Identity.** A vector profile is this canonical JSON object (UTF-8, keys in the order shown, no whitespace);
+`profile_id` is its BLAKE3-256 hex. The full text is stored in CONTROL `published_view_profiles`; Qdrant stores only
+the slot name:
+
+```json
+{"model_repo":"intfloat/multilingual-e5-small","revision":"<40-hex git revision>","onnx_file":"onnx/model.onnx","onnx_sha256":"<64 hex>","tokenizer_sha256":"<64 hex>","query_prefix":"query: ","passage_prefix":"passage: ","pooling":"token","normalize":"l2","dims":384,"distance":"cosine","comparator":"max_sim"}
+```
+
+Model identity is pinned: repository, revision and file SHA-256 values are exact, and the package manifest carries
+the same hashes ([packaging](../../../integrations/eliot-search/README.md#package-components)).
+
+**Slot name** = `v-` + the first 16 hex characters of `profile_id` (for example `v-3fa2c1d09b7e4a55`): a pure
+function of the identity, so two processes derive the same name and a different model, prefix or pooling can never
+share a slot. The name is used as the vector key in `create_vector_name`, `update_vectors` and `using`.
+
+**Adding a slot to a populated collection.** The collection already holds lexical points (no vectors). Order:
+(1) `CreateVectorName` with the dense multivector config (dims, distance, `MaxSim` comparator) as the one pending
+publisher operation (journal the dispatch intent before the call, wait for completion, then read the collection
+config back and compare dims/distance/comparator with the identity); (2) `UpdateCollection` for the slot's own
+HNSW/quantization (below) and read it back; (3) commit the `published_view_profiles` row at a reserved
+`PublicationSeq h > g` selecting this slot; (4) fill vector values with `update_vectors` in foreground Index after
+lexical publication, advancing `vector_fill_progress` (resumable on the next Index; W8 later moves the same fill
+to the background worker). Points without a value in the slot are searchable lexically and counted as missing, so
+a populated collection stays valid at every step.
+
+**Per-slot settings** are set by `UpdateCollection.vectors_config` for that slot only, never as a collection
+default: scalar int8 quantization (quantile 1.0, Cached), original vectors Cold, HNSW `m=16`,
+`ef_construct=100`, `full_scan_threshold=10000`, `max_indexing_threads=0`, `payload_m=16`, graph memory Cached.
+A later model that wants other settings gets its own slot and settings.
+
+**Evidence status** (what is executed versus read from source; the donor-register rows are in
+[Qdrant capabilities](../../../docs/audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#qdrant-capabilities-used-by-the-plan)):
+
+| Behavior | Status |
+|---|---|
+| named multivector `max_sim` + int8, query, hybrid `rrf`; points without vectors searchable and counted missing; validity close by `set_payload` and view filter | executed 2026-12-03/04 on a scratch server (REST; REST over a few points) |
+| `update_vectors` over gRPC leaves payload and validity unchanged | executed 2026-12-04 on a scratch collection (1, 2, 3 passages) |
+| `CreateVectorName` on an **empty** Multi map | source reading (vector_name_schema.rs) |
+| `CreateVectorName` on a **populated** collection; then `update_vectors` on that slot leaving `kind`, `source_key`, `valid_from`, `valid_to` intact | **not executed; required before W5 lands** |
+| filtered `QueryPointGroups` (`group_by = source_key`) with a MaxSim lane and the validity filter above (nested `is_empty`/range) | **not executed; required before W5 lands** |
+| filtered/quantized multivector HNSW behavior at scale | upstream source tests only; no ELIOT recall/latency result |
+
+The required executed checks run against the bridge's gRPC client on a throwaway server with private ports and
+storage, on a collection created by the real `create_generation`, and their outcomes go into the register row, not
+into this recipe.
+
+### Generation immutability and readiness canary
+
 Readback alone does not prove scorer/index wiring. The text projection and physical resource profile are immutable
 once visible; a selected-state change that is incompatible with them creates a new never-reused collection.
 Additive W5 named-vector slots are the explicit compatible extension above. The current Stage 2/3A fresh-generation
@@ -383,8 +529,8 @@ Code tokenizer uses the same subword/joined path for documents and ranking queri
 length clipping. Source: Qdrant commit 222b2e44ab1c3f17e8246396ead6558e45041df7,
 tokenizers/code.rs:10-25,87-116,133-150; tokenizers/mod.rs:262-266; tokenizers/tokens_processor.rs:55-62.
 
-The real TextQuery has a HasId singleton candidate filter, limit 1, whole-generation IDF corpus=None, source_id-only
-payload and vectors=false. Success requires exactly the expected point/source routing and finite positive server
+The real TextQuery has a HasId singleton candidate filter, limit 1, whole-generation IDF corpus=None, routing-key-only
+payload (`source_id` for `text1`, `source_key` for `validity1`) and vectors=false. Success requires exactly the expected point/source routing and finite positive server
 score. Singleton order makes no tie assumption. Empty/nonpositive results return ReadinessNotProven; they never
 prove a tokenless corpus or permit publication. The publisher can independently establish tokenlessness only
 from all actual retained units: CodeTokenizer emits no tokens for separators/underscore-only runs. This is not
@@ -402,8 +548,9 @@ unresolved attempt can use it. Delete terminally, verify exact absence, never re
 uncertainty. Logical absence is not physical erase proof.
 
 An explicit local endpoint is connect-or-error; never adopt, start a replacement for, or stop that external
-server. Without an override, [W2](../../../docs/implementation/README.md#w2) starts the packaged owned server.
-Do not require the legacy supervisor. Qdrant Edge is not selected.
+server. Without an override the daemon starts and owns the packaged server (see
+[Local connection](#local-connection)); the bridge itself holds no process handle and stops nothing. Do not
+require the legacy supervisor. Qdrant Edge is not selected.
 
 ## Verification
 

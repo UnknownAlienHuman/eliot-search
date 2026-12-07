@@ -216,7 +216,8 @@ Purpose-aware orientation, discovery by name, words and meaning, code/document s
 direct reading, relation navigation and history are product outcomes delivered in the
 [planned order](../implementation/README.md#next-product-work). Coverage is concrete: Markdown links do not
 complete code dependency navigation, and a PDF page without a text layer is not searchable text. Select a
-maintained syntax donor for a supported language's outlines/definitions and SCIP data for its precise references;
+maintained syntax donor for a supported language's outlines, definitions and name-resolved references, plus the
+user's optional local code graph for resolved calls;
 unsupported languages retain ordinary text navigation. Reuse donors instead of implementing a compiler, document
 parser, embedding runtime or model orchestration system. Every producer comes with:
 

@@ -12,6 +12,18 @@ Keep three values separate:
 
 For the existing 16-byte Qdrant ID representation, encode the checked 64-bit physical-generation ID in the high
 half and the checked 64-bit `PointOrdinal` in the low half. This encoding does not contain PublicationSeq.
+Byte layout (all big-endian), as built today at bins/eliot-searchd/src/published_corpus.rs:348-349 and checked at
+crates/search-control-redb/src/publication/collection.rs:131:
+
+| Bytes | Field | Rule |
+|---|---|---|
+| 0..8 | PhysicalGenerationId (today `generation.sequence`) | u64, never reused, never wraps |
+| 8..16 | PointOrdinal | u64 from the generation's `next_point_ordinal` high-water |
+
+The bridge sends these 16 bytes as a Qdrant UUID point ID, lowercase hex in 8-4-4-4-12 groups
+(`uuid_text`, search-qdrant-bridge/src/codec.rs:105). `collection.rs:133` rejects `ordinal >= point_count`; that
+check is Stage 2/3A only and is deleted for Stage 3B (live counts are not ID bounds).
+
 After counting the complete new source projection with a bounded pass, one allocation transaction reserves a
 checked ordinal range and advances `next_point_ordinal`. The publisher streams that range's exact IDs into the
 durable pending delta pages, then seals the complete page graph before dispatch. A crash during page capture
@@ -24,7 +36,8 @@ and sequence.
 
 One `generation_evidence` table uses the shared point ID and common source/publication binding, then a tagged
 location: Body has real Source/Prepared/unit ranges; Name has an exact catalogue-metadata or Prepared-field/
-structure range. Keep labels and genuine source mappings distinct; a metadata offset cannot become body evidence.
+structure range; Relation (W10) has the exact Prepared artifact reference and byte range of the reference capture
+and names the target only as text. Keep labels and genuine source mappings distinct; a metadata offset cannot become body evidence.
 Both kinds use one ordinal allocator and resolver. SourceCard is the output view of the published source row,
 with source identity as document identity; no separate card row, ID or point is allocated.
 Collision/identity validation checks the full ID and saved tagged binding. In Stage 3B, total/body/name live

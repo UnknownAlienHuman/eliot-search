@@ -13,4 +13,4 @@ their names never established an implemented capability.
 
 Read the [product workflows](../product/AGENT_ANALYSIS_FRAMEWORK.md#optional-depth) and current delivery stage.
 Reverify exact upstream API/version/license and actual callers at implementation; old investigation is not an
-installed dependency or reserved pin. Do not recreate placeholder packages, provider registries or refusal binaries.
+installed dependency or reserved version. Do not recreate placeholder packages, provider registries or refusal binaries.

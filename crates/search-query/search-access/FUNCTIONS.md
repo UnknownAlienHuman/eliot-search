@@ -8,9 +8,34 @@ source is identified by `(SourceNamespaceId, SourceId)`. Overlapping collections
 memberships to that one identity; equal paths/bytes in separate namespaces remain distinct sources. Each
 membership carries its own collection-relative path and source class.
 
-Omitted selection uses the configured default; explicit empty stays empty and performs no RPC.
+Omitted selection is the default selection (all registered collections); explicit empty stays empty and performs no RPC. Resolution rules and the failure codes are in [Scope request and resolution](#scope-request).
 Resolve membership from the pinned published inventory. Unknown, foreign or incomplete membership never
 widens to all sources. No authentication, grant, revocation or security-generation system is selected.
+
+<a id="scope-request"></a>
+## Scope request and resolution
+
+The request carries `scope` as defined in the [Search request](../README.md#search-request); this owner resolves it.
+
+```json
+{"collections": ["docs"], "collection_ids": ["6f1c…"], "path_prefixes": ["architecture/"], "classes": ["primary"]}
+```
+
+| Input | Resolution against the pinned view |
+|---|---|
+| `scope` absent | The default selection: every registered collection. There is no separate configured-default setting; compile to `All` only when the proof below holds, else `Pages` |
+| An axis present but empty (`"collections": []`) | `Empty`: complete empty, no RPC |
+| `collections[]` name | Exact, case-sensitive match of the registered collection name (display label) to its `CollectionId`; no match fails the request `SCOPE_COLLECTION_UNKNOWN` |
+| `collection_ids[]` | Canonical UUID; unregistered fails `SCOPE_COLLECTION_UNKNOWN`. Union with `collections` |
+| `path_prefixes[]` | Collection-relative, `/`-separated, no `..`, no leading `/`, component boundary (`src/` never matches `src-other`); applied inside every selected collection's memberships; invalid fails `SCOPE_PATH_INVALID` |
+| `classes[]` | Closed enum `primary`, `documentation`, `vendor`; an unknown value is a deserialization failure |
+
+The `All` proof: no axis restricts anything and the selected collections are exactly the registered ones at the
+pinned view (collection set, not live draft state). A restricted request, or one whose registered set differs from
+the view's, compiles to `Pages`. A name registered or renamed after the pin is unknown to that pin; renaming keeps
+the `CollectionId`, so an old window keeps its selection. Collection names are resolved once, at Open/Query.
+Exact keeps its absolute `path_prefix`/`source_class` scope and gains `collections`/`collection_ids`, resolved the
+same way; an empty list on any axis keeps `EXACT_EMPTY_SELECTION` (a scan of nothing is vacuously complete), whereas Search returns the complete empty result above.
 
 ## Candidate and statistics scope
 
@@ -20,7 +45,7 @@ points of the lexical lane's kind in that physical generation, across the regist
 Pass `valid_from <= g < valid_to` and the lane kind to `IdfParams.corpus`; selection pages, paths, classes and
 candidate buckets never enter that filter. Report this as generation-wide statistics, not selected-collection
 IDF. Qdrant accepts a corpus `Filter`, not a streamed set/join or externally supplied document-frequency counts
-([pinned API](https://github.com/qdrant/rust-client/blob/v1.20.0/src/qdrant.rs)). Repeating a huge union in every
+([API](https://github.com/qdrant/rust-client/blob/v1.20.0/src/qdrant.rs), at least that version). Repeating a huge union in every
 request or changing its statistics one selector page at a time is not an implementation of one selected corpus.
 The chosen statistics population avoids that unbounded filter. Incompatible batch ranks are not sorted together.
 

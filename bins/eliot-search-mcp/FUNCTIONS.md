@@ -17,13 +17,13 @@ tools/list open no root.
 
 ## Actual transport and tools
 
-rmcp is pinned to 3.9.0 with server/macros/transport-io; its reexported schemars
+rmcp with server/macros/transport-io; its reexported schemars
 generates closed typed input schemas. Stdout is MCP JSON-RPC only; diagnostics
 and explicit --help/--version output use stderr. No custom MCP parser, HTTP
 listener, negotiation layer or host configuration writer is installed.
 
-- eliot_search: query, optional limit (default 5, legal 1..64), timeout_ms
-  (default/max 120000), include_source_info (default true).
+- eliot_search: query, optional limit (default 5, legal 1..64 until W3d), timeout_ms
+  (default/max 120000 until W3d), include_source_info (default true).
 - eliot_exact: mode raw/decoded_utf8, literal, optional source_ids, limit,
   timeout_ms and include_source_info. Omitted/null source_ids selects all
   published sources before optional `scope` narrowing. Scope accepts an absolute saved `path_prefix`
@@ -45,8 +45,7 @@ listener, negotiation layer or host configuration writer is installed.
 - eliot_window_close: window_handle and timeout_ms. Closes all context and
   observes SDK finish/reap before a successful response.
 
-WindowOpen publishes the complete nested query object inline through Schemars
-1.2.3 with rmcp's JSON Schema 2020-12 deserialize settings. Its tool description
+WindowOpen publishes the complete nested query object inline through the schema generator with rmcp's JSON Schema 2020-12 deserialize settings. Its tool description
 includes this valid call:
 
 ```json
@@ -70,6 +69,70 @@ CollectionId selection and membership-aware catalogue/Exact behavior; do not tre
 path or class as its identity, nor widen an unknown/empty membership filter. Current code has no named collection
 registry.
 
+<a id="selected-tools"></a>
+## Selected tools and inputs (W1, W3d, W4, W6)
+
+Names are fixed; schemas are closed objects. `timeout_ms` is the caller's deadline (default 120000, no maximum
+after W3d; today at most 120000). Search/Exact bounds above stay current until their slice lands.
+
+| Tool | Slice | Input |
+|---|---|---|
+| `eliot_search` | W3d/W4 | `{"query": string \| "query_ref": Target, "mode"?: "passages"\|"documents", "scope"?: {"collections"?: [name], "collection_ids"?: [uuid], "path_prefixes"?: [dir], "classes"?: [class]}, "limit"?: u32 (default 5, no maximum), "timeout_ms"?, "include_source_info"?}`. Exactly one of `query`/`query_ref`; an empty list inside `scope` means Empty. `limit` is the first page size; further pages use `eliot_window_*` |
+| `eliot_exact` | W3d/W4 | existing fields, plus `literal_ref`, `collections`, `collection_ids` |
+| `eliot_read` | W1 | `{"targets": [{"read_ref", "start", "end"} \| {"read_ref", "line_start", "line_end"}], "timeout_ms"?}` ([contract](../../crates/search-query/README.md#first-public-contract)) |
+| `eliot_inspect` | W6 | `{"origin": {"kind": "scope"\|"path"\|"ref", …}, "include"?: [token], "view"?, "page_size"?, "after"?, "timeout_ms"?}` ([shape](../../crates/search-query/README.md#inspect)) |
+| `eliot_follow` | W6/W10/W11 | `{"origin": {"kind": "record"\|"range"\|"commit", …}, "relations"?: [kind], "direction"?, "scope"?, "view"?, "page_size"?, "after"?, "timeout_ms"?}` ([shape](../../crates/search-query/README.md#follow)) |
+
+Example `eliot_inspect` call and `eliot_follow` call:
+
+```json
+{"origin": {"kind": "ref", "read_ref": "r1:1:2048:9f3c…", "start": 120, "end": 480}, "include": ["container"]}
+{"origin": {"kind": "record", "read_ref": "r1:1:2048:9f3c…", "record": {"kind": "link", "index": 3}}}
+```
+
+`query_ref`/`literal_ref` are Read targets resolved by the daemon through the retained reader and staged into the
+request pages; the outer 16 MiB RPC cap is unchanged and does not limit them. Results carry `read_ref` fields
+that go straight into `eliot_read`/`eliot_inspect`/`eliot_follow`.
+
+<a id="read-ref-rendering"></a>
+## Read refs in output (W1)
+
+W1 adds `read_ref` next to each emitted `prepared`/range, in the MCP adapter only; the daemon wire is unchanged.
+The adapter serializes the validated Terminal and inserts the field before the text block is built, so the one
+text block stays the single result copy:
+
+```json
+{"kind": "hit", "rank": 1, "evidence": {"…": "…", "prepared": {"version": 1, "kind": "prepared", "digest": "9f3c…", "bytes": 2048}, "start": 100, "end": 900},
+ "excerpt": {"start": 120, "end": 480, "text": "…"}, "read_ref": "r1:1:2048:9f3c…"}
+```
+
+`read_ref` = `read_ref_of(&evidence.prepared)` from the SDK (one implementation shared with the CLI); the range to
+read is `excerpt.start/end` (Search), `representation_start/end` (DecodedUtf8 match) or the unit `start/end`.
+Raw Exact items and gaps have no `read_ref`. Window items and expansions get it the same way. The compact
+model-facing projection below is **not** part of W1: it is a separate, optional item and the full Terminal
+JSON stays the default until it lands.
+
+<a id="persistent-query-child"></a>
+## Persistent query child (W5)
+
+Today every Search/Exact/window call spawns its own `eliot-searchd` and the SDK reaps it before the tool result is
+returned, so an embedding model would be cold-loaded per call. W5 keeps one child for Search:
+
+| Aspect | Rule |
+|---|---|
+| What persists | One `eliot-searchd --session-stdio` child owned through an `OwnedQuerySession`; it holds only the loaded model/tokenizer and reusable query encodings, never a root guard or view between windows |
+| Start | Lazily at the first `eliot_search`/`eliot_window_open` of the MCP process (startup, initialize and tools/list still open no root and spawn nothing). `eliot_search` is `Open` → first page → `Close` on that child; `eliot_window_*` keep the window open between calls |
+| Reuse | After `Closed`/`Expired` the session is idle and reusable ([SDK](../../crates/search-provider-client/FUNCTIONS.md#selected-sdk-additions)); the model stays loaded |
+| Exit / restart | If the child exits while idle, the next call discovers it (`ChildExited`) before sending and spawns a new one. If it exits during a request the call returns a typed failure (`MCP_QUERY_CHILD_EXITED`) with the SDK's normal cleanup; the request is not replayed, an open window's handle becomes invalid, and the next call starts a fresh child |
+| Shutdown | stdin EOF, `shutdown` or RPC teardown run the existing cancel → finish → reap path; an idle child ends with the MCP process. No idle timer, no maximum lifetime |
+| Concurrency until W3a | The single `Semaphore(1)` admission permit (`MCP_ROOT_BUSY`) is unchanged: it is held for the whole call, so at most one child is ever in use and one child suffices. One-shot Exact/Read/Inspect/Follow keep short-lived children (no model) under the same permit |
+| After W3a | Admission becomes shared for reads. Keep a free list of idle persistent children: a call takes one or spawns another, and returns it afterwards; each extra child loads the model once. Writer/maintenance conflicts still return `MCP_ROOT_BUSY` |
+
+Touchpoints: the query worker loop and `one_shot` in [server.rs](src/server.rs) (replace the per-job
+`QueryClient::new()` for Search with the free list), `OwnedQuerySession` in the client, daemon `--session-stdio`
+accepting `Open` after `Close`. One-shot CLI work stays cold.
+
+
 ## Evidence, summary and saved source hints
 
 One-shot results include the entire actual validated Terminal: evidence items,
@@ -77,7 +140,7 @@ short ranked excerpts or literal Exact results, immutable citations, scan/gap/co
 and the pinned corpus summary. No statistics-only replacement, lossy byte decode,
 live-path fallback or unverified text truncation is used.
 
-The MCP result contains one text ContentBlock holding the FULL validated SDK JSON.
+The MCP result contains one text ContentBlock holding the FULL validated SDK JSON (W1 adds `read_ref` fields, see [Read refs in output](#read-ref-rendering)).
 There is no second full structuredContent copy. All supported clients can consume
 this text-compatible result. Core Failed is a tool error with its typed terminal;
 metadata Unavailable inside a valid summary is still a valid evidence result.
@@ -92,7 +155,7 @@ source-info RPC or CONTROL helper in this adapter.
 
 ## Next model-facing projection
 
-The full Terminal JSON above is current behavior. The planned
+The full Terminal JSON above is current behavior, and W1 keeps it (only adding `read_ref`); this compact projection is a separate item that no program requires. The planned
 [navigation/read path](../../crates/search-query/README.md#next-slice-direct-retained-read) supplies project purpose
 and reading cues from ordinary sources, scoped outlines/links and direct retained text. The core owns selection,
 structure and verification; MCP does not add its own reasoning loop or project map.
@@ -115,11 +178,11 @@ prove context savings.
 
 ## Ownership, cancellation and shutdown
 
-One ordinary joinable thread runs synchronous QueryClient calls outside Tokio's
-entered context. Current code creates a fresh QueryClient/runtime and owned daemon per call;
-the SDK validates the full reply, drains both output EOFs and observes child
-wait/reap before the tool result is produced. Tokio spawn_blocking is not used to
-construct QueryClient. The idle thread holds no root or child.
+One ordinary joinable thread runs synchronous QueryClient calls outside Tokio's entered context. Today that
+worker is persistent as a thread only: each job creates a fresh QueryClient/runtime and a fresh owned
+`eliot-searchd` child, the SDK validates the full reply, drains both output EOFs and observes child wait/reap
+before the tool result is produced. Tokio spawn_blocking is not used to construct QueryClient. The idle thread
+holds no root or child. The selected [persistent query child](#persistent-query-child) changes this for Search only.
 
 One joined asynchronous window owner holds OwnedQuerySession only after explicit
 Open, services data and separate bounded Cancel control, and polls next_reply
@@ -209,10 +272,11 @@ without root access), then waits for verified process exit and lock release befo
 Qdrant process. See the [central W8 contract](../../docs/implementation/README.md#w8) and
 [CLI owner recipe](../eliot-search/FUNCTIONS.md#root-owned-freshness-worker).
 
-W5 reuses the loaded embedding runtime in the root worker for corpus work and in the existing persistent MCP
-query worker for warm queries. One-shot CLI work stays cold-loaded. Model/profile compatibility and cached
-input identity belong to W5; there is no separate shared-model service. Current MCP still constructs a fresh
-QueryClient/runtime per call.
+W5 reuses the loaded embedding runtime in the root worker for corpus work and in the
+[persistent query child](#persistent-query-child) for warm queries. One-shot CLI work stays cold-loaded.
+Model/profile compatibility and cached input identity belong to W5; there is no separate shared-model service.
+Today no child persists: the query worker is a thread, and it builds a fresh QueryClient/runtime and a new
+`eliot-searchd` child for every call (server.rs `QueryClient::new()` inside the job loop).
 
 W3/W4 results retain source failure distinctions. A path with no safely acquired body is a metadata-only
 catalogue item, never an empty text body or fabricated citation. If bytes were retained but representation is

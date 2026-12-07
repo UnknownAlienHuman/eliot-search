@@ -11,6 +11,24 @@ formatted in [verified_query::metadata](../../../bins/eliot-searchd/src/verified
 verifies retained body bytes/ranges before building text-bearing items, and gaps preserve their actual causes.
 Protocol/CLI encoding preserves final order. The policy below does not expose or require the retired projector API.
 
+## Output shapes (selected)
+
+The projection emits the protocol's [items](../../search-provider-protocol/FUNCTIONS.md#items) and nothing else:
+
+| Evidence tag | Item | Carries | Never carries |
+|---|---|---|---|
+| Body, verified passage | `hit` | `rank`, optional `score`, `signals`, `evidence`, `excerpt {start,end,text}` | Name range as a body range |
+| Name or catalogue only | `source_location` | `source.status`, matching `memberships[]` (`matched`: `catalogue_path` or `name_text`), optional genuine body `read` target | excerpt, body range, `read_ref` of an unavailable body |
+| Missing retained object | `gap` | `SOURCE_OBJECT_MISSING` / `PREPARED_OBJECT_MISSING` | text |
+| Relation | `Follow` target | `relation`, `direction`, `binding`, `read` of the site | a target Read target without its own verified binding |
+
+`read_ref` is rendered by the adapters (CLI, MCP), not by the daemon and not stored: for a `hit`/`gap` it is
+`r1:{version}:{bytes}:{digest}` of `evidence.prepared` placed beside `evidence` (range = `excerpt.start/end`);
+for a DecodedUtf8 match, of `prepared` (range = `representation_start/end`). A `source_location` has none unless it
+carries a body `read` target. In passage mode a name nomination of a source that already has a passage is merged
+into that hit's `signals`; in document mode one entry per source. The projector keeps the fused order: catalogue
+matches first, then adjusted score, then stable identity.
+
 ## Retired API description (historical)
 
 | Former API/type | Historical behavior |

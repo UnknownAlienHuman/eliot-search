@@ -9,4 +9,4 @@ not. Top-k limits returned nominations, not backend population work. Measure act
 than asserting them from tokenizer or cache behavior.
 
 Remove local numerical encoders, statistics, qualification records and exclusive fixtures with callers. No
-provider trait, IDF cache or second index is needed. After code, run minimal pinned check/Clippy for real consumers.
+provider trait, IDF cache or second index is needed. After code, run minimal locked check/Clippy for real consumers.

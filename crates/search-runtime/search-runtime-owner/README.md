@@ -29,4 +29,9 @@ Root and later connected-command qualification scopes are recorded in the
 [registry](../../../docs/audit/ANALYSIS_REGISTRY.md#evidence-status). Q1 uses this same guard through view/output;
 the [operator-storage guidance](FUNCTIONS.md#operator-qdrant-storage) records the bounded Windows observation.
 
-[FUNCTIONS.md](FUNCTIONS.md) owns the API, classification, lock, initialization, publication and discard rules.
+[FUNCTIONS.md](FUNCTIONS.md) owns the API, classification, lock, initialization, publication and discard rules,
+including the [root entry table](FUNCTIONS.md#layout-and-classification), the
+[lock order and `WRITER_BUSY`](FUNCTIONS.md#lock-order-and-failure-codes), the W8 worker files
+([launch and loop](FUNCTIONS.md#w5w8-worker-lifetime-and-stopped-root-maintenance)), `stop-backend`
+([sequence and codes](FUNCTIONS.md#stop-backend-w2)) and the bytes of the W2 `qdrant/` files
+([endpoint, config, owner marker](FUNCTIONS.md#managed-qdrant-files)). The daemon, not this crate, starts Qdrant.

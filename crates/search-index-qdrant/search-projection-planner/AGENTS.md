@@ -14,5 +14,5 @@ Trace current callers before deleting the old proof/whole-plan APIs and move sur
 The planner owns no effect or durable state. Inline a small assembler rather than preserve a forwarding crate.
 Stage 3B, selected in W3, introduces source-local diff/occurrence matching.
 
-After production changes run minimal locked Rust 1.98 check/Clippy for actual changed consumers. Digest equality
+After production changes run minimal locked check/Clippy for actual changed consumers. Digest equality
 and package fixtures do not prove uploadable data or a connected publisher.

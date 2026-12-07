@@ -14,6 +14,7 @@ existing owners. No write transaction spans their I/O; ordinary reads never repa
 | Fixed publication input and selected tables | [Capture](FUNCTIONS.md#restartable-generation-input-capture) |
 | Retained logical views without idle redb snapshots | [W3c reads](FUNCTIONS.md#published-view-read-lifetime) |
 | Repair under exclusive root ownership | [Guarded engine recovery](FUNCTIONS.md#guarded-engine-recovery) |
+| New tables, format rule, producer attempt markers, managed-server stop fields | [Format and tables by program](FUNCTIONS.md#control-format-version-and-tables-by-program) |
 
 The selected source row projects a document card; one tagged point-evidence table distinguishes body from name
 locations. Name bytes stay in catalogue metadata or Prepared, not both. W3a retains the legacy snapshot until

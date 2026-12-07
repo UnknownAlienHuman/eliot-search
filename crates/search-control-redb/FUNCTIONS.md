@@ -44,10 +44,105 @@ dependent transactions are dropped; `close` releases locks immediately and later
 transactions fail. W3a therefore keeps the current snapshot/database ownership until the W3c published-row cutover below.
 Do not shorten the snapshot while any query read still depends on unversioned mutable state.
 
+Every `Database::open`/`ReadOnlyDatabase::open`/`FileBackend::new` below is converted in the same change; a
+handle that stays default-mode runs only under the exclusive root:
+
+| Site | Today | W3a mode |
+|---|---|---|
+| plain_control.rs:99-105 `ControlWriter::open` (`Database::open`) | default `ExclusiveWriter` | `Database::builder().set_concurrency_mode(SingleWriter)`; caller must hold `open_plain_writer`'s guard |
+| plain_control.rs:232, 574 `FileBackend::new` (read-only format probe, empty probe) | default | format probe: SingleWriter `ReadOnlyDatabase`; empty probe: exclusive root only |
+| plain_control.rs:721 recovery copy | default | exclusive root only |
+| current_source.rs:559 (`capture_selections`), 1148 (`capture_current_source`), 1650 (`current_source_page`); current_preparation.rs:489; publication.rs:392 (`open_published`), 1703 (`pin_published`) | `ReadOnlyDatabase::open` default | SingleWriter `ReadOnlyDatabase`, shared root |
+| current_source.rs:1431 (`commit_current_source`); current_preparation.rs:611 (`ensure_preparation_settings`), 754 (`commit_preparation`); publication.rs:422 (final CAS) | `Database::open` default | SingleWriter `Database`, `open_plain_writer` guard |
+| object_marks.rs:233 (`ObjectMarks` seed), 319 | default read-only | unchanged: stopped-root maintenance, exclusive root |
+| daemon: native_root_command.rs:438 (`index_command` ControlWriter), prepared_source.rs:168-182 (`ensure_preparation_settings`/`commit_preparation`), published_corpus.rs:786 (publish-prepared), archive_import.rs:182, archive_export.rs:280 and published_corpus.rs:717 (`open_published`), framed_search.rs:217 and framed_search/window.rs:60 (`pin_published`) | follow the callee | follow the table rows above |
+
+`Database::open` replays or repairs a dirty file, so a writable handle is safe only while `writer.lock` or the
+exclusive root excludes every other writer; shared-mode inspection uses `ReadOnlyDatabase`, which reports
+`NeedsRepair` instead. `Database::has_persistent_savepoints` works only in default `ExclusiveWriter`
+(vendor/redb/src/db.rs:697-711, `StorageError::Unsupported` otherwise); shared-mode inspection therefore skips the
+probe, and the savepoint probe stays in plain_control.rs:314 (empty probe), object_marks.rs:234 and recovery,
+all exclusive root.
+
+A second writer never queues: `open_plain_writer` returns `WRITER_BUSY` at once, and the caller reports it (the
+CLI exit/JSON code `WRITER_BUSY`). Index holds `writer.lock` for its whole run, so Retain, Prepare and
+selection writes fail fast with `WRITER_BUSY` while an Index runs; readers are unaffected.
+
 This is the selected W3 ownership boundary, not a claim that all current entrypoints already follow it. Move
 the Index-owned `ControlWriter`, `inspect_plain_control` and `pin_published`, `commit_generation`'s post-staging
 open, and standalone `commit_current_source`, `ensure_preparation_settings`, and `commit_preparation` together.
 No write transaction extends across file, object, transform, Qdrant or output I/O.
+
+## CONTROL format version and tables by program
+
+`plain_control_meta` keeps its single row `format_version: u64 = 1` (plain_control.rs:23-25). Every program below
+adds tables without changing that row, so programs land independently in any order:
+
+- **Closed registry, not a closed list.** `catalogue_names` (current_source.rs:787-825), the `TABLE_NAMES: [&str; 5]`
+  all-or-none publication group (publication.rs:31) and object_marks.rs:245 (`names.len() >= 5 + TABLE_NAMES.len()`,
+  a table-count ceiling to delete) become one `KNOWN_TABLES` registry in a new `tables.rs`. Each program appends its
+  names there in the same change. Allowed catalogue = `plain_control_meta` plus any subset of the registry, where
+  the source group (`source_state`, `current_source_rows`, `current_source_locators`) and the five-table
+  publication group stay all-or-none as today. A table name absent from the registry returns
+  `UnsupportedSchema`; this is how a newer root refuses an older binary.
+- **Create empty at first writer open.** A binary creates each registered table of its programs, empty, at the
+  first writable open under `writer.lock` (or the exclusive root) that needs it, in the same transaction as
+  its first row. A reader treats an absent registered table as empty and never creates it (`open_table` on a
+  `ReadOnlyDatabase` that lacks the table is read as zero rows).
+- **Row schema versions.** Every row value starts with a `u8` schema version; unknown version -> `Unsupported`.
+  The meta `format_version` increments only for an incompatible change of an existing table's meaning; then older
+  binaries refuse (`stored_version != FORMAT_VERSION`, plain_control.rs:298) and a migration is its own program.
+  The meta row-count check (`meta.len() != 1`, object_marks.rs:~258) keeps meaning "only the format row".
+
+Tables by program (responsibilities are in the table under [Publication state](#publication-state-and-snapshot)):
+
+| Program | New CONTROL tables or row changes |
+|---|---|
+| W2 | no table. `physical_generations`/`retired_generations` rows gain `hosted_by` and `stop_mark` ([fields](#managed-server-stop-fields)) |
+| W3a | none (file locks only) |
+| W3b | none. Row validators accept `ObjectRef.format_version` 1 or 2 and any length; `current_source_totals` loses its ceiling. Scan staging uses disposable scratch redb outside the root (as `ObjectMarks::scratch`), never CONTROL |
+| W3c | `physical_generations`, `generation_delta_pages` (the five existing publication tables are unchanged in name); `generation_sources` rows gain `valid_from/valid_to` |
+| W3d | none (continuation spool is scratch outside CONTROL) |
+| W4 | `collections` (128-bit collection id -> editable name and member namespace), `source_memberships`, `scope_sets`, `scope_set_members`, `scope_set_selectors`, `generation_membership_pages`, `generation_collection_bindings`, `generation_member_paths`, `generation_member_components`, `generation_name_metadata_pages` |
+| W5 | `published_view_profiles`, `vector_fill_progress` (key `(PhysicalGenerationId u64, slot name)`, value `{next_point_ordinal u64, filled u64}`, advanced in short transactions so the next Index resumes), `semantic_coverage` (key `(PhysicalGenerationId u64, profile slot, point kind, scope_set_id u64)`, value `{total u64, with_vectors u64}`; maintained at publication and fill; a path-narrowed scope without a set reports `unknown` per the [query recipe](../search-query/README.md#semantic-coverage)) |
+| W6-W7, W9-W10 | `producer_attempts` ([below](#producer-attempt-markers)); Prepared records themselves live in objects, not CONTROL |
+| W8 | `reconcile_status` (key `CollectionId u128`, value `{last_started_unix_ms u64, last_completed_unix_ms u64, pending_sources u64, last_error_code: string or absent}`), written by the worker in short transactions; Status reads it instead of scanning the corpus. Desired-state and pending-preparation rows are the existing ones |
+| W11 | `history_tips` (key `(history namespace id, ref name)`, value last ingested commit id) for incremental ingestion; each commit is a source in the per-repository history namespace, so it otherwise uses the existing source tables ([history](../search-source/README.md#history-acquisition)) |
+| W12 | none: note citations and reverse links are Qdrant `relation` points; citation staleness is computed at Inspect/Follow time against the pinned view ([notes](../search-query/README.md#version-bound-notes)) |
+
+<a id="managed-server-stop-fields"></a>
+### Managed-server stop fields (W2)
+
+`physical_generations` and `retired_generations` rows (row schema version bump) add:
+
+| Field | Type | Meaning |
+|---|---|---|
+| hosted_by | `[u8; 16]` | `server_id` of the managed server that holds the target collection, copied from `qdrant/endpoint` when the target is reserved; all zero = an explicit `--qdrant-url` server (never stopped by ELIOT) |
+| stop_mark | `u8` + `[u8;16]` + `u64` | `0` none; `1` stopped-verified, with the `server_id` and the stopped process's `process_creation`. Written only by `stop-backend`/maintenance under exclusive root, per target by operation-revision CAS |
+
+Unmarked rows stay conservative. A mark means only that old request actors are gone; the next start with the same
+`server_id` runs WAL recovery and exact readback before the publisher accepts a fixed pending result.
+
+<a id="producer-attempt-markers"></a>
+### Producer attempt markers (D5)
+
+Native producers (PDFium in a short-lived child process, tree-sitter, ONNX) are guarded by one CONTROL table
+`producer_attempts`:
+
+| Part | Encoding |
+|---|---|
+| key | encoded input `ObjectRef` (u16 format_version, u8 kind, 32-byte digest, u64 byte_length = 43 bytes) followed by `producer_profile`: u16 length + UTF-8 (for example `pdfium@<package version>`, `tree-sitter-rust@<grammar version>`, `onnx:e5-small@<profile id>`) |
+| value | `{schema u8 = 1, started_unix_ms u64, pid u32, process_creation u64}` of the process that runs the producer (the child for PDFium, the daemon otherwise) |
+
+Rules: the marker is inserted and committed durably, under the same `writer.lock` hold that will commit the
+outcome, immediately before the producer starts; it is deleted in the same transaction that commits the outcome
+(`commit_preparation` Ready or Gap), or, for a normal producer failure that returns, in the transaction that
+commits that failure Gap. A marker found at the next writer open for which `(pid, process_creation)` names no live
+process means the producer crashed: the writer commits a `PRODUCER_CRASHED` Gap outcome for that exact
+`(input ObjectRef, producer_profile)` at its current outcome revision, deletes the marker, and does not retry
+automatically; only an explicit later `prepare-source` of that SourceId (new outcome revision) tries again. A marker
+whose process is still alive is another writer's work and is left alone (it cannot occur under writer.lock; it
+means `WRITER_BUSY` was bypassed and is reported as corruption).
 
 ## Source operation
 
@@ -160,8 +255,21 @@ not authorize removal.
 
 Source schema v2 stores exact current_source_totals in source_state; legacy v1 remains readable only through
 its supported bounded paths. W3 evolves these checked totals to cover catalogue rows, locator bindings, many-to-
-many membership edges and optional retained/preparation heads. The current 4096-source / 16 MiB catalogue
-bounds are removed in W3. Accounting includes encoded metadata rows AND locator/membership bytes, not Source
+many membership edges and optional retained/preparation heads. The CONTROL-owned ceilings W3b deletes (verified file:line; the complete cross-crate list is in the
+[object-store recipe](../search-source/search-revision-store/FUNCTIONS.md#w3b-ceilings-to-remove)):
+
+| Where | Ceiling |
+|---|---|
+| current_source.rs:42-43 | `MAX_CURRENT_SOURCES = 4096`, `MAX_CURRENT_SOURCE_BYTES = 16 MiB`; checks at 96, 364, 590, 690, 1238, 1255, 1272, 1334 |
+| current_source.rs:39, 299, 743, 755, 879, 1719 | `MAX_LOCATOR_BYTES = 32 KiB` (a locator longer than this is an error today; remove, the encoding is length-prefixed) |
+| current_source.rs:877, 942-944 | `format_version != SOURCE_OBJECT_FORMAT_VERSION` (1 only) and `byte_length > MAX_SOURCE_OBJECT_BYTES` in `encode_record`/`decode_record` |
+| current_preparation.rs:338 | Source ObjectRef accepted only when `byte_length <= MAX_SOURCE_OBJECT_BYTES` |
+| publication.rs:45-49 | `MAX_SOURCES = 4096`, `MAX_CAPTURE_BYTES = 16 MiB`, `MAX_STAGED_BYTES = 512 MiB`, `MAX_POINTS = 1,000,000`, `MAX_RETIRED = 8` |
+| publication/codec.rs:66-74, 118-124 | per-kind object byte bounds (8 MiB Source, 64 MiB Prepared) and `format_version != 1` when decoding page/evidence ObjectRefs |
+| object_marks.rs:165-167, 245 | per-kind object byte bounds; `names.len() >= 5 + TABLE_NAMES.len()` table-count cap |
+
+Not ceilings and kept: the 64 MiB `EMPTY_PROBE_BYTES` (plain_control.rs:26) only decides whether an unfinished
+initialization database is still an empty preformat file, never limits a populated root. Accounting includes encoded metadata rows AND locator/membership bytes, not Source
 object content size. Source mutations
 compare guards and projected totals in the same transaction; inserts/replacements cannot commit an unreadable
 catalogue. Current readers and publication paths enforce the same accounting even when publication's own
@@ -213,8 +321,9 @@ source CAS against an actual redb file and native acquisitions, with current-row
 The [interruption run](../../docs/audit/ANALYSIS_REGISTRY.md#publication-interruption-2026-11-17)
 exercises the publication caller against Qdrant during a real outage and retry.
 
-W3/W4/W5 extend the publication owner with these selected ordinary-table responsibilities in the same
-control.redb; this list is the target schema, not a claim that every row/table below exists in current code:
+These are the selected publication-owner table responsibilities in the same control.redb; the program that
+creates each table is listed in [CONTROL tables by program](#control-format-version-and-tables-by-program). This list
+is the target schema, not a claim that every row/table below exists in current code:
 
 | Table | Selected responsibility |
 |---|---|

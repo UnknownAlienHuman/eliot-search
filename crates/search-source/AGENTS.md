@@ -29,6 +29,6 @@ APIs, fixtures and dependency edges.
 - unsupported or pre-release roots fail before writes and remain intact;
 - no forwarding crates, compatibility families or generic source service locator.
 
-After production changes, run minimal Rust 1.98 compiler/Clippy for changed source/object/control/daemon
+After production changes, run minimal compiler/Clippy for changed source/object/control/daemon
 consumers. Later connected-product cases cover stable-read/head/restart/rename/ABA behavior. Package byte goldens
 and replay matrices leave with the APIs they protected.

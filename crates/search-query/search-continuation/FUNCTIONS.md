@@ -12,8 +12,61 @@ existing window owner; it does not create a second search service or registry. S
 and a caller-chosen stopping point, not a product result ceiling. Backend candidate batches are a fixed private
 work unit, not a top-N cap on the result stream.
 
+<a id="w3d-w4-w5-slices"></a>
+### Slices: what W3d builds and what W4/W5 add
+
+No frontier, seen set or spool exists in code today: the window owner holds a fixed in-memory top-64 prefix
+([window.rs](../../../bins/eliot-searchd/src/framed_search/window.rs)). W3d writes the continuation as new code
+over the existing body lane; it is not a reuse of that prefix. Programs land independently; the only coupling is
+the wire frames in the [protocol recipe](../../search-provider-protocol/FUNCTIONS.md#selected-wire-cutover), created
+by whichever lands first.
+
+| Piece | W3d | W4 adds | W5 adds |
+|---|---|---|---|
+| Request input | `input` frames, `query`/`literal` staging, `{ref}` inputs, paged scope lists | `scope` selector pages (`All`/`Pages`/`Empty`) | none |
+| Query windows | bounded UTF-8 windows with exact byte ranges, lazy openers | none | token-safe E5 windows, one encoded vector per window |
+| Nomination RPC | body lexical lane via `QueryBatchPoints`, candidate buckets, splitting, Scroll leaves | `QueryPointGroups` (document mode), name lexical lane, catalogue lookup lane, `source_location` items | semantic body and name lanes, passage-level excerpt choice |
+| Fusion | single lane order (lexical body); append-only | RRF over body/name lanes; catalogue matches first; class preference; per-page diversity | RRF over four lanes; `signals` |
+| Pages | `page_size` (u32), `has_more`, `progress` without `semantic` | none | `progress.semantic` from CONTROL counters |
+| Session | `Open` after `Close` allowed in one child (persistent child; see the [MCP recipe](../../../bins/eliot-search-mcp/FUNCTIONS.md#persistent-query-child)) | none | model stays loaded between windows |
+
+W4 and W5 extend the same frontier tables (new lane kinds and key kinds in the same private store); neither adds a
+second store or service. Until W4, `mode` is `passages` and `scope` is absent.
+
+Selected session frames (same tags as the legacy ones below; fields not shown are unchanged):
+
+```json
+{"type":"open","request_id":1,"remaining_ms":600000,"page_size":10,"ttl_ms":3600000,
+ "query":{"mode":"search","request":{"query":{"staged":true},"mode":"documents","scope":{"collections":["docs"]}}}}
+{"type":"input","request_id":1,"field":"query","seq":0,"text":"…","last":true}
+{"type":"continue","request_id":2,"remaining_ms":60000,"window_id":1,"page_size":10}
+{"type":"close","request_id":3}
+```
+
+`remaining_ms` and `ttl_ms` have no maximum (caller-chosen deadlines; `ttl_ms` default 120000). `page_size` is u32
+with default 16. Open is accepted again after Close or expiry in the same child (one window at a time); the child
+ends on stdin EOF. `Continue` runs discovery until the page fills, the frontier is exhausted or the caller's
+`remaining_ms` ends; the page then carries `progress` and `has_more`, and an unfinished frontier remains resumable.
+The page shape is in the [protocol recipe](../../search-provider-protocol/FUNCTIONS.md#selected-wire-cutover).
+
+<a id="spool-location-and-cleanup"></a>
+### Spool location and cleanup
+
+One private redb file per window, named `q-<window uuid>.redb`, in the per-user spool directory
+`%LOCALAPPDATA%\eliot\spool\` (outside every data root, source and object namespace; it is not under the data
+root, so archive, export and collection never see it). The daemon child creates it when `Open` is accepted and
+passes the open handle to redb (`create_file`-style construction) with delete-on-close semantics
+(`FILE_FLAG_DELETE_ON_CLOSE`, shared read/write/delete), so Close, expiry, EOF and a process crash all remove it
+without a cleanup protocol. Residue (power loss, kill of the whole tree before the OS closed the handle) is swept
+at the next child start: every `q-*.redb` in the directory that can be opened exclusively is deleted, a held one
+belongs to a live process and is left alone. No age rule applies (lifetimes have no maximum). Spooled data is
+never needed after the owning process exits: windows do not survive it. Staged request input lives in the same
+file. A window's spool cannot be adopted by another process.
+
+### Open, query windows and selection
+
 At Open, pin the published view and validated selection, capture one compatible model profile, and stage the
-query through the segmented request reader. Selection compilation belongs to the
+query through the protocol's [`input` frames or `{ref}` inputs](../../search-provider-protocol/FUNCTIONS.md#selected-wire-cutover). Selection compilation belongs to the
 [scope owner](../search-access/FUNCTIONS.md#bounded-scope-compilation), whose result is exactly `Empty`, `All`
 or `Pages`. Lazily split query UTF-8 into bounded windows, preferring line/word boundaries and splitting at
 scalar/token boundaries when needed. E5 counts `query: ` and special tokens inside its 512-token model input;
@@ -32,7 +85,7 @@ expand into every `scope_set_id`. `Pages` schedules the exact bounded selectors 
 ### Ranked nominations and document diversity
 
 For passage mode, one bounded `QueryBatchPoints` returns independent body lexical/semantic lists with limit `B`.
-Fuse by body-unit point ID. Name-unit lanes form separate source-navigation results, not fabricated passages.
+Fuse body lanes by body-unit point ID. Name lanes fuse by `source_key`: a name nomination of a source that already has a passage in the batch is absorbed as a `signals` entry on that passage, and a name-only source becomes a `source_location` item (never a fabricated passage). Exact catalogue path/basename/prefix matches precede every fused entry of the first batch ([placement](../README.md#placement)).
 For document mode, request each active lane through `QueryPointGroups` with `group_by=source_key`, `group_size=1`
 and `limit=B`. This nominates distinct sources before truncation: taking B units and then deduplicating can let
 one large file hide every other document. Name units, body units and their semantic lanes all resolve to the
@@ -47,7 +100,7 @@ using the highest-preference membership that actually satisfies the full request
 adjusted score and stable result identity. Do not compact ranks after validation or combine group ranks and
 point ranks into one lane. This only fuses donor-ranked lists; it does not implement BM25 or vector scoring.
 
-Qdrant 1.20's [group driver](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/shard/src/grouping/driver.rs)
+Qdrant's (at least 1.20) [group driver](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/shard/src/grouping/driver.rs)
 has finite internal collection/fill rounds. A short grouped response therefore cannot close a bucket. If any
 group lane returns B groups, split the bucket. If all group lanes are short, schedule a bounded ordinary
 point-query batch for every active lane under exactly the same query window, selector page and bucket. This

@@ -95,6 +95,39 @@ managed-server fallback. `stop-backend` is a planned W2 operation, not a current
 
 The CLI forwards --file as the daemon's native --source-file argument. Root settings keep their existing precedence and native path handling. It does not open the root or source file itself.
 
+<a id="selected-commands"></a>
+## Selected commands (W1, W3d, W4, W6, W10, W11)
+
+Common settings (`--data-root`, `--config-file`, `--daemon`, default 120 s deadline until W3d, then `--timeout-ms N`
+with no maximum) and the owned-child/Ctrl-C path are those of Search. Each prints the validated terminal as one JSON
+document; `--source-info` applies to `search`/`exact` only.
+
+| Command | Slice | Shape |
+|---|---|---|
+| `eliot-search read REF (--range START END \| --lines FIRST LAST)... [REF ...]` | W1 | [Read contract](../../crates/search-query/README.md#first-public-contract); exit 0 / 3 as defined there |
+| `eliot-search search --query TEXT [--limit N] [--documents] [--collection NAME]... [--collection-id UUID]... [--path-prefix DIR]... [--class primary\|documentation\|vendor]... [--query-file PATH\|-] [--source-info]` | W3d/W4 | `--limit` is the first page size (default 10, no maximum after W3d); `--query-file` streams the file as staged input; repeated scope flags add entries and cannot spell an empty list; `--query` and `--query-file` are mutually exclusive |
+| `eliot-search exact ... [--literal-file PATH\|-] [--collection NAME]... [--collection-id UUID]...` | W3d/W4 | same staging and scope flags |
+| `eliot-search inspect (--path P [--collection NAME] \| --ref REF [--range S E \| --lines A B] \| --scope) [--include TOKEN]... [--view NS:SEQ] [--page-size N] [--after C]` | W6 | [Inspect shape](../../crates/search-query/README.md#inspect); `--scope` takes the same scope flags as `search`; prints `view` as `NS:SEQ` echo input |
+| `eliot-search follow (--ref REF --link N \| --ref REF --range S E \| --commit REF) [--relation KIND]... [--direction in\|out] [--view NS:SEQ] [--page-size N] [--after C]` | W6/W10/W11 | [Follow shape](../../crates/search-query/README.md#follow) |
+| `eliot-search collection add NAME PATH \| rename OLD NEW \| remove NAME \| list` | W4 | defined by the [source recipe](../../crates/search-source/README.md#catalogue-collections-and-source-outcomes); `search` and `inspect` only reference names |
+
+Exit codes: 0 complete; 2 failure or local rejection (existing); 3 an unfinished page or per-item outcome that is
+not complete (`unavailable`, `invalid_range`, `next` present, `ambiguous`, `not_found`); 130 Ctrl-C.
+
+**Name clash resolved.** The existing root operator command `inspect-data-root` (`RootCommand::Inspect`, argv
+`--inspect-data-root`, [app.rs](src/app.rs)) is unrelated to content `inspect`. Rename the enum variant to
+`InspectDataRoot` when `inspect` is added; the CLI spellings `inspect-data-root` and `inspect` are distinct
+commands, and the help text lists both. Daemon side: content frames use `ClientFrame::Inspect`; the root dispatch
+keeps `RootCommand::InspectDataRoot`.
+
+<a id="read-ref-rendering"></a>
+**Read refs in output (W1).** The CLI, like MCP, adds `read_ref` next to each emitted `prepared`/range after
+validation and before printing; the daemon wire and window caches are unchanged. The value is
+`read_ref_of(&evidence.prepared)` (Search hits and gaps, window items and expansions) or of `prepared`
+(DecodedUtf8 matches); Raw Exact items have none. `read_ref` plus the printed `excerpt.start/end` (or
+`representation_start/end`) is a complete `read` argument pair. The compact projection described below is not
+part of W1.
+
 ## Raw Exact
 
     eliot-search exact --raw --literal TEXT --data-root ROOT [--source-id UUID] [--limit N] [--config-file PATH] [--daemon PATH]

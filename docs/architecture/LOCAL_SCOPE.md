@@ -18,6 +18,7 @@ preserve [architecture contracts](README.md) and update its concrete callers; th
 | Retrieval engine | Qdrant at a same-host loopback endpoint, not a public/LAN service. ELIOT starts the packaged Qdrant when its endpoint does not answer, with storage in a short per-user directory ([W2](../implementation/README.md#w2)). Embedding models run inside ELIOT. No remote search, embedding or model service in this product. |
 | Qdrant credential | Only pass an existing API key when that local server requires it. Keep it private to the bridge; do not create a vault, lease or rotation system. |
 | Privacy | Retained text, prepared text, index and backups are plaintext. The application makes no encryption-at-rest promise. |
+| Platform | Windows x64 (MSVC) is the product platform: toolchain target, packaged binaries, Qdrant and PDFium builds. Linux compiles in CI but is not product-qualified; adding a platform changes this scope. |
 
 The OS account and the operator's application directory are trusted. Protection from an administrator or a
 malicious process already running as that account is not a goal. Do not implement a private filesystem sandbox,
@@ -30,7 +31,10 @@ deployment setting, not a new endpoint-attestation service.
 
 Source files, repository configuration and returned text remain untrusted input. Keep no-execute acquisition,
 selected-root containment, safe terminal rendering, finite allocations, deadlines and cancellation. Do not run
-indexed scripts, repository hooks or implicit network fetches.
+indexed scripts, repository hooks or implicit network fetches. A native parser can crash on a malformed file:
+every native producer runs under a durable attempt marker that turns a crash into a `PRODUCER_CRASHED` gap for that
+input, and PDFium-class document parsers run in a short-lived child process, so one file cannot take down the
+root owner or loop the background worker.
 
 Bounded working memory comes from streaming, segmentation and paging. It is never a ceiling on corpus, file or
 result size; see [no fixed ceilings](README.md#workload-and-cost).
