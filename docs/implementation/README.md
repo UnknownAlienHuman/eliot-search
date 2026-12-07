@@ -124,7 +124,9 @@ and [touchpoints](../../crates/search-query/README.md#existing-execution-path).
 Code: protocol [dto.rs](../../crates/search-provider-protocol/src/dto.rs), [frame.rs](../../crates/search-provider-protocol/src/frame.rs),
 [error.rs](../../crates/search-provider-protocol/src/error.rs); SDK [child.rs](../../crates/search-provider-client/src/child.rs),
 [lib.rs](../../crates/search-provider-client/src/lib.rs); daemon [entry.rs](../../bins/eliot-searchd/src/entry.rs) (declares the
-new module) and [framed_search.rs](../../bins/eliot-searchd/src/framed_search.rs) (`Request`, `accept`, `worker_result`);
+new module), [framed_search.rs](../../bins/eliot-searchd/src/framed_search.rs) (`Request`, `accept`, `worker_result`) and
+[exact_literal.rs](../../bins/eliot-searchd/src/exact_literal.rs) (`retained_object_ref`); [ids.rs](../../crates/search-contracts/src/ids.rs)
+(`Blake3Digest32::from_hex`);
 readers [`read_object`](../../crates/search-source/search-revision-store/src/lib.rs) and
 [`inspect_prepared_utf8`](../../crates/search-prep/search-unitizer/src/prepared.rs); CLI [app.rs](../../bins/eliot-search/src/app.rs)
 (`standalone_invocation`, `Parsed`, help) and [search_command.rs](../../bins/eliot-search/src/search_command.rs) (`render`);
@@ -385,7 +387,9 @@ Done (cases in [Stage 3B](TEST_CUTOVER.md#stage-3b--only-when-needed) and [W3 qu
 ### W3d — Paged input and continuing discovery
 
 Needs: the existing pinned view (W3c's fixed views when present). W3d creates the continuation over the existing
-body lane; W4 adds its name lanes, scope and documents mode into the same frames.
+body lane; W4 adds its name lanes, scope and documents mode into the same frames. W3d's candidate filter works with
+or without W3c's `validity1` ([rule](../../crates/search-query/search-continuation/FUNCTIONS.md#candidate-filter)) and adds the
+`candidate_bucket` payload itself (bridge token `bucket1`).
 
 Read: [continuation](../../crates/search-query/search-continuation/FUNCTIONS.md) and its
 [spool tables](../../crates/search-query/search-continuation/FUNCTIONS.md#spool-tables),
@@ -395,7 +399,11 @@ Read: [continuation](../../crates/search-query/search-continuation/FUNCTIONS.md)
 
 Code: [wire bounds](../../crates/search-provider-protocol/src/lib.rs), [client](../../crates/search-provider-client/src/lib.rs),
 [framed input](../../bins/eliot-searchd/src/framed_search.rs), [window](../../bins/eliot-searchd/src/framed_search/window.rs),
-[Qdrant query](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/query.rs),
+[Qdrant query](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/query.rs), `candidate_bucket` in the bridge
+[codec](../../crates/search-index-qdrant/search-qdrant-bridge/src/codec.rs), [schema](../../crates/search-index-qdrant/search-qdrant-bridge/src/schema.rs)
+and [collection setup/readback](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/collections.rs),
+inbound frame buffers in [framed_search.rs](../../bins/eliot-searchd/src/framed_search.rs) and
+[session.rs](../../bins/eliot-searchd/src/framed_search/session.rs),
 [Exact literal](../../bins/eliot-searchd/src/exact_literal.rs), CLI [app.rs](../../bins/eliot-search/src/app.rs) and
 [search_command.rs](../../bins/eliot-search/src/search_command.rs) (`--query-file`, `--literal-file`, `--timeout-ms`,
 session frames), MCP [server.rs](../../bins/eliot-search-mcp/src/server.rs) and [window.rs](../../bins/eliot-search-mcp/src/window.rs).
@@ -403,7 +411,9 @@ Use [public query wiring](CODE_MAP.md#public-query-wiring) for changed requests/
 
 Change: Page request/query/selection input, exact matching state and further discovery through real CLI/MCP
 consumers with the frames the protocol recipe defines. Build the continuation owner's frontier/seen/spool (new
-code; nothing like it exists yet), reuse query encodings and use bounded independent RPC batches. Preserve lane/pair provenance, fairness, emitted order and honest coverage; transport paging alone
+code; nothing like it exists yet) with its [query windows](../../crates/search-query/search-continuation/FUNCTIONS.md#query-window-rule)
+and lexical-body nominations, add the `bucket1` payload field, read every client frame against `MAX_FRAME_BYTES`,
+reuse query encodings and use bounded independent RPC batches. Preserve lane/pair provenance, fairness, emitted order and honest coverage; transport paging alone
 cannot discover beyond the first backend prefix.
 
 | Ceiling today | Where | Replace with |
@@ -412,7 +422,7 @@ cannot discover beyond the first backend prefix.
 | 2 units per source | `MAX_HITS_PER_SOURCE` in the bridge's [query.rs](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/query.rs) | Per-page diversity preference, default 2; deferred passage hits remain available on later pages. Document mode counts one entry per source |
 | 120 s request and window lifetime | `MAX_REMAINING_MS`, `MAX_WINDOW_TTL_MS` in provider-protocol | A caller-chosen deadline with no fixed maximum; long work pages and continues |
 | 64 KiB expansion and unit text | `MAX_EXPANSION_BYTES`, `MAX_UNIT_TEXT_BYTES` in provider-protocol | Read of any requested range, paged by the transport frame |
-| 4096-byte query and Exact literal | `MAX_QUERY_BYTES` in provider-protocol/bridge; derived `MAX_CLIENT_FRAME_BYTES` | Paged request input plus paged pattern/prefix matcher state and bounded scope selectors; a frame is a chunk, not a maximum query or selection |
+| 4096-byte query and Exact literal | `MAX_QUERY_BYTES` in provider-protocol/bridge; derived `MAX_CLIENT_FRAME_BYTES` | Paged request input plus paged pattern/prefix matcher state and bounded scope selectors; a frame is a chunk, not a maximum query or selection. The protocol constants are deleted; the bridge's 4096 bytes becomes the per-window size of the [query window rule](../../crates/search-query/search-continuation/FUNCTIONS.md#query-window-rule) |
 | 8 MiB frame | `MAX_FRAME_BYTES` in [bounds.rs](../../crates/search-contracts/src/bounds.rs) | Stays as the transport page size: a full frame pages the response and never drops requested work |
 
 Exact stages both the literal and its KMP prefix table in paged temporary state. A model input is split with exact
@@ -514,7 +524,7 @@ Change:
   bridge owns initial HNSW/quantization settings and readback; supported MaxSim HNSW does not prove constant server
   work or ELIOT quality. Background fill may change coverage and fresh nomination order within the same profile.
 - **Query.** Lexical body/name and semantic body/name are four real lanes. Reuse W4/continuation fusion and evidence
-  resolution; do not create another ranking service. State lexical-only, partial hybrid or covered hybrid, with
+  resolution; do not create another ranking service. State `lexical_only`, `partial_hybrid` or `full_hybrid` (or `unknown`), with
   separate body/name coverage and unfinished input/scope progress. Missing vectors do not disable covered sources.
 
 Done: a query without the source's words (S4) and a Russian query over English sources (S8) reach their

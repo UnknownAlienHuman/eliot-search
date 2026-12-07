@@ -93,10 +93,10 @@ A no-match concerns the selected retained revisions, not the unobserved live fil
 ## One execution
 
 Use one pinned source inventory and predicate. Validate request shape and a nonempty literal even for empty
-selection, but impose no literal, source, collection or total-match size limit. Stream the literal bytes into a
-private, owner-only temporary scratch directory outside the ELIOT data root; do not first build a pattern-sized
-`Vec` or `String`. Keep both pattern bytes and the KMP prefix table in paged scratch files, with fixed-width
-`u64` byte offsets/prefix lengths and bounded byte-sized page caches. Build the prefix table by bounded paged
+selection, but impose no literal, source, collection or total-match size limit. Stream the literal bytes into the
+request's spool file outside the ELIOT data root ([spool tables](../search-continuation/FUNCTIONS.md#spool-tables):
+`exact_pattern` and `exact_prefix`); do not first build a pattern-sized `Vec` or `String`. Keep both pattern bytes
+and the KMP prefix table in those paged tables, with fixed-width `u64` prefix lengths and a bounded page cache. Build the prefix table by bounded paged
 reads/writes too; preprocessing must not allocate a table proportional to literal length in memory. Check the
 original deadline/cancellation while receiving the literal and building the table. The owning query/window
 retains the pattern, table and preprocessing/scan cursors while work is paused for Continue. Remove scratch when

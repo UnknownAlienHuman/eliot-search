@@ -88,7 +88,7 @@ fragment of a path, a topic, or only an idea in its own words or in a language o
 | Place | Results inside the chosen collection, path, type or time | Scope narrows candidates before ranking; an unknown or empty scope never widens |
 
 One query combines the available signals, and a result says which signals matched it. Semantic retrieval is a
-required part of discovery. State lexical-only, partial hybrid or covered hybrid for the selected scope;
+required part of discovery. State `lexical_only`, `partial_hybrid` or `full_hybrid` (or `unknown`) for the selected scope;
 partial coverage must not appear to be semantic coverage of every source. A new unembedded file does not disable
 available meaning search across the rest of a large collection. Vectors from incompatible model profiles never
 share one query. A document without a text layer or a file in an unsupported format is still found by its name

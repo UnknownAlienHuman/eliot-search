@@ -61,8 +61,10 @@ index residency. An incompatible physical-profile change creates a fresh never-r
 collection is never reinterpreted. W5's compatible additive named-vector slots use the bridge's explicit
 `CreateVectorName` operation and leave the existing text profile intact.
 
-Stage 2 indexes only `retrieval_text`. W4 adds `name_text` on `name` points (W10 also on `relation` points), plus `kind`, `scope_set_id` and
-`candidate_bucket` fields. These belong to the physical profile/readback. Do not append name metadata to body
+Stage 2 indexes only `retrieval_text`. W4 adds `name_text` on `name` points (W10 also on `relation` points) and
+`scope_set_id`; W3c adds validity; `kind` and `source_key` come with whichever of W3c or W4 lands first; W3d adds
+`candidate_bucket` (bridge
+[tokens](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#physical-profile-identity)). These belong to the physical profile/readback. Do not append name metadata to body
 text or silently claim that a legacy unit-only collection supports name search.
 
 ### Stage 3A resource profile

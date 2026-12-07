@@ -33,7 +33,7 @@ listener, negotiation layer or host configuration writer is installed.
   preflight and by the core request validator. The same bound applies to
   the nested window Raw/DecodedUtf8 selections.
 - eliot_window_open: query in the existing WindowQuery mode/request shape,
-  page_size (default 16, 1..64), ttl_ms (default/max 120000), timeout_ms and
+  page_size (default 16, 1..64 until W3d), ttl_ms (default/max 120000 until W3d), timeout_ms and
   include_source_info.
 - eliot_window_continue: window_handle, page_size and timeout_ms.
 - eliot_window_expand: window_handle, item_index, explicit before_bytes and
@@ -74,6 +74,12 @@ registry.
 
 Names are fixed; schemas are closed objects. `timeout_ms` is the caller's deadline (default 120000, no maximum
 after W3d; today at most 120000). Search/Exact bounds above stay current until their slice lands.
+
+**W3d widening in [server.rs](src/server.rs).** `SearchArgs.limit`, `ExactArgs.limit`, `OpenArgs.page_size` and
+`ContinueArgs.page_size` become `u32` with `#[schemars(range(min = 1))]` (no maximum); `default_limit() -> u32` stays
+5 and `default_page() -> u32` stays 16. `ExpandArgs.item_index` becomes `u64`. `ttl_ms` and every `timeout_ms` keep
+`u64` and lose `max = 120_000`; `budget` drops its `MAX_REMAINING_MS` check and `default_ttl()` returns 120000
+directly. The MCP `limit` maps to the frame `page_size` of the first page.
 
 | Tool | Slice | Input |
 |---|---|---|
