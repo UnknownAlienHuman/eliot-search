@@ -62,11 +62,11 @@ with the new `QueryOutcome` variant validated against its request. No method set
 
 | Method / type | Slice | Contract |
 |---|---|---|
-| `read_owned_child(exe, args, ReadRequest, deadline, cancelled)` | W1 | [Read contract](../search-query/README.md#first-public-contract); splits a request over the frame into consecutive Read calls on one child and merges results with the original target indices; no summary/source-info |
+| `read_owned_child(exe, args, ReadRequest, deadline, cancelled)` | W1 | [Read contract](../search-query/README.md#first-public-contract); runs `ReadRequest::validate`, splits a request larger than `MAX_CLIENT_FRAME_BYTES` into chunks sent to one owned child each, in order, and merges results with the original target indices ([rule](../search-query/README.md#read-dto)); no summary/source-info |
 | `inspect_owned_child(..., InspectRequest, ...)`, `follow_owned_child(..., FollowRequest, ...)` | W6 | [Inspect/Follow](../search-query/README.md#guide-outline-and-link-navigation); validate `view` echo, origin binding and cursor correlation |
 | `query_owned_child_staged(exe, args, SearchRequest, StagedInputs, page_size, deadline, cancelled)` | W3d | sends the request frame with `{"staged": true}` descriptors, then `input` frames |
 | `StagedInput::{Inline(String), Reader(Box<dyn Read + Send>), Ref(ReadTarget)}` | W3d | `Reader` is chunked at scalar boundaries under the frame size; `Ref` becomes `{"ref": …}` and is staged by the daemon |
-| `read_ref_of(&ObjectRefDto) -> String`, `parse_read_ref(&str)` | W1 | Single implementation of `r1:<object-format>:<byte-length>:<blake3>` used by CLI and MCP renderers and by the Read validators |
+| `read_ref_of(&ObjectRefDto) -> String`, `parse_read_ref(&str) -> Result<ObjectRefDto, ProtocolError>` | W1 | Defined once in the protocol's [dto.rs](../search-provider-protocol/src/dto.rs) (the Read validators there need them) and re-exported by the SDK; used by the CLI and MCP renderers ([rules](../search-query/README.md#read-dto)) |
 
 `OwnedQuerySession` becomes reusable for a persistent child: after a `Closed` or `Expired` reply, `open` may be
 called again on the same session (one window at a time); `finish` runs only at shutdown. `is_reusable()` is true

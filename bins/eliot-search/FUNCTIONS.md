@@ -112,7 +112,8 @@ document; `--source-info` applies to `search`/`exact` only.
 | `eliot-search collection add NAME PATH \| rename OLD NEW \| remove NAME \| list` | W4 | defined by the [source recipe](../../crates/search-source/README.md#catalogue-collections-and-source-outcomes); `search` and `inspect` only reference names |
 
 Exit codes: 0 complete; 2 failure or local rejection (existing); 3 an unfinished page or per-item outcome that is
-not complete (`unavailable`, `invalid_range`, `next` present, `ambiguous`, `not_found`); 130 Ctrl-C.
+not complete (`partial`, `unavailable`, `invalid_range`, `next` present, `ambiguous`, `not_found`); 124 deadline
+(existing); 130 Ctrl-C. `read` argv parsing is in the [Read contract](../../crates/search-query/README.md#cli-read-parsing).
 
 **Name clash resolved.** The existing root operator command `inspect-data-root` (`RootCommand::Inspect`, argv
 `--inspect-data-root`, [app.rs](src/app.rs)) is unrelated to content `inspect`. Rename the enum variant to

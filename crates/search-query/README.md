@@ -73,7 +73,7 @@ scope field below do not exist yet. W3d and W4 change the shared DTO once, which
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `query` | string, or `{"staged": true}`, or `{"ref": Target}` | required | Inline UTF-8, text staged by `input` frames, or an exact retained range (a [Read target](#first-public-contract)) read through the retained reader and staged for the caller; no live path is ever read |
+| `query` | string, or `{"staged": true}`, or `{"ref": ReadTarget}` | required | Inline UTF-8, text staged by `input` frames (W3d), or an exact retained range (a [Read target](#read-dto), W3d) read through the retained reader and staged for the caller; no live path is ever read. The daemon/JSON spelling is this field; MCP spells the ref form as the top-level `query_ref` (exactly one of `query`/`query_ref`); the CLI has `--query-file` and no ref flag |
 | `mode` | `"passages"` \| `"documents"` | `"passages"` | Result unit counted by the page: unit identity or source identity |
 | `scope` | object | absent | Candidate selection, below |
 | (frame) `page_size` | u32 >= 1, no maximum | 16 | Items per page on `Query`, `Open`, `Continue`; a delivery choice, never a result ceiling. The old `limit` field is removed from the DTO; CLI `--limit N` and MCP `limit` keep their spelling and map to it (CLI default 10, MCP default 5) |
@@ -121,6 +121,17 @@ matches are listed; none is chosen). It is deduplicated against later batches by
 lane nominations without an exact catalogue match take the ordinary fused position; they never outrank an exact
 catalogue match. Catalogue and name results carry only the matched membership paths and source processing status,
 no excerpt, body range or Read ref (the [source_location shape](../search-provider-protocol/FUNCTIONS.md#items)).
+
+<a id="catalogue-lookup-input"></a>
+**Catalogue lookup input.** Each query window is split on Unicode whitespace; each token, with leading/trailing
+`` ` `` `"` `'` `(` `)` `[` `]` `,` `;` `:` removed and `\` replaced by `/`, is one lookup. A token ending in `/` is a
+directory prefix: every selected membership whose collection-relative path starts with it on a component boundary
+matches. A token containing `/` otherwise is a full path: a membership path equal to it matches. A token without `/`
+is a basename: a membership whose last path component equals it matches. Comparison is the catalogue's exact
+component bytes (case-sensitive); a case or spelling variant reaches the source only through the name lane's fused
+position. Lookups read `generation_member_paths`/`generation_member_components` of the pinned view inside the compiled
+scope ([CONTROL](../search-control-redb/FUNCTIONS.md)) as lane 3 of the [spool](search-continuation/FUNCTIONS.md#spool-tables);
+a window's matches precede the fused entries of that window's first batch, in token order, then path order.
 
 W4 projects each versioned `generation_sources` row as the logical SourceCard; the row is the source authority, not
 a second card table, card ID or card count. It carries source status and membership bindings. Bounded `name_unit`
@@ -250,14 +261,109 @@ in result unit or shape must move its protocol/window consumers together and kee
 
 Add Read to the existing one-shot request/outcome, SDK and worker. Validate the nonempty request, refs and
 targets before body I/O. The existing timeout/cancellation covers the whole request. No `max_output_bytes`
-parameter is selected. The names below are fixed: schemas, Skill, CLI and MCP use them unchanged.
+parameter is selected. The names below are fixed: the MCP input schema, the Skill, the CLI and the daemon use them
+unchanged.
 
 | Surface | Shape |
 |---|---|
-| MCP | Tool `eliot_read`, input `{"targets": [Target, ...], "timeout_ms"?: u64}` |
-| CLI | `eliot-search read REF (--range START END \| --lines FIRST LAST)... [REF ...]` with the existing `--data-root`, `--config-file`, `--daemon` settings and timeout default; prints the outcome below the way Search prints its outcome |
-| Target | `{"read_ref": "r1:1:2048:<hex64>", "start": 120, "end": 480}` (bytes, half-open) or `{"read_ref": ..., "line_start": 10, "line_end": 24}` (1-based, inclusive); exactly one form |
-| Daemon frame | `ClientFrame::Read {request_id, remaining_ms, request: ReadRequest}` next to `Query`/`RawExact`; outcome `QueryOutcome::Read {result: ReadResult}` next to `RawExact` |
+| MCP | Tool `eliot_read`, input `{"targets": [Target, ...], "timeout_ms"?: u64}`; `timeout_ms` default 120000 and, until W3d, at most 120000 (the existing `budget`) |
+| CLI | `eliot-search read REF (--range START END \| --lines FIRST LAST)... [REF (--range ... \| --lines ...)...]...` with `--data-root`, `--config-file`, `--daemon` as for `exact` ([parsing](#cli-read-parsing)) |
+| Target | `{"read_ref": "r1:1:2048:<hex64>", "start": 120, "end": 480}` (bytes, half-open) or `{"read_ref": ..., "line_start": 10, "line_end": 24}` (1-based, inclusive; [line rules](#read-lines)); exactly one complete form |
+| Daemon frame | `ClientFrame::Read {request_id, remaining_ms, request: ReadRequest}` (JSON `"type": "read"`) next to `Query`/`RawExact`; outcome `QueryOutcome::Read {result: ReadResult}` (JSON `"status": "read"`) next to `RawExact` |
+
+W1 does not add `query_ref`/`literal_ref` or `{"ref": Target}` request inputs; [W3d](#search-request) adds them
+and reuses this Target shape.
+
+<a id="read-dto"></a>
+**Rust shapes.** New in [dto.rs](../search-provider-protocol/src/dto.rs) and re-exported from its `lib.rs`, with the
+file's serde style; `Debug` redacts `text` the way `SearchExcerpt` does:
+
+```rust
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadRequest {
+    pub targets: Vec<ReadTarget>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadTarget {
+    pub read_ref: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_start: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_end: Option<u64>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadResult {
+    pub headers: Vec<ReadHeader>,
+    pub targets: Vec<ReadTargetOutcome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<ReadNext>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadHeader {
+    pub read_ref: String,            // the requesting targets' canonical read_ref
+    pub source_namespace_id: String, // canonical UUID text of PreparedBinding.source_namespace_id
+    pub source_id: String,           // canonical UUID text of PreparedBinding.source_id
+    pub registration_revision: u64,  // PreparedBinding.registration_revision, >= 1
+    pub input: ObjectRefDto,         // PreparedBinding.input, kind "source"
+    pub spans: Vec<ReadSpan>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadSpan {
+    pub start: u64,
+    pub end: u64,
+    pub line_start: u64,
+    pub line_end: u64,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ReadTargetOutcome {
+    Complete { index: u64, header: u64, start: u64, end: u64 },
+    Partial { index: u64, header: u64, start: u64, end: u64 },
+    Unavailable { index: u64, missing: FailureCode },
+    InvalidRange { index: u64, code: FailureCode },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReadNext {
+    pub target_index: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<u64>,
+}
+```
+
+Functions in the same file, used by the SDK, CLI, MCP and daemon (one implementation):
+
+| Function | Rule |
+|---|---|
+| `read_ref_of(&ObjectRefDto) -> String` | `format!("r1:{}:{}:{}", version, bytes, digest)` of a validated Prepared ObjectRef |
+| `parse_read_ref(&str) -> Result<ObjectRefDto, ProtocolError>` | Split on `:` into exactly four fields. Field 0 `r1`, else `READ_REF_UNSUPPORTED_VERSION` when it is `r` plus canonical decimal digits, otherwise `READ_REF_MALFORMED`. Fields 1 and 2 canonical decimal (no sign, no leading zero), field 3 exactly 64 lowercase hex, else `READ_REF_MALFORMED`. Object format other than 1 is `READ_REF_UNSUPPORTED_VERSION`. The result `{version, kind: prepared, digest, bytes}` must pass the existing `ObjectRefDto::validate(Prepared)` rule (nonempty; today at most 64 MiB until W3b removes that cap), else `READ_REF_MALFORMED` |
+| `ReadRequest::validate(&self) -> Result<(), ProtocolError>` | No targets: `READ_TARGET_EMPTY`. Per target in order: `parse_read_ref`, then exactly one of {`start` and `end` both present} / {`line_start` and `line_end` both present} with no field of the other form, else `READ_TARGET_FORM`. Nothing else: reversed or out-of-bounds ranges are per-target outcomes |
+| `ReadResult::validate_request(&self, &ReadRequest) -> Result<(), ProtocolError>` | The [result rules](#read-result-rules); any violation is `QUERY_MESSAGE_INVALID` (`ProtocolError::InvalidMessage`) |
+
+[error.rs](../search-provider-protocol/src/error.rs) gains `ProtocolError::{ReadRefMalformed, ReadRefUnsupportedVersion,
+ReadTargetEmpty, ReadTargetForm}` with codes `READ_REF_MALFORMED`, `READ_REF_UNSUPPORTED_VERSION`, `READ_TARGET_EMPTY`,
+`READ_TARGET_FORM`. These are local rejections: the SDK, CLI and MCP run `ReadRequest::validate` before starting a
+child (CLI: stderr `{"error":"<code>"}`, exit 2; MCP: the existing `error_reply`). The daemon runs the same check in
+`ClientFrame::validate`; a frame failing it is the existing invalid-frame protocol failure, which the shipped
+client never produces.
 
 The daemon wire carries no new field on Search or Exact results: their `prepared` ObjectRef plus unit
 `start/end` already identify a readable range. The SDK, CLI and MCP adapters render `read_ref` from that
@@ -265,44 +371,87 @@ The daemon wire carries no new field on Search or Exact results: their `prepared
 RawExact result has no Prepared artifact and gets no `read_ref`. Line targets are converted in the daemon over
 the verified saved text; the caller never computes byte offsets. Every delivered span reports both its byte
 range and its first/last line. Reuse this target shape for a fragment, section, definition or use site; no
-separate node handle or reference registry is needed.
+separate node handle or reference registry is needed. A Search hit's `evidence.line_start`/`line_end` are
+zero-based and end-exclusive, so the same lines as a Read target are `line_start + 1` through `line_end`.
 
-A request larger than one client frame is not refused: the SDK sends consecutive Read calls over the same
-child, each within the frame, and returns one combined result with the caller's original target indices. W3d's
-paged request input later replaces this client-side split without changing the public shapes.
+A request whose `ClientFrame::Read` does not fit `MAX_CLIENT_FRAME_BYTES` is not refused. `read_owned_child`
+sends consecutive chunks, each the longest prefix of the remaining targets whose frame fits, one owned child per
+chunk in order, and merges the results: target indices are offset back to the caller's, headers with the same
+`read_ref` merge their spans by the [span rule](#read-spans) and `header` indices are renumbered. The next chunk is
+sent only after the previous one returned `Read` without `next`; a chunk result with `next` ends the call with that
+`next` mapped to caller indices. A `Failed`/`Cancelled` terminal or client error of any chunk is the whole call's
+outcome and earlier chunks are discarded (unfinished work is never presented as a smaller success). W3d's paged
+request input later replaces this split without changing the public shapes.
 
 The reference spelling is `r1:<object-format>:<byte-length>:<blake3>`: Prepared kind is implied, numeric fields
-are canonical decimal without leading zeroes, and the digest is 64 lowercase hexadecimal characters. Validate
-against existing Prepared ObjectRef limits; currently object-format is 1. Reject unknown versions/malformed refs
-before storage I/O. A reference emitter uses the actual Prepared ObjectRef from its checked source binding;
-Read verifies the addressed artifact and its embedded PreparedBinding. The ref is a locator, not a claim that the body was just
-verified. The binding supplies source namespace/ID, registration revision, input ObjectRef and settings.
-No generation, session, current-state lookup or new reference registry is needed to read it.
+are canonical decimal without leading zeroes, and the digest is 64 lowercase hexadecimal characters. A reference
+emitter uses the actual Prepared ObjectRef from its checked source binding; Read verifies the addressed artifact
+and its embedded PreparedBinding. The ref is a locator, not a claim that the body was just verified. The binding
+supplies source namespace/ID, registration revision, input ObjectRef and settings. No generation, session,
+current-state lookup or new reference registry is needed to read it.
 
-Read groups returned content once per Prepared ref: a verified binding/header and sorted, non-overlapping exact
-text spans. Per-target outcomes retain the input index, status, header index and delivered range. Each delivered
-range must be covered by that header's span union. Merge overlap only for the same Prepared ref; different source
-bindings remain separate. CLI/MCP render this same validated result without a second full diagnostic copy.
+<a id="read-verification"></a>
+**Verification.** Read reads the Prepared object with
+[`read_object(root, reference, maximum_bytes, deadline, cancel)`](../search-source/search-revision-store/src/lib.rs),
+passing `maximum_bytes = reference.byte_length` (Read adds no ceiling; the 64 MiB Prepared cap applies only through
+`parse_read_ref` until W3b), then calls
+[`inspect_prepared_utf8(&bytes, limits, deadline, cancel)`](../search-prep/search-unitizer/src/prepared.rs) with every
+`PreparationLimits` field equal to `bytes.len()` (an artifact cannot exceed its own length, so these are no
+ceiling). `inspect_prepared_utf8` checks the header binding (registration revision >= 1, supported settings), the
+saved text length against `binding.input.byte_length` and the saved text's BLAKE3 against `binding.input`'s digest
+(`content` in [prepared/decode.rs](../search-prep/search-unitizer/src/prepared/decode.rs)). For Prepared codec 1 the
+saved text is the Source bytes, so this proves text equals Source without opening the Source object: Read does not
+read it and has no `SOURCE_OBJECT_MISSING` status. `decode_prepared_utf8` is not used (it needs a
+`CurrentSourceRecord` from CONTROL). The program that lands Prepared codec 2 extends `inspect_prepared_utf8` for
+representation kind 2 as the [preparation recipe](../search-prep/README.md#prepared-codec-2) defines; Read keeps the
+same call and uses the returned view.
+
+| Owner error | Read result |
+|---|---|
+| `ObjectStoreError::Missing` | that target `unavailable`, `missing: "PREPARED_OBJECT_MISSING"`; other targets continue |
+| `ObjectStoreError::Deadline` / `Cancelled`, `PreparationError::Deadline` / `Cancelled` | existing deadline/cancel terminal |
+| other `ObjectStoreError` (integrity, not regular file, I/O, allocation) | `Failed {code: error.code()}`, e.g. `OBJECT_INTEGRITY_FAILURE` |
+| `PreparationError::BindingMismatch` or `IntegrityFailure` | `Failed {code: "READ_BINDING_MISMATCH"}`: the artifact verified, but its saved text is not the bound Source content or its binding is invalid |
+| other `PreparationError` (e.g. `InvalidArtifact`, `InvalidSettings`) | `Failed {code: error.code()}`, e.g. `PREPARATION_ARTIFACT_INVALID` |
+
+<a id="read-lines"></a>
+**Lines.** Lines are the Prepared logical lines of the materializer's
+[`scan_lines`](../search-prep/search-materializer/src/utf8/scan.rs): a line ends after `\r\n` (one 2-byte terminator),
+a lone `\n` or a lone `\r`; text after the last terminator is a final line; empty text has no lines; a text ending in a
+terminator has no extra empty line. Read numbers them from 1. A line target `[line_start, line_end]` (inclusive)
+reads bytes from the start of line `line_start` to the end of line `line_end` including its terminator. For a
+delivered span or byte target, `line(b)` is 1 plus the number of terminators that end at or before byte `b` (the byte
+between `\r` and `\n` of one `\r\n` belongs to that line); a nonempty range `[start, end)` reports
+`line_start = line(start)` and `line_end = line(end - 1)`, an empty range reports `line(start)` for both. These are
+the same lines as Search's unit coordinates; Exact's `line` counts `\n` only and differs for lone `\r`.
+
+| target `status` | Values |
+|---|---|
+| `complete` | the whole requested range is covered by `headers[header].spans` |
+| `partial` | only the last target of a page that filled; `[start, end)` is the delivered prefix |
+| `unavailable` | `missing: "PREPARED_OBJECT_MISSING"` (the Prepared object is absent from this root) |
+| `invalid_range` | `code`, checked in this order: `READ_RANGE_REVERSED` (`start > end` or `line_start > line_end`), `READ_LINE_OUT_OF_BOUNDS` (`line_start == 0` or `line_end` greater than the line count), `READ_RANGE_OUT_OF_BOUNDS` (`end` greater than the text length), `READ_RANGE_NOT_UTF8_BOUNDARY` (`start` or `end` not a scalar boundary) |
+
+| Other results | Values |
+|---|---|
+| request rejections | `READ_REF_MALFORMED`, `READ_REF_UNSUPPORTED_VERSION`, `READ_TARGET_EMPTY`, `READ_TARGET_FORM`, local before any child ([above](#read-dto)) |
+| terminal failures | the [verification table](#read-verification); `READ_PAGE_EMPTY` when not even the first target's outcome fits one terminal frame; existing deadline/cancel/transport codes unchanged |
+| CLI exit | 0 when every target is `complete` and `next` is absent; 3 when any target is `partial`, `unavailable` or `invalid_range` or `next` is present; 2 for a rejection or `Failed`; 124 deadline; 130 Ctrl-C/`Cancelled` (the existing `failure`/`render` codes in [search_command.rs](../../bins/eliot-search/src/search_command.rs)) |
+
+`Terminal.outcome` of a Read:
 
 ```json
 {"status": "read", "result": {
-  "headers": [{"read_ref": "r1:1:2048:9f..", "source_namespace_id": "..", "source_id": "..",
-               "registration_revision": 3, "input": {"version": 1, "kind": "source", "digest": "..", "bytes": 1900},
-               "spans": [{"start": 100, "end": 480, "line_start": 7, "line_end": 19, "text": "..."}]}],
+  "headers": [{"read_ref": "r1:1:2048:9f3c…", "source_namespace_id": "…", "source_id": "…",
+               "registration_revision": 3, "input": {"version": 1, "kind": "source", "digest": "…", "bytes": 1900},
+               "spans": [{"start": 100, "end": 1200, "line_start": 7, "line_end": 41, "text": "…"}]}],
   "targets": [
-    {"index": 0, "status": "complete", "header": 0, "start": 120, "end": 480},
-    {"index": 1, "status": "unavailable", "missing": "PREPARED_OBJECT_MISSING"},
-    {"index": 2, "status": "invalid_range", "code": "READ_RANGE_OUT_OF_BOUNDS"},
-    {"index": 3, "status": "partial", "header": 0, "start": 100, "end": 300}],
-  "next": {"target_index": 3, "byte_offset": 300}}}
+    {"status": "complete", "index": 0, "header": 0, "start": 120, "end": 480},
+    {"status": "unavailable", "index": 1, "missing": "PREPARED_OBJECT_MISSING"},
+    {"status": "invalid_range", "index": 2, "code": "READ_RANGE_OUT_OF_BOUNDS"},
+    {"status": "partial", "index": 3, "header": 0, "start": 480, "end": 1200}],
+  "next": {"target_index": 3, "start": 1200, "end": 1900}}}
 ```
-
-| Field | Values |
-|---|---|
-| target `status` | `complete`; `partial` (only the last delivered target of an incomplete page); `unavailable` with `missing` = `PREPARED_OBJECT_MISSING` or `SOURCE_OBJECT_MISSING` (the existing gap codes); `invalid_range` with `code` = `READ_RANGE_OUT_OF_BOUNDS`, `READ_RANGE_NOT_UTF8_BOUNDARY`, `READ_RANGE_REVERSED` or `READ_LINE_OUT_OF_BOUNDS` |
-| request failures | `Failed {code}` with `READ_REF_MALFORMED`, `READ_REF_UNSUPPORTED_VERSION`, `READ_TARGET_EMPTY`, `READ_TARGET_FORM` (both or neither range form); existing deadline/cancel/transport codes unchanged |
-| integrity failures | `Failed {code: "READ_BINDING_MISMATCH"}`: the Prepared digest verified but its embedded input ObjectRef, settings or saved text differ from the verified Source bytes; existing object-corruption codes otherwise |
-| CLI exit | 0 when every target is `complete`; 3 when any target is `unavailable`/`invalid_range` or `next` is present; existing codes for failures |
 
 A ref from another data root or a collected object both report `PREPARED_OBJECT_MISSING`: the ref carries no
 root identity by design.
@@ -315,60 +464,117 @@ or live filesystem state. Do not open a published view or a backend just to read
 ### Batch and failure behavior
 
 Half-open byte ranges address saved UTF-8 text. Validate bounds and UTF-8 boundaries, including a valid empty
-range. Delivery progresses in input-target order so a next-target/byte position identifies one exact remaining
-suffix. Process targets in input order and keep one verified body at a time: adjacent targets with the same ref
-reuse it, a later target with an earlier ref verifies that object again. No reordering or whole-batch buffering. Today's per-object size checks are ceilings that
-[W3](../../docs/implementation/README.md#w3) removes; Read adds none of its own and never turns sizes into a
-per-request quota that stops before later accepted targets.
+range. Process targets in input order and keep one verified body at a time: adjacent targets with the same ref
+reuse it, a later target with an earlier ref verifies that object again. No reordering or whole-batch buffering.
+Today's per-object size checks are ceilings that [W3](../../docs/implementation/README.md#w3) removes; Read adds none
+of its own and never turns sizes into a per-request quota that stops before later accepted targets.
+
+<a id="read-spans"></a>
+One header per distinct `read_ref` per reply, created at that ref's first target outcome other than `unavailable`
+(an empty target still creates it). Its spans are sorted by `start`; a new range that overlaps or touches
+(`a.end == b.start`) existing spans merges with them into one span whose `line_start`/`line_end` are recomputed, so
+consecutive spans always satisfy `spans[i].end < spans[i+1].start`. An empty range adds no span.
 
 | Condition | Result |
 |---|---|
-| Malformed request/ref, unknown version or unsupported representation | Typed request failure; no implicit decode/fallback |
-| Missing Prepared or its required Source | Per-target unavailable with the missing kind; process the other targets |
-| Other object/store I/O errors | Preserve the owner's typed failure; a transient failure is not missing evidence |
-| Invalid/out-of-bounds/non-UTF-8 range | Per-target invalid range; no content for that target |
-| Corruption, invalid saved binding or identity-map mismatch | Fail the complete terminal; emit no evidence from it |
-| Real transport frame fills | Explicit delivery page and exact next target/byte position; the original request remains unfinished |
+| Malformed request/ref, unknown version or incomplete target form | Local rejection before any child; no implicit decode/fallback |
+| Missing Prepared object | Per-target `unavailable`; process the other targets |
+| Other object/store I/O errors | The owner's typed failure ([table](#read-verification)); a transient failure is not missing evidence |
+| Reversed, out-of-bounds or non-scalar-boundary range | Per-target `invalid_range`; no content for that target |
+| Corruption or invalid saved binding | Fail the complete terminal; emit no evidence from it |
+| Terminal frame fills | Delivery page with exact `next`; the original request remains unfinished |
 | Deadline/cancellation or transport failure | Existing typed terminal/cleanup behavior; never completed work |
 
-Only a real delivery-page boundary may split a requested range. Its delivered part is a contiguous prefix and
-its next byte offset is that prefix's end; spans from earlier targets beyond a gap do not make it complete.
-The optional remainder is `next: {target_index, byte_offset}` relative to this call's targets: it names the first
-unfinished target and first undelivered byte (its original start at a between-target boundary). Omit next only
-after every target has an outcome. Resume by submitting targets[next.target_index..] with the first start replaced
-by next.byte_offset; new-call indices restart at zero. Span coalescing is per reply, with no cross-call memory.
-Preserve OutputLimit through framing when such a page is incomplete. If even the header cannot fit, fail rather than return empty
-success. Reuse the existing capped encoder for frame safety; no model-budget planner or size-lookahead search.
-SDK validation checks target correlation, refs, ranges and the remainder. Never clip serialized JSON or text.
+**Delivery page.** One terminal holds the longest input-order prefix of the delivery whose JSON fits
+`MAX_BODY_BYTES` (the existing 8 MiB frame body). The daemon counts as it builds: the serialized length of the
+empty shell (`Terminal {request_id, outcome: Read {headers: [], targets: []}, summary: None}`) plus an 80-byte
+reserve for the largest `next`, then each element (header, span, target outcome) before it is added, with one
+separator byte when its array is already nonempty; replacing a merged span re-counts it. Lengths come from the
+protocol's existing counting writer (`fits` in [frame.rs](../search-provider-protocol/src/frame.rs)), exposed as
+`serialized_len(&impl Serialize) -> Result<Option<usize>, ProtocolError>` (`None` past `MAX_BODY_BYTES`). When a
+target's new text does not fit, the daemon keeps the longest scalar-boundary prefix whose escaped length fits
+(serde_json escaping: `"` and `\` 2 bytes; `\n`, `\r`, `\t`, U+0008, U+000C 2 bytes; other U+0000–U+001F 6 bytes;
+every other scalar its UTF-8 length), records that target `partial` with the delivered `[start, end)`, sets
+`next = {target_index, start: delivered end, end: requested end}` and stops. If that prefix is empty, the target gets
+no outcome and `next = {target_index}`. If even the first target's outcome cannot fit, the request fails with
+`READ_PAGE_EMPTY`. The frame is encoded by `prepare_read(request_id, ReadResult) -> Result<Vec<u8>, ProtocolError>`
+in frame.rs (validates, then encodes like `prepare_raw_exact`); serialized JSON or text is never clipped.
+
+`next` names the first unfinished target relative to this call's targets. With `start`/`end` it is the exact
+remaining byte suffix of a partially delivered target, in bytes even when the original target was a line target;
+without them the target was not started. Omit `next` only after every target has an outcome. Resume by submitting
+`targets[next.target_index..]`, replacing the first with `{read_ref, start, end}` when `next` carries them; new-call
+indices restart at zero. Span merging is per reply, with no cross-call memory.
+
+<a id="read-result-rules"></a>
+`ReadResult::validate_request` (SDK, before returning) checks: `targets[i].index == i` for every listed outcome;
+without `next`, one outcome per request target and no `partial`; with `next`, at most one `partial`, only as the last
+outcome, then `next.target_index` equals its index and `next.start` equals its `end`, otherwise `next.target_index`
+equals the number of outcomes and `next` has no `start`/`end`; every `complete`/`partial` outcome names an existing
+header whose `read_ref` equals its request target's, a byte-form `complete` outcome repeats the request's `start`/`end`,
+and its range lies inside that header's span union; headers have distinct `read_ref`, canonical UUIDs,
+`registration_revision >= 1`, a valid Source `input`, spans sorted with `spans[i].end < spans[i+1].start`,
+`text.len() == end - start` and `1 <= line_start <= line_end`.
 
 ### Existing execution path
 
-New daemon code lives in one new module, `bins/eliot-searchd/src/retained_read.rs`; no new crate. Admission is
-today's: Read opens the root through `open_plain` (exclusive `root.lock`), so a concurrent Index/Search returns the
-existing `ROOT_BUSY` and MCP's single admission permit returns `MCP_ROOT_BUSY`. W3a later makes Read a shared
-reader without changing this contract.
+New daemon code lives in one new module, `bins/eliot-searchd/src/retained_read.rs`, declared `mod retained_read;` in
+the daemon's bin root [entry.rs](../../bins/eliot-searchd/src/entry.rs) (`[[bin]] path = "src/entry.rs"`); no new
+crate. Admission is today's: the framed worker opens the root with `open_plain` (exclusive root lock,
+[framed_search.rs](../../bins/eliot-searchd/src/framed_search.rs) `worker_result`), so a concurrent Index/Search
+returns `ROOT_BUSY` (`QueryFailure::root` in [verified_query.rs](../../bins/eliot-searchd/src/verified_query.rs)), and
+a second call in the same MCP process while one runs returns `MCP_ROOT_BUSY` (its one admission permit in
+[server.rs](../../bins/eliot-search-mcp/src/server.rs) `one_shot`). W3a later makes Read a shared reader without
+changing this contract.
 
-1. Add `Read` to `Request` in the [framed worker](../../bins/eliot-searchd/src/framed_search.rs) and branch in
-   `worker_result` after `open_plain`, before `pin_published`. Keep the root guard through terminal flush/stream
-   closure; Read needs neither Qdrant nor a view. Extend `ClientFrame`, the manual `QueryOutcome` deserializer,
-   `Terminal::validate_request` and `ClientFrame::validate` with the Read variant. The client's forced
-   `include_summary`/source-info options do not apply to Read frames.
-2. Read the exact Prepared ObjectRef through the [object reader](../search-source/search-revision-store/FUNCTIONS.md).
-   Use [inspect_prepared_utf8](../search-prep/search-unitizer/src/prepared.rs) to validate the actual saved binding.
-3. Extract the integrity/identity-range core of
-   [visit_representation](../../bins/eliot-searchd/src/decoded_exact.rs) into a function taking the Prepared
-   ObjectRef and returning `(PreparedBinding, verified text view)` after reading the embedded input Source and
-   checking saved text equals Source bytes. DecodedUtf8 Exact and Read both call it; Exact keeps its captured-row
-   comparison on top. Missing is unavailable, corruption is failure, latest/live is no substitute.
-4. Validate and return the requested ranges, not merely the search unit. Reuse buffers within a representation,
-   merge overlap and release whole bodies before the next group. Additional groups are not refused because earlier
-   objects consumed an invented total-read allowance.
-5. Return verified text/binding through the same SDK and [compact output](../../bins/eliot-search-mcp/FUNCTIONS.md#next-model-facing-projection).
-   Ship the real read consumer with its ref emitter and update schemas/examples/Skill together.
+1. **Protocol** ([dto.rs](../search-provider-protocol/src/dto.rs), `frame.rs`, `error.rs`, `lib.rs`): the shapes and
+   functions above; `ClientFrame::Read`; `include_source_info()`/`include_summary()` return false for it;
+   `ClientFrame::validate` checks `remaining_ms` like the other data frames and calls `ReadRequest::validate`;
+   `QueryOutcome::Read` plus the same variant in the manual `QueryOutcome` deserializer (`DecodedOutcome`);
+   `Terminal::validate` validates a Read result's own shape and rejects any `summary` on it;
+   `Terminal::validate_request` matches `ClientFrame::Read` before its `limit` extraction and accepts `Read`
+   (through `ReadResult::validate_request`), `Cancelled` or `Failed`, each without `summary`; `prepare_read` and
+   `serialized_len` in frame.rs.
+2. **SDK** ([child.rs](../search-provider-client/src/child.rs), [lib.rs](../search-provider-client/src/lib.rs)):
+   `child::Request::Read(ReadRequest)` builds `ClientFrame::Read` without the forced `include_summary`/source-info
+   flags and decodes with `requested_limit = MAX_ITEMS` (`Terminal::validate` uses the limit only for
+   Complete/RawExact/DecodedUtf8); `QueryClient::read_owned_child(exe, args, ReadRequest, deadline, cancelled)` runs
+   `ReadRequest::validate` and the chunking above. Re-export `read_ref_of`/`parse_read_ref`.
+3. **Daemon**: `Request::Read(ReadRequest)` in the framed worker's `Request`; `accept` maps `ClientFrame::Read`
+   to it; `worker_result` branches after `open_plain` and before `pin_published`, calling
+   `retained_read::execute(&root, &request, deadline, cancel) -> Encoded`, and keeps the root guard through
+   terminal flush/stream closure as for the other requests. `execute` follows the verification, line, span and
+   page rules above and encodes with `prepare_read`. Read needs neither Qdrant nor a view.
+4. **CLI** ([app.rs](../../bins/eliot-search/src/app.rs), [search_command.rs](../../bins/eliot-search/src/search_command.rs)):
+   `parse_read` dispatched from `standalone_invocation` like `parse_exact`; `Parsed::Read {settings, daemon, request}`;
+   `run_read` beside `run_raw_exact` (same `COMMAND_TIMEOUT`, daemon path and `--search-stdio` arguments) calling
+   `search_command::run_read` → `read_owned_child`; `render` maps `QueryOutcome::Read` to exit 0 or 3 as above;
+   the help text lists `read`. The CLI also renders `read_ref` into Search, DecodedUtf8 and session output
+   ([CLI recipe](../../bins/eliot-search/FUNCTIONS.md#read-ref-rendering)).
+5. **MCP** ([server.rs](../../bins/eliot-search-mcp/src/server.rs)): `ReadArgs {targets: Vec<ReadTargetArgs>,
+   timeout_ms}` and `ReadTargetArgs {read_ref, start?, end?, line_start?, line_end?}`, both
+   `#[derive(Deserialize, schemars::JsonSchema)] #[serde(deny_unknown_fields)]`, `timeout_ms` defaulting through the
+   existing `default_timeout`; tool `eliot_read` (read-only annotations) converts to `ReadRequest`, runs
+   `ReadRequest::validate` and `budget`, then `one_shot` with `Query::Read(ReadRequest)` and `include_source_info =
+   false`; the query thread calls `read_owned_child` with `config.arguments(false, false)`. The reply is the full
+   validated Terminal JSON as one text block, like the other tools; `read_ref` insertion into Search/Exact/window
+   output follows the [MCP recipe](../../bins/eliot-search-mcp/FUNCTIONS.md#read-ref-rendering). The tool's input
+   schema is the schemars schema of `ReadArgs`; there are no separate schema files.
+6. **Skill** ([SKILL.md](../../integrations/eliot-search/skills/eliot-search/SKILL.md)): add `eliot_read` to the tool
+   list and one rule: read a known `read_ref` range directly with `eliot_read` (bytes or lines) instead of searching
+   again; quote its span text and keep `read_ref` plus the byte range as the citation.
 
-This reader initially hashes complete Source and Prepared objects, so a tiny returned range is not cheap random
-I/O; W3's segmented objects remove that cost. Keep cancellation and the stopped-root collector's exclusion; do
-not conceal that cost by returning less requested work.
+<a id="cli-read-parsing"></a>
+**CLI parsing.** After `read`, tokens are settings, REF tokens and range flags, in any order. `--data-root`,
+`--config-file`, `--daemon` at most once each, as in `parse_exact`; `--qdrant-url`, `--limit` and `--source-info` are
+`USAGE_ERROR`. A token not starting with `--` is a REF and opens a target group; each following `--range START END`
+or `--lines FIRST LAST` (two canonical decimals, `canonical_decimal(v, true)`) adds one target with that REF. A range
+flag before any REF, a REF with no range flag, or a missing value is `USAGE_ERROR`. Targets keep argv order. REF
+syntax is checked by `ReadRequest::validate` (`READ_REF_MALFORMED`, exit 2).
+
+This reader hashes the complete Prepared object, so a tiny returned range is not cheap random I/O; W3's segmented
+objects remove that cost. Keep cancellation and the stopped-root collector's exclusion; do not conceal that cost
+by returning less requested work.
 
 
 <a id="next-slice-paged-catalogue"></a>
