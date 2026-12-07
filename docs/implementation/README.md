@@ -189,8 +189,8 @@ Change:
   and otherwise the `eliot-searchd` daemon starts the packaged binary with a configuration it writes to
   `qdrant/config.yaml` ([files](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#managed-qdrant-files),
   [start algorithm](../runtime/QDRANT_NATIVE_WINDOWS.md#managed-start-algorithm)): loopback listeners on ports chosen at each start,
-  storage in the directory below, telemetry off, `cluster.enabled=false`. Every created physical collection
-  explicitly pins and reads back `optimizer_config.prevent_unoptimized=false`, so startup recovery completes
+  storage in the directory below, telemetry off, `cluster.enabled=false`. Every collection ELIOT creates, the
+  `eliot-server-<id>` marker included, explicitly pins and reads back `optimizer_config.prevent_unoptimized=false`, so startup recovery completes
   WAL replay before requests are served. The ports, the storage directory and the server identity are
   saved in `qdrant/endpoint`. It waits for `readyz`, releases the lock and proceeds. Every ELIOT process for that
   root reads the same endpoint file, so they share one server. W2 itself adds `qdrant/` to the root layout
@@ -641,7 +641,7 @@ Code: [foreground watch](../../bins/eliot-search/src/app/watch.rs), [Index/recon
 (`is_command`), [Search/window launch points](../../bins/eliot-searchd/src/framed_search.rs),
 [root locks](../../crates/search-runtime/search-runtime-owner/src/plain_root.rs). New daemon module
 `bins/eliot-searchd/src/worker.rs`; new daemon commands `--worker` and `--worker-status`; new setting
-`[worker] interval_ms`; new CONTROL table `reconcile_status`; new summary field `QuerySummary.freshness`
+`[worker] interval_ms` and `full_verify_interval_ms`; new CONTROL table `reconcile_status`; new summary field `QuerySummary.freshness`
 ([protocol](../../crates/search-provider-protocol/FUNCTIONS.md#query-scope-summary)).
 
 Change:
@@ -653,7 +653,8 @@ foreground watcher stops its wait, not the shared worker.
 
 The [root owner](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#w5w8-worker-lifetime-and-stopped-root-maintenance)
 owns the start/owner locks, idle lifetime and incarnation-bound stop. A worker keeps owner.lock across idle,
-but takes shared root and writer ownership only for real batches; maintenance can stop it without inverse lock
+runs a has-work check under the shared root every `[worker] interval_ms` and takes writer.lock only for a real
+batch or one short status write; maintenance can stop it without inverse lock
 order. Detached startup inherits no CLI/MCP pipes. No active-client registry, new socket or scheduler service.
 
 Reuse desired-state/pending-preparation records and periodic polling reconcile; polling is the selected change

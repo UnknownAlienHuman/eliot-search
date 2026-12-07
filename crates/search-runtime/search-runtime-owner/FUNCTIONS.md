@@ -65,7 +65,7 @@ The query path keeps mapping `Busy` to `ROOT_BUSY` (verified_query.rs:37); reade
 | native_root_command.rs:164 (`retain_file_command`), prepared_source.rs:286 (`run`), published_corpus.rs:785 (publish-prepared), W8 worker batch | `open_plain`, exclusive | `open_plain_writer` |
 | native_root_command.rs:514 (`index_command`) | `open_plain_with_recovery`, exclusive | `open_plain_writer_with_recovery` |
 | collect_objects.rs:91, archive_export.rs:421, W2 `stop-backend` | `open_plain_with_recovery` | unchanged, `Exclusive` |
-| archive_import.rs:162 (`open_plain_marked`), :171 (`initialize_plain`); its `ControlWriter::open` at :182 runs under that exclusive guard | exclusive | unchanged |
+| archive_import.rs:162 (`open_plain_marked`), :171 (`initialize_plain`) | exclusive | unchanged, `Exclusive`. Its `ControlWriter::open(&root.control_path(), ..)` at :182 switches to `root.writer_control_path()?`, which is `Ok` for an `Exclusive` guard; the `rg` check has no exemption |
 
 <a id="windows-lock-semantics"></a>
 **Windows lock semantics.** `File::try_lock_shared` and `File::try_lock` (std, stable) call `LockFileEx` with
@@ -280,41 +280,68 @@ Launch steps:
    owns the root exclusively, because step 3.1 needs shared admission. The worker never installs the
    `--index-owner-stdio` lifeline (native_root_command.rs:32-44): its stdin is NUL.
 
-**Settings.** `[worker] interval_ms` (default 30000, the same default as today's `watch`), read through the normal
-layers ([config](../../search-config/FUNCTIONS.md#planned-fields-added-with-their-consumer)). It is the time from
-the start of one reconcile to the start of the next. It is a default, not a limit.
+**Settings.** These are read through the normal layers
+([config](../../search-config/FUNCTIONS.md#planned-fields-added-with-their-consumer)). Both are defaults, not limits:
+- `[worker] interval_ms` (default 30000, the same default as today's `watch`): the time from the start of one
+  has-work check to the start of the next;
+- `[worker] full_verify_interval_ms` (default 86400000): how often a reconcile runs even when the cheap check finds
+  nothing, which catches the edits that size/time hints miss.
 
 **Worker loop.** The main thread ticks every 1000 ms (internal stop-poll period, not a setting):
 
 1. Read `worker/stop`. If it equals `stop-v1:<own incarnation>`, remove `incarnation` and exit 0. A marker for
    another incarnation is ignored and left for maintenance to clear; unknown bytes are treated the same way.
-2. If less than `interval_ms` has passed since the last reconcile started, go to the next tick.
-3. `open_plain_writer` (one try each for root and writer).
+2. If less than `interval_ms` has passed since the last has-work check started, go to the next tick. No lock is
+   taken on such a tick.
+3. **Has-work check, under the shared root only.** Open with `open_plain` (one try; `Busy` means retry at the next
+   tick) and decide without taking writer.lock and without writing. A real batch is due when any of these holds:
+   1. `capture_selections` is non-empty, and the read-only scan half of `index_sources` (`index_selections`,
+      `scan_selections`, `verify_index_scan`; native_root_command.rs:359-420, called as in :430-436; they observe
+      `CANCELLED` through `check_index`, :197-205) yields a locator set
+      that differs from the locators of the current rows read with `current_source_page` (an added or removed
+      file);
+   2. for a locator present in both, `std::fs::metadata` reports a length other than the row's
+      `object_ref.byte_length`, or a last-write time at or after `reconcile_status.last_success_started_unix_ms`
+      (0, meaning never, makes every file due);
+   3. W5's fill exists in the tree and the published generation's `vector_fill_progress` is incomplete;
+   4. `full_verify_interval_ms` has passed since `last_full_unix_ms`.
+
+   Size and time are hints. The batch's acquisition digest is the observed content change
+   ([source observations](../../search-source/README.md#identity-and-current-state)). Drop the shared guard.
+   - **Nothing due:** take `open_plain_writer` only for one short `put_reconcile_status` transaction (started and
+     completed now, no error). `WriterBusy` skips that write; nothing else happens.
+   - **Something due:** go to step 4.
+4. **Batch.** `open_plain_writer` (one try each for root and writer).
    - `Busy`: maintenance or import holds the root exclusively.
    - `WriterBusy`: an Index or another writer is running; this is the normal case during a foreground Index.
 
-   Either way, retry at the next tick. Index is never delayed by the worker. `NeedsRepair`, `Unsupported` or
-   `Corrupt`: record the code as `last_error_code` when possible and keep ticking; the worker never repairs. A
-   foreground Index repairs through `open_plain_writer_with_recovery`, and the worker resumes.
-4. Batch, under that writer guard:
+   Either way, retry at the next tick without waiting for the interval. Index is never delayed by the worker.
+   `NeedsRepair`, `Unsupported` or `Corrupt` (here or in step 3): record the code as `last_error_code` when a
+   writer can be taken, and keep ticking; the worker never repairs. A foreground Index repairs through
+   `open_plain_writer_with_recovery`, and the worker resumes. Under the writer guard:
    1. write `reconcile_status.last_started_unix_ms` (short transaction);
-   2. run `index_sources(&root, None, request, batch_deadline)` (native_root_command.rs:422-427), where `request`
-      is the worker's `RootInvocation.publication` ([above](#worker-request)). This is the same code path as a bare
-      `eliot-search index` over the stored admissions. Size/time observations are hints; a changed digest
-      is an observed content change ([source observations](../../search-source/README.md#identity-and-current-state));
+   2. run `index_sources(&root, None, request, batch_deadline)` (native_root_command.rs:422-427), where `request` is
+      the worker's `RootInvocation.publication` ([above](#worker-request)). This is the same code path as a bare
+      `eliot-search index` over the stored admissions. It runs when step 3.1, 3.2 or 3.4 fired;
    3. only when W5's vector fill exists in the tree, run it for the published generation until its
       `vector_fill_progress` is complete or the stop signal arrives. Without W5, the batch has no step 3;
-   4. write `last_completed_unix_ms` and `last_error_code`. `INDEX_SELECTION_REQUIRED` counts as success with
-      nothing to do.
+   4. write `last_completed_unix_ms` and `last_error_code`. On success also set `last_success_started_unix_ms` to
+      this batch's start time and, when 3.4 fired, `last_full_unix_ms`. `INDEX_SELECTION_REQUIRED` counts as success
+      with nothing to do.
 
    Then drop the guard: CONTROL and backend work close first, then writer.lock, then root.lock.
 
 `batch_deadline` is `Instant::now().checked_add(Duration::from_secs(u64::from(u32::MAX)))`. That represents "no
 deadline", not a limit, so a 100,000-file reconcile is never cut off by time. A batch ends only by completion,
-failure or the stop signal. A second thread polls `worker/stop` every 1000 ms during a batch; on a match it sets
-the static `CANCELLED` flag (native_root_command.rs:30) that `index_sources` already observes, and the batch unwinds
-cooperatively. Each Qdrant RPC keeps the bridge's own bounded per-call limits. After W8, a foreground Index that
-launched the worker returns without running the vector fill; before W8, Index fills in the foreground (W5).
+failure or the stop signal. A second thread polls `worker/stop` every 1000 ms during a batch and during a step-3
+scan; on a match it sets the static `CANCELLED` flag (native_root_command.rs:30), which `index_sources` and the
+scan functions already observe through `check_index`, and the work unwinds cooperatively. Each Qdrant RPC keeps the bridge's own
+bounded per-call limits.
+
+**Vector fill owner.** Before W8 (or without W8 in the tree), a foreground Index runs W5's fill itself. After W8,
+a foreground Index skips the fill only when its `ensure_worker` returned `Running` or `Started`, because a worker
+exists that will fill. On `NoSelections`, `NoEndpoint` or a launch failure, that Index runs the fill in the
+foreground exactly as before W8, and a later worker resumes from the same `vector_fill_progress`.
 
 Foreground Index, Retain, Prepare and selection/source-registration writers follow the same root-then-writer
 order without taking the worker owner lock. No worker waits idle while holding root.lock or writer.lock. There is
@@ -579,8 +606,9 @@ storage:
 No `api_key`, TLS, remote bind or other key is written. The process starts as
 `qdrant.exe --config-path <root>\qdrant\config.yaml`; that exact path in its command line is part of the
 [identity proof](../../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#process-identity-and-ownership-proof).
-`qdrant/server.log` receives the child's stdout and stderr; at each start, when it is at least 4 MiB (default
-diagnostic budget, not a data ceiling) it is renamed over `server.log.1`.
+`qdrant/server.log` receives the child's stdout and stderr; at each spawn, when it is at least 4 MiB (default
+diagnostic budget, not a data ceiling) it is renamed over `server.log.1`
+([start step 8](../../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#managed-start-algorithm)).
 
 Storage directory `<parent>\<id>` (parent as in the `storage` row; the
 [start algorithm](../../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#managed-start-algorithm) step 6 owns the error

@@ -131,7 +131,7 @@ $idx = Start-Job { & $using:cli index 'C:\t\big' --data-root 'C:\t\root' --daemo
 | Second writer | `Measure-Command { & $cli retain-file --file 'C:\t\big\f2.txt' --data-root 'C:\t\root' --daemon $d }` | stderr `{"error":"writer_busy"}`, exit 2, well under 1 s |
 | Maintenance | `& $cli collect-objects --data-root 'C:\t\root' --daemon $d` | `{"error":"busy"}`, exit 2 |
 | After Index | `Receive-Job $idx -Wait` | `{"operation":"index","state":"refreshed"}` |
-| Old root | a root created and indexed by the previous release build, opened by the new one: search, then index | search works; `writer.lock` appears only after the index |
+| Old root | the [old-root procedure](#w3a-old-root) below | each line's expected result |
 | Writer paths | `rg -n "ControlWriter::open\|commit_current_source\(\|ensure_preparation_settings\(\|commit_preparation\(" bins/eliot-searchd/src` | every CONTROL path argument comes from `writer_control_path()` |
 
 ```powershell
@@ -148,6 +148,27 @@ function Invoke-McpSearch([string]$Query) {
     $p.StandardInput.Close(); $p.WaitForExit()
     $reply
 }
+```
+
+<a id="w3a-old-root"></a>
+**Old root.** The "previous build" is the main commit your W3a branch starts from, built into its own directory.
+Start `C:\t\qdrant\qdrant.exe` yourself (ports 6333/6334) for this case, and use the same explicit URL with both
+builds, so the result does not depend on W2:
+
+```powershell
+$base = git merge-base HEAD origin/main                     # the main commit the W3a branch starts from
+git worktree add --detach 'C:\t\old' $base
+cargo build --release --locked -p eliot-search -p eliot-searchd --manifest-path 'C:\t\old\Cargo.toml' --target-dir 'C:\t\old-target'
+$oldCli = 'C:\t\old-target\release\eliot-search.exe'; $oldD = 'C:\t\old-target\release\eliot-searchd.exe'
+$u = 'http://127.0.0.1:6334'
+& $oldCli initialize-data-root --data-root 'C:\t\oldroot' --daemon $oldD                        # exit 0
+& $oldCli index 'C:\t\corpus' --qdrant-url $u --data-root 'C:\t\oldroot' --daemon $oldD          # {"operation":"index","state":"refreshed"}
+Test-Path 'C:\t\oldroot\writer.lock'                                                             # False
+& $cli search --query unit --qdrant-url $u --data-root 'C:\t\oldroot' --daemon $d                # exit 0 with results
+Test-Path 'C:\t\oldroot\writer.lock'                                                             # False: readers never create it
+& $cli index 'C:\t\corpus' --qdrant-url $u --data-root 'C:\t\oldroot' --daemon $d                # {"operation":"index","state":"refreshed"}
+Test-Path 'C:\t\oldroot\writer.lock'                                                             # True
+git worktree remove 'C:\t\old'
 ```
 
 <a id="w8-continuous-freshness"></a>
