@@ -18,7 +18,7 @@ short transactions for source/preparation work, then transfers it into publicati
 may remain open across object/RPC work; transactions may not. Failed borrowed commit stops the operation;
 explicit close precedes native read-only acceptance, final CAS and PublishedView.
 
-The pinned ignore 0.4.34 walk uses captured CWD, strict ignore-file I/O, standard filters, require_git(false),
+The ignore-crate walk (pinned in the lockfile) uses captured CWD, strict ignore-file I/O, standard filters, require_git(false),
 no link following, and explicit .git/data-root exclusion. Ignore rules are an admission filter here, not git
 emulation, so .gitignore, .ignore and git exclude files apply whether or not the admitted tree is a checkout.
 The crate default would apply git ignore rules only inside a repository, which silently retained every ignored
@@ -164,6 +164,38 @@ The planned [navigation/read path](../../crates/search-query/README.md#next-slic
 this worker/root lifetime and retained verification. Standalone Read needs no published view or Qdrant; scoped
 guide/path lookup and link resolution pin and check their actual view. Preserve current Search/window semantics.
 The query and preparation owners define the real operations; do not build a second orientation engine here.
+
+<a id="selected-dispatch"></a>
+## Selected dispatch (W1, W3d, W4, W5, W6)
+
+`--search-stdio` services one framed request; `--session-stdio` services windows. The `Request` enum and
+`worker_result` in [framed_search.rs](src/framed_search.rs) grow one arm per operation. The root opens through
+`open_plain` first for all of them; the view pins only where the table says.
+
+| Arm | Module | Root | `pin_published` | Qdrant | Source of truth |
+|---|---|---|---|---|---|
+| `Read(ReadRequest)` (W1) | new `retained_read.rs` | open, held to flush | no | no | exact retained refs; [Read contract](../../crates/search-query/README.md#first-public-contract) |
+| `Inspect(InspectRequest)` (W6) | new `inspect.rs` | open | for `scope`/`path` origins, or `view` echo; a bare `ref` origin skips it | only for W12a `map`/incoming counts | Prepared structure, catalogue, [Inspect](../../crates/search-query/README.md#inspect) |
+| `Follow(FollowRequest)` (W6/W10/W11) | new `follow.rs` | open | yes | for `relation`-point relations (code, reverse links, history) | verified artifact records, [Follow](../../crates/search-query/README.md#follow) |
+| `Search` with `scope`/`mode`/staged input (W3d/W4) | existing `verified_query.rs` plus continuation | open | yes | yes | [search request](../../crates/search-query/README.md#search-request) |
+
+Staged request input: `worker_result` receives `ClientFrame::Input`/`SessionClientFrame::Input` frames after the
+request frame, appends text/items to the window's spool store (or a small in-memory buffer when the whole field
+arrived in one chunk), and starts the operation when every staged field reported `last`. A `{ref}` field is read
+here through the retained reader and staged identically. Cancel/EOF/deadline drops uncommitted staging.
+
+Spool: one `q-<uuid>.redb` per window under `%LOCALAPPDATA%\eliot\spool\`, opened with delete-on-close; stale files
+are swept at child start ([spool recipe](../../crates/search-query/search-continuation/FUNCTIONS.md#spool-location-and-cleanup)).
+Inspect/Follow cursors are stateless and use no spool.
+
+Persistent child (W5): `--session-stdio` accepts `Open` again after `Closed`/`Expired` and keeps the loaded model
+for its lifetime; it exits on stdin EOF. Between windows it holds no root guard or view. The model loads lazily at
+the first window with a semantic lane, so a lexical-only call never pays for it. `RootCommand::Inspect` in the CLI
+is renamed `InspectDataRoot`; no daemon operation named `inspect` exists besides the content frame.
+
+Errors: unknown frame variants, staged-field misuse and cursor/view faults map to the typed codes in the
+[protocol recipe](../../crates/search-provider-protocol/FUNCTIONS.md#selected-wire-cutover); a `Failed` code never
+carries content.
 
 ## Read-only query summary
 

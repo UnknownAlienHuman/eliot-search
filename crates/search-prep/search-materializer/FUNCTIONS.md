@@ -18,8 +18,8 @@ line inventory to other text. There is no source reread, copied per-unit text or
 ## W3 large-input route
 
 The current owned `Vec`/`String`, full line inventory and declared-length execution ceilings are legacy. W3 uses
-the shared segmented Source reader and streams validated UTF-8 through one stateful materializer into the paged
-Prepared v2 writer. Carry UTF-8 continuation bytes, CR/LF state and the C0-control-density counters across source
+the shared segmented Source reader (object format 1 or 2) and streams validated UTF-8 through one stateful materializer into the paged
+[Prepared codec 2](../README.md#prepared-codec-2) writer. Carry UTF-8 continuation bytes, CR/LF state and the C0-control-density counters across source
 segments. Unitizer consumes the same pass; do not make a second source read, collect every line/unit, or allocate
 a second whole-file text buffer. The writer stages representation segments and descriptor pages and commits the
 new Prepared ObjectRef only after the complete representation is valid and verified.
@@ -94,3 +94,12 @@ Use the minimal locked owner/real-consumer check and strict Clippy after James's
 The focused behavior cases cover original-allocation ownership, exact Unicode/line coordinates, successful
 empty, distinct content refusals and execution failure. Actual daemon/object/CONTROL runtime qualification
 is recorded by its designated integrator/verifier; this recipe alone makes no runtime-pass claim.
+
+## Other representations
+
+This transform is the UTF-8 identity route (`representation_kind` 1). A source routed to PDF extraction (rule and
+child protocol in the [preparation recipe](../README.md#w7-pdf-extraction-memory-and-coordinates)) does not pass
+through it: the extracted text arrives from the extraction child, is valid UTF-8 by construction of the protocol,
+and the C0-control-density/BinaryContent classification does not apply to it. The same writer, attempt markers and
+current-outcome guard apply. A source whose `.pdf` name lacks the `%PDF-` signature takes this route and gets the
+ordinary BinaryContent gap.

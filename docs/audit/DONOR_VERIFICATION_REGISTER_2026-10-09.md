@@ -17,17 +17,19 @@ These are installed versions, not a claim that every dependency is the latest up
 |---|---|
 | Qdrant client | Lock 1.20.0, direct Code/BM25 through the concrete bridge; workspace permits compatible 1.20 updates |
 | redb | Vendored 4.5.0; typed control metadata/read snapshots, with [local patch provenance](../../vendor/redb/ELIOT_VENDOR.md) |
-| Tokio / MCP | Tokio 1.53.3; rmcp 3.9.0 with server/macros/transport-io; actual consumers select runtime/I/O features |
+| Tokio / MCP | Tokio 1.54.1; rmcp 3.12.1 with server/macros/transport-io; actual consumers select runtime/I/O features |
 | Markdown / XML | No pulldown-cmark or quick-xml package in this lock; current preparation is UTF-8 identity, not structural Markdown/XML |
-| TOML | Typed toml 0.9.12+spec-1.1.0; toml_parser 1.1.4+spec-1.1.0 is transitive, not a separate selected config architecture |
-| File walking / globs | Patched ignore 0.4.34; lock globset 0.4.21; existing acquisition consumers own their scope |
+| TOML | Typed toml 0.9.12+spec-1.1.0; toml_parser 1.1.7+spec-1.1.0 is transitive, not a separate selected config architecture |
+| File walking / globs | Patched ignore 0.4.34; lock globset 0.4.22; existing acquisition consumers own their scope |
 
 Do not interpret transitive crate presence as a connected feature. At adoption inspect exact API, features,
 MSRV, license, advisories and artifact requirements; regenerate the lock with the consuming code, not in this docs cut.
 
-On 2026-12-03 crates.io listed newer releases than the lock for redb (5.0.1, a major release dated 2026-12-02;
-the vendored copy is 4.5.0), rmcp (3.12.1), tokio (1.54.1), blake3 (1.8.9), ignore (0.4.35) and globset (0.4.22).
-The lock stays as it is until a consumer needs an update.
+On 2026-12-06 the exact `=` requirements were removed and the lock moved to the newest compatible releases
+(rmcp 3.12.1, tokio 1.54.1, blake3 1.8.9, globset 0.4.22; rmcp no longer pulls chrono). The patched vendored forks
+stay redb 4.5.0 (upstream 5.0.1 is a major release) and ignore 0.4.34 (upstream 0.4.35). Newer incompatible
+releases of direct dependencies are not adopted yet: toml 1.x, windows-sys 0.101 and getrandom 0.4 in CONTROL.
+Versions follow the [no-pin rule](../implementation/WORKING_GUIDE.md#no-version-pins).
 
 <a id="plain-object-publication-donor"></a>
 ## Local lock and no-clobber publication — R062
@@ -40,7 +42,7 @@ Primary documentation read 2026-10-29:
 | [tempfile 3.27.0 NamedTempFile](https://docs.rs/tempfile/3.27.0/tempfile/struct.NamedTempFile.html#method.persist_noclobber) | Private final-parent stage and no-overwrite publication; may leave a stage link, is path-based, and does not establish universal crash durability. |
 
 [Root](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#owned-metadata-stages) owns the selected
-algorithm. Pin tempfile with actual code. No dependency/source change or compiler/platform run occurred here.
+algorithm. The root owner consumes tempfile as a caret requirement. No dependency/source change or compiler/platform run occurred here.
 The old custom Win32/NT finalizer and ancestor-lock investigation is historical: the explicit one-account private-
 directory scope does not promise resistance to a hostile process with the same OS privileges.
 
@@ -217,7 +219,7 @@ ELIOT design decisions derived from the evidence, not claims that donors impleme
 | Evidence read | Selected reduction or necessary boundary |
 |---|---|
 | Existing [CONTROL source/evidence schema](../../crates/search-control-redb/FUNCTIONS.md#one-source-row-and-one-point-binding-table) and shared point-ID allocator | Project SourceCard from the published source row; remove the separate card table/ID/count. One tagged evidence table handles Body/Name locations; total points is the checked body/name sum. |
-| [SCIP Document/Occurrence/SymbolInformation](https://github.com/scip-code/scip/blob/adc986ab802468b6eec607ddf26b2aa21e6d32c7/docs/scip.md), [Zed outline](https://github.com/zed-industries/zed/blob/3cf88a828b8948aad01881a19fd7b5993d8816c9/docs/src/outline-panel.md) | SCIP normally omits Document.text and declares coordinate encoding; display_name/signature documentation are separate metadata. Keep Prepared names/structure at their owner and bind exact ranges, without copying them into CONTROL or treating normalized labels as raw excerpts. Zed's kind/name-to-location navigation supports the same small Inspect projection. |
+| (SCIP not selected since 2026-12-06; kept as coordinate evidence) [SCIP Document/Occurrence/SymbolInformation](https://github.com/scip-code/scip/blob/adc986ab802468b6eec607ddf26b2aa21e6d32c7/docs/scip.md), [Zed outline](https://github.com/zed-industries/zed/blob/3cf88a828b8948aad01881a19fd7b5993d8816c9/docs/src/outline-panel.md) | SCIP normally omits Document.text and declares coordinate encoding; display_name/signature documentation are separate metadata. Keep Prepared names/structure at their owner and bind exact ranges, without copying them into CONTROL or treating normalized labels as raw excerpts. Zed's kind/name-to-location navigation supports the same small Inspect projection. |
 | [Zoekt Simplify/constants](https://github.com/sourcegraph/zoekt/blob/d3b208e5cdb0eb319522b29b777a8bd14905731d/query/query.go), [partial evaluation](https://github.com/sourcegraph/zoekt/blob/d3b208e5cdb0eb319522b29b777a8bd14905731d/doc/design.md) | Fold validated selection into Empty, proven All or paged exact selectors before backend work. Whole-view selection needs no enumeration of all membership-set IDs; a configured default is not automatically All. Reuse the existing selector compiler, not a generic optimizer. |
 | Vendored [redb snapshots](../../vendor/redb/src/db.rs), [transaction durability/page bookkeeping](../../vendor/redb/src/transactions.rs) | After W3c versions the complete query closure, keep root/view locks and captured header with short RO lookups. Keep application intervals: fresh readers can see staged batches. Scratch sessions have one private owner and bounded batch commits; unlimited Durability::None would accumulate unpersisted bookkeeping and is not selected. CONTROL remains durable. |
 | Qdrant [QueryBatch](https://github.com/qdrant/rust-client/blob/v1.20.0/src/qdrant.rs) and [group driver](https://github.com/qdrant/qdrant/blob/v1.20.0/lib/shard/src/grouping/driver.rs) | Reuse each window's query encoding across selector/bucket probes; keep one lossless source_key payload rather than repeating its namespace/source components. Preserve group-first diversity and all-lane probe semantics; dropping probe lanes would change actual nominations, not just shorten code. |
@@ -244,8 +246,8 @@ Latest stable release endpoints were read again; these are upstream facts, not d
 <a id="semantic-donors"></a>
 ## Semantic donors
 
-Selected for [W5](../implementation/README.md#w5) on 2026-12-03. Nothing is installed yet; pin exact versions with
-the code.
+Selected for [W5](../implementation/README.md#w5) on 2026-12-03. Nothing is installed yet; add them with the code as
+caret requirements, never exact pins.
 
 | Donor | Inspected | Use and limit |
 |---|---|---|
@@ -279,10 +281,10 @@ Candidates for [W9](../implementation/README.md#w9) to [W11](../implementation/R
 
 | Candidate | Inspected | Limit |
 |---|---|---|
-| [scip 0.10.0](https://github.com/sourcegraph/scip), 2026-09-03, Apache-2.0 | Protocol types for SCIP index files. Its README lists these producers: rust-analyzer, scip-typescript, scip-python, scip-java, scip-clang, scip-ruby, scip-dotnet, scip-dart, scip-php | scip-go is not in that list. A producer runs the project's toolchain, so the user runs it, never ELIOT |
-| rust-analyzer SCIP export | The CLI dispatches a `Scip` command implemented in [cli/scip.rs](https://github.com/rust-lang/rust-analyzer/blob/master/crates/rust-analyzer/src/cli/scip.rs); it writes `index.scip` by default | The exact command-line spelling was not confirmed from the manual |
+| [scip](https://github.com/sourcegraph/scip), Apache-2.0 | **Not selected (2026-12-06).** Protocol types for SCIP index files; producers run the project's toolchain | No producer records the content binding ELIOT needs, and a second index is not wanted: W10 uses its own syntax relations in Qdrant plus the optional code-graph import below |
+| codebase-memory-mcp (the user's local code-graph MCP server) | Inspected 2026-12-06 through its tools: read-only Cypher `query_graph` with cursor paging; node properties `name`, `qualified_name`, `file_path`, `start_line`, `end_line`; File nodes carry `last_modified` and no content hash; edges DEFINES, CALLS (`callee`, `confidence`, `strategy`, `line`, `candidates`), IMPORTS, IMPLEMENTS, USAGE | Optional W10 producer. Binding to retained revisions only through ELIOT's own `last_modified` capture observation; ELIOT never calls its indexing/write tools |
 | Tree-sitter grammars, all MIT: [tree-sitter-python 0.25.0](https://crates.io/crates/tree-sitter-python) and [tree-sitter-go 0.25.0](https://crates.io/crates/tree-sitter-go) ship `queries/tags.scm`; tree-sitter-typescript 0.23.2, tree-sitter-javascript 0.25.0, tree-sitter-c 0.24.2, tree-sitter-cpp 0.23.4 and tree-sitter-java 0.23.5 exist | The same parser/query route as the [Rust outline donor](#rust-outline-donor) | `tags.scm` was checked for Python and Go only. Several grammars were last released in 2024–2025: check compatibility with tree-sitter 0.27 at adoption |
-| [gix 0.91.0](https://github.com/GitoxideLabs/gitoxide), 2026-11-22, MIT OR Apache-2.0 | A pure-Rust Git implementation with object, commit and revision-walk access without the `git` executable; `Repository::blame_file` behind the `blame` feature | gix-blame 0.21.0 describes itself as very early |
+| [gix](https://github.com/GitoxideLabs/gitoxide) (0.91.0 inspected 2026-11-22), MIT OR Apache-2.0 | A pure-Rust Git implementation with object, commit and revision-walk access without the `git` executable; `Repository::blame_file` behind the `blame` feature | gix-blame describes itself as very early. Open repositories read-only with isolated configuration (W11) |
 | [notify 9.0.0](https://crates.io/crates/notify), 2026-11-21, CC0-1.0 | File-change notifications through ReadDirectoryChangesW on Windows | CC0-1.0 is not in the `deny.toml` allow list. W8 uses the existing polling reconcile; adopt this only with a licence decision |
 
 <a id="analog-systems"></a>
@@ -292,7 +294,7 @@ Candidates for [W9](../implementation/README.md#w9) to [W11](../implementation/R
 
 [Publication](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md) owns mutation uncertainty and whole-
 generation cleanup; [selection](../../crates/search-query/search-access/FUNCTIONS.md) owns candidate versus IDF scope.
-Historical Git acquisition retains the controlled-
-child recipe and R060's narrowly executed hook diagnostic. [Client](../../crates/search-provider-client/FUNCTIONS.md)
+Git history is read through gix without the `git` executable (W11); the older controlled-child Git recipe and
+R060's hook diagnostic are historical only. [Client](../../crates/search-provider-client/FUNCTIONS.md)
 retains Tokio I/O evidence. Re-read only the source relevant to a changed assumption.
 Application crypto/key-management donors are not selected under [local scope](../architecture/LOCAL_SCOPE.md).

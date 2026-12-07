@@ -39,7 +39,7 @@ reopened for retention. W3 removes the current 8 MiB source ceiling through stre
 retained objects; chunk and segment buffers bound working memory, not source or corpus size. Tree
 selection/reconciliation and publication belong to the daemon and W3/W8 owners, not this one-file reader.
 
-Git history is a separate W11 producer. The selected implementation uses the Rust `gix` library and does not require an installed Git executable or spawn a Git child. This safe-reader package owns neither Git acquisition nor child-process Git policy. Earlier concrete-executable/child-boundary notes are historical constraints on a discarded executable-based proposal, not the current selected design. Do not add alternate Git backends here.
+Git history is a separate W11 producer: commits are read by the Rust `gix` library, never by an executable or child process, under the [history acquisition rules](../README.md#history-acquisition). This package owns neither Git acquisition nor any child-process policy.
 
 ## Failures
 

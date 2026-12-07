@@ -42,7 +42,7 @@ Four kinds of information cooperate:
 | Information | Where it comes from | How it helps the next step |
 |---|---|---|
 | Purpose, responsibilities, rationale and reading routes | Existing README, architecture/ADR, guide text, document introductions, abstracts and symbol documentation | Explain what a part is for and when/why to read a linked section, implementation or test |
-| Structure and observed relations | Source-mapped headings, symbols, imports, links, citations and supported language indexes | Locate a part, its parent and relevant neighbors without rereading whole sources |
+| Structure and observed relations | Source-mapped headings, symbols, imports, links, citations, syntax references and an imported local code graph | Locate a part, its parent and relevant neighbors without rereading whole sources |
 | History | The commits of a source repository: message, date and changed locations | Explain why and when a place changed; lead from a line to the decision behind it |
 | Explanation or synthesis | The consuming agent, saved as a reusable source-linked note | Connect selected facts into an answer; keep inferences and unknowns distinct from source statements |
 
@@ -192,7 +192,7 @@ producers connected for it:
 
 | Source class | What preparation supplies |
 |---|---|
-| Code and plain text in any language | The text as it is; an outline of definitions from a syntax producer; precise relations from a language index |
+| Code and plain text in any language | The text as it is; an outline of definitions and name-resolved references from a syntax producer; resolved relations from an imported local code graph when the user has one |
 | Markdown and other lightweight markup | Text, sections, links and their targets |
 | PDF, HTML, office documents, notebooks, LaTeX | Extracted text with page, section or cell coordinates; title, authors, abstract and bibliography when the producer supplies them; losses and unreadable pages explicit |
 | Version history | One source per commit: message, author date and changed locations |
@@ -324,7 +324,7 @@ compact evidence, the staleness of notes and the freshness of its own index. Age
 generative models and answers, online research planning/crawling, hosted services, legal-record management and
 universal migration are outside it.
 
-Semantic retrieval, document extraction, code structure, precise relations and history are product producers
+Semantic retrieval, document extraction, code structure, code relations and history are product producers
 delivered in the [planned order](../implementation/README.md#next-product-work). Each uses the common source path.
 Further formats, languages, OCR and rerankers extend that path when a workflow needs them. Generated summaries
 are derived assistance, never replacement evidence.

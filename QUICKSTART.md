@@ -78,7 +78,7 @@ Saved paths remain historical with live_status:not_checked; known CONTROL lag do
 The qualified ordinary-repo-1 measurements use optimized RELEASE, not target/debug or default cargo run.
 From the repository root build both sibling executables:
 
-    cargo +1.98.0 build --release --locked -p eliot-search -p eliot-searchd --bins
+    cargo build --release --locked -p eliot-search -p eliot-searchd --bins
 
 The commands below explicitly select that release pair. If Cargo's target directory is configured elsewhere,
 replace .\target with that actual directory; retain the release subdirectory and matching --daemon path.

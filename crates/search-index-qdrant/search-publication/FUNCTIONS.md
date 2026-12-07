@@ -87,8 +87,8 @@ saved source/settings binding, never reparsed or persisted as a second corpus. E
 one verified artifact and decoded view across adjacent pages of that source, and checks exact SDK request bytes.
 
 An in-memory read transaction is not a durable manifest. Interrupted incomplete capture discards the metadata-only
-target; complete capture never substitutes newer live rows. Oversize input refuses or produces an explicit selected
-gap, not a falsely complete half-source. Retry preserves the same fixed input.
+target; complete capture never substitutes newer live rows. Until W3b removes the size ceilings, oversize input produces an explicit gap, never a falsely complete half-source;
+after W3b no size or count refuses or gaps a source. Retry preserves the same fixed input.
 
 ## Stage 2/3A complete-generation operation
 
@@ -167,6 +167,11 @@ fence remains conservative; do not claim bounded remote storage or stop an exter
 
 W2's owned standalone server has one concrete recovery boundary, reusing stopped-root maintenance and the
 existing pending/retirement record. It is not a new lease, epoch service or mutation journal.
+It applies only to targets whose CONTROL row has `hosted_by` = a managed `server_id`
+([fields](../../search-control-redb/FUNCTIONS.md#managed-server-stop-fields)). A target on an explicit
+`--qdrant-url` server (`hosted_by` all zero) has no such fence; the conservative no-mutation rule stays. W3c does
+not need this fence unless the managed server is used: with an external server W3c still works, and an
+uncertain delta there is resolved only by the fresh-physical-successor route.
 
 1. Acquire exclusive root ownership; drain all active root operations and their RPC tasks/channels, stop the
    idle worker by its existing owner protocol, and exclude new launches. Dropping a caller while a detached
@@ -178,7 +183,8 @@ existing pending/retirement record. It is not a new lease, epoch service or muta
    no other direct writer or external replay path. An unavailable port/readiness probe is not proof. W2 already
    excludes overlapping owners of the same storage.
 3. While exclusive ownership still excludes dispatch, page exact pending/retired obligations for that same
-   server/storage and record the controlled stop outcome using each target/operation-revision CAS. No new
+   server/storage and record the controlled stop outcome (`stop_mark`) using each target/operation-revision CAS, for rows whose
+   `hosted_by` equals the stopped server. No new
    global barrier counter is needed. Crash before a mark leaves that obligation conservative. The mark proves
    old request actors are gone; it does **not** prove application, rollback, successful deletion or readback.
    `stop-backend` may now return stopped; it must not restart the server just to finish recovery.
@@ -200,7 +206,11 @@ Never delete backend directories behind a running server.
 <a id="stage-3a-release-gate"></a>
 ## Stage 3A role
 
-The complete-generation path is the correctness/reference implementation. It serves the first build of a root,
+The complete-generation path is the correctness/reference implementation. It writes the same point projection and
+payload schema as the source-local publisher (one [shared table](../search-qdrant-bridge/FUNCTIONS.md#physical-profile-identity)):
+W3c adds validity intervals and source-local close/insert on top of it, and W4/W5/W9/W10 add kinds and fields that
+either publisher can write. W3c owns source-local publication of the existing point kinds and validity; W4 owns name
+points, source cards and scope sets, so W4 does not wait for W3c. It serves the first build of a root,
 an incompatible schema/profile change and recovery. Coalesce newer desired state without unbounded work. Ordinary edits use
 Stage 3B.
 
@@ -222,15 +232,15 @@ This internal collection rollover is not a
 user-data quota. View identity and view-lock paths include PhysicalGenerationId, so sequence reset cannot alias
 an old pin.
 
-Every physical Qdrant point is a bounded `unit` or `name_unit`. The versioned `generation_sources` row is the
+Every physical Qdrant point is a bounded `body` or `name` point (W10 adds `relation`, one per resolved reference, with the target name in the name lane; the shared [point projection](../search-qdrant-bridge/FUNCTIONS.md#physical-profile-identity) lists every kind and field). The versioned `generation_sources` row is the
 published source/document row and the source of the `SourceCard` output projection; there is no
 `generation_source_cards` table, card identity or `logical_card_count`. A source row exists even without a
 retained body and binds status, exact locator, membership/page roots and metadata references. `source_count` is
-the document count, including bodyless members. Keep `name_unit_count` and
-`body_unit_count`; derive the checked remote point total as their sum rather than storing another total.
+the document count, including bodyless members. Keep `name_unit_count`, `body_unit_count` and (W10) `relation_count`; derive the checked remote point total as their
+sum rather than storing another total.
 
 Catalogue-owned basename and other discovery fields live in immutable paged catalogue metadata revisions and
-split into fixed-work UTF-8 lexical `name_unit` ranges, independent of E5 token windows. Extracted titles/authors
+split into fixed-work UTF-8 lexical `name` ranges, independent of E5 token windows. Extracted titles/authors
 and structure names point to the exact Prepared metadata or structure record and range; do not copy Prepared
 name strings into CONTROL. Stream every field range, split only at UTF-8 boundaries, cover the full tail, and
 impose no unit-count ceiling. The shared `generation_evidence` table has one row keyed by the shared point ID,
@@ -256,7 +266,7 @@ encoding.
 
 For each source, replace the complete body-unit set when its body binding or unit payload changes; do not retain
 occurrences inside a changed binding. Any indexed catalogue-metadata or Prepared-record/range binding change
-updates the published source row's name-input revision and closes/replaces that source's complete `name_unit`
+updates the published source row's name-input revision and closes/replaces that source's complete `name`
 projection; do not match name occurrences within it. The status revision is separate: a status-only source-row
 change with unchanged name-input revision updates no name points. A body change that invalidates any
 source-mapped heading binding refreshes the complete name projection too. A membership change that alters
@@ -269,7 +279,7 @@ revisions still get new body point IDs and evidence bindings.
 
 Before any Qdrant request, CONTROL seals the complete fixed delta: expected current `(PhysicalGenerationId,
 PublicationSeq = g)` and source binding; its durably reserved unused `PublicationSeq = h`, where `h > g`; exact
-ordered `close_ids`; exact bounded `insert_pages` for `unit`/`name_unit` points with IDs, payload, ScopeSetId,
+ordered `close_ids`; exact bounded `insert_pages` for `body`/`name`/`relation` points with IDs, payload, ScopeSetId,
 source locator key, tagged body or name evidence, and optional vector-input binding; the expected published source
 binding, its status/name-input revisions and catalogue metadata-page root; operation
 revision; and bounded page/request-byte facts. Never reassign a reserved sequence after abandoning a delta;
@@ -284,7 +294,7 @@ Close only the sealed old body/name-unit IDs, setting `valid_to = h` by ID; inse
 `valid_from = h` using InsertOnly. Before any `u64`→Qdrant-wire conversion, validate reserved `h` is within the
 exact safe-integer range; if no unused safe value remains above current `g`, roll over to a fresh physical
 generation instead of wrapping or rounding. Readback validates exact integral values in the same range. Never
-close by `source_id`: new births carry that same source ID and must remain open. Wait for each request to be
+close by `source_key`: new births carry that same source key and must remain open; closing is by exact point ID. Wait for each request to be
 terminal, verify exact payload/IDs/counts, then atomically compare the source wanted guard and current pair and
 commit the new complete source metadata and `PublicationSeq = h`.
 Healthy acceptance uses the already-accepted guarded predecessor and the changed source's sealed current-point
@@ -295,12 +305,17 @@ all affected IDs and payloads, then atomically replace the source's current-poin
 Unchanged source roots
 and evidence remain valid by that predecessor proof; do not rescan the whole catalogue for each healthy edit.
 Initial/full-generation builds, import and recovery retain complete graph validation.
+A current generation whose profile lacks the `validity1` token (the Stage-2 collections: `source_id` payload, no
+intervals) is served as an immutable legacy view with no validity filter and never receives a delta; the next
+`index` rebuilds it through the complete-generation route with the new tokens (fresh physical generation,
+`valid_from = 0`). The exact filter and payload are in the
+[bridge](../search-qdrant-bridge/FUNCTIONS.md#physical-profile-identity).
 Every query applies the pinned view interval `valid_from <= g` and (`valid_to` absent or `valid_to > g`) to
 candidate points and the matching `idf.corpus`. The same captured `g` selects CONTROL's versioned source,
 membership, path/component, selector and evidence rows. Keep those intervals: a fresh redb transaction opened
 after a bounded staging commit can see `h` rows while the current pointer is still `g`; redb MVCC protects only
-transactions already open before that commit. Body ranking uses `kind=unit`; name discovery uses
-`kind=name_unit`. For each lane, the fixed IDF corpus is the complete published view's visible points of that
+transactions already open before that commit. Body ranking uses `kind=body`; name discovery uses
+`kind=name` (and `relation` points through the same name lane). For each lane, the fixed IDF corpus is the complete published view's visible points of that
 kind. Collection, class, path and exact-source selection narrow candidate filters only; they are not folded into
 `idf.corpus`. This gives every selector page one defined statistic over the same full body/name corpus, rather
 than page-specific scores or a huge selected-union filter. Scores are not described as collection-specific IDF.
@@ -386,7 +401,7 @@ object/Qdrant cost rather than claiming bounded disk use under arbitrarily long 
 
 Vectors (W5) are written with `update_vectors`, which leaves the point payload and therefore its ScopeSetId,
 source_locator_key and `valid_to` unchanged; never re-upsert a whole point to add vectors. It applies to both
-`unit` and `name_unit` points: embed each exact saved body/name input range into the same named multivector slot,
+`body` and `name` points: embed each exact saved body/name input range into the same named multivector slot,
 using the selected `MaxSim` comparator. Register the initial compatible named vector slot, and each later
 compatible slot, additively on the physical generation's Multi-vector collection with Qdrant `CreateVectorName`;
 the initial slot extends an empty vector-configuration map even when the lexical collection already has points. For
@@ -447,7 +462,7 @@ monotone cleanup floor, fixed pending source delta/dispatch state, current/versi
 metadata and the small view manager; point deletion stays inside the actual publisher and has no separate
 reclaimer journal.
 
-After code run minimal locked Rust 1.98 check/Clippy for actual consumers. Focused connected cases cover initial/
+After code run minimal locked check/Clippy for actual consumers. Focused connected cases cover initial/
 empty/gap builds, lost responses, conflict, commit/install crash, restart, dropped notifications, edit/removal,
 incomplete inventory, old guards, delayed effects versus cleanup and bounded recovery. Stage 3B adds per-source
 close/insert, old and new views side by side, a crash before the CONTROL commit, cleanup below the oldest live

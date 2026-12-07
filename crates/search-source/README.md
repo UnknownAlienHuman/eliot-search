@@ -90,6 +90,44 @@ complete observations. Current Index abort behavior is current implementation; W
 publication and truthful status contract. Catalogue reconciliation and wire shape belong to the [central
 plan](../../docs/implementation/README.md#w3), not this value/acquisition owner.
 
+<a id="collections-registration-membership-and-class"></a>
+## Collections: registration, membership and class
+
+Current code has no collection registry and no `CollectionId`: Index admissions are one root-wide union, and the
+source class is computed in [published_corpus.rs](../../bins/eliot-searchd/src/published_corpus.rs)
+(`source_class`/`classify_path`) from the absolute path of the source. That heuristic misclassifies a project that
+lives under a `vendor` directory (every file becomes `Vendor`). Target shape:
+
+| Surface | Behavior |
+|---|---|
+| `eliot-search collection add NAME PATH` | Allocates a `CollectionId` (128-bit random from the OS source, as SourceId), stores NAME and the root locator, and admits PATH (a directory tree or one file) through the same admission as `index PATH`. NAME is non-empty, has no control characters and is unique after Unicode lowercase; duplicates fail. Prints the id (32 hex), name and root. |
+| `eliot-search collection rename OLD NEW` | Changes only the name in the same row; id, membership and points are untouched. |
+| `eliot-search collection remove NAME` | Deletes the collection row and its memberships under one CONTROL guard. A source with no remaining membership leaves the selected inventory for new generations; retained objects stay until maintenance; user files are never touched. |
+| `eliot-search collection list` | One JSON object per line: `{"id": "<32 hex>", "name": "...", "root": "<native path>", "namespace": "<32 hex>"}`. |
+
+CONTROL table `collections` (the [CONTROL recipe](../search-control-redb/FUNCTIONS.md) owns key/row bytes and the
+CAS; logical shape here): key = `CollectionId`; value = `{name: UTF-8, root_locator: native path bytes,
+member_namespaces: [SourceNamespaceId], revision: u64}`. The name is an editable label and never a key. The first
+entry of `member_namespaces` is the data root's file namespace; each `history add` appends one history namespace
+(below). `collection list` prints the first entry as `namespace`.
+
+Membership row: `(CollectionId, SourceId, collection_relative_locator, class)`. Overlapping collections resolve one
+SourceId and several rows. The collection-relative locator is the native path below the collection root, never an
+absolute path.
+
+**Class rule** (computed from the collection-relative path when the membership is written; stored on the row):
+
+| Class (existing `SourceClass` in [model.rs](../search-index-qdrant/search-qdrant-bridge/src/model.rs)) | Rule, first match wins, ASCII case-insensitive |
+|---|---|
+| `Vendor` | any directory component of the relative path (the final file name excluded) equals `vendor` |
+| `Documentation` | extension is `md`, `markdown`, `rst` or `adoc` |
+| `Primary` | everything else, including an unparsable locator |
+
+The collection root and its ancestors do not take part, so a collection located inside a `vendor` directory keeps
+its own files `Primary`. Change `classify_path` to take the relative path and `source_class` to strip the membership's
+root first. W11 adds a fourth class `History` that is assigned only to sources of a history namespace (never by path).
+A different rule is a new rule version and rewrites membership rows through ordinary reconciliation.
+
 ## Identity and current state
 
 - **Current S1:** native retention generates SourceNamespaceId from the operating-system random source on the first successful source commit and independently generates SourceId. Served-baseline import preserves the archived portable identities.
@@ -112,6 +150,65 @@ uses retained objects and never re-prepares merely to copy the baseline.
 A stale source-row or registration guard preserves the newer logical current row and its immutable object. The rejected object may remain unreferenced. A stale writable transaction need not preserve physical control.redb bytes. Read-only capture and pre-write observation/refusal are separate boundaries.
 
 read_object uses the addressed retained bytes even after the live source changes. Missing or corrupt objects fail; the reader does not fall back to the live path or recreate the object. S1 native evidence includes a directory-junction refusal; the regular-file symlink case was NOT_RUN because Windows returned privilege error 1314. S1 registration-only stale-CAS coverage uses an external fixture transition, not an implemented unregister/re-add command.
+
+<a id="history-acquisition"></a>
+## History acquisition (W11)
+
+Each commit is one source in a per-repository history namespace. Implementation: the Rust `gix` crate (at least the
+inspected 0.91, [register](../../docs/audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#code-and-history-donors)); no
+`git` executable, no child process. Source class `History`; the locator is the bytes `git:<oid hex>` in that
+namespace's locator index (not a path).
+
+**Selection.** Explicit per repository root, separate from the tree walk (which still excludes `.git`):
+
+| Command | Behavior |
+|---|---|
+| `eliot-search history add COLLECTION PATH` | PATH must be a work-tree or bare repository root. Allocates a history `SourceNamespaceId` for it, records it in the collection's `member_namespace` list, and admits its commits |
+| `eliot-search history remove COLLECTION PATH` / `history list` | Detach (sources leave the inventory like `collection remove`) / one JSON line per repository with namespace, root, refs and last tip |
+
+**Reading.** Open with `gix` read-only and isolated configuration: isolated open options (no system, global, user or
+environment config), no hooks (none are run on read), no filters, textconv or diff drivers (only objects are read,
+never worktree files or attributes), no external alternates (read `objects/info/alternates` first; a target outside
+the repository's own directory means those objects are not read and the missing ones are gaps; if the API cannot be
+configured this way, refuse that repository with `HISTORY_ALTERNATES_EXTERNAL`). No network ever. Shallow boundaries
+and missing (partial-clone) objects are reported as gaps `HISTORY_SHALLOW_BOUNDARY` / `HISTORY_OBJECT_MISSING`
+naming the commit; a reached-but-absent parent never ends the walk silently.
+
+**Incremental, paged.** CONTROL keeps `(history namespace, ref name bytes) → last recorded tip oid` for
+`refs/heads/*`, `refs/remotes/*`, `refs/tags/*` (peeled) and `HEAD`. A run walks from each current tip and stops a
+branch at a commit that is already a source. Pages: default 1000 commits per CONTROL transaction (configurable);
+no count cap. A rewritten ref leaves old commits as sources and moves the tip row; nothing is deleted.
+
+**Canonical commit record.** The retained Source bytes of a commit, UTF-8 unless the message/ident bytes are not:
+
+```text
+commit <oid hex>\n
+parent <oid hex>\n                       (zero or more, in commit order)
+author <name> <email>\n                  (as `Name <email>` in the commit, angle brackets kept)
+author-date <RFC3339>\n                  (commit's own offset, seconds precision: 2026-11-02T10:11:12+02:00)
+message-length <decimal byte count>\n
+\n
+<message bytes exactly as stored>\n
+\n
+<status>\t<path>[\t<old path>]\n          (zero or more, sorted by path bytes)
+```
+
+`message-length` is the one line beyond the minimal header: it makes the message/path boundary unambiguous when
+the message contains blank lines. The `\n` after the message belongs to the format, not the message. Status is one
+of `A`, `M`, `D`, `T` (type change) or `R` (rename; `old path` present). A merge lists changes against its first
+parent; a root commit against the empty tree. Renames come from gix rename tracking when the library offers it, else
+the commit shows `D` and `A`. Bytes are stored losslessly: a non-UTF-8 message, ident or path stays as bytes in the
+retained object (Raw Exact works) and preparation records the ordinary InvalidUtf8 gap with the detail
+`HISTORY_NON_UTF8`; a path containing TAB or LF is likewise a gap (`HISTORY_PATH_NOT_REPRESENTABLE`) and its line is
+omitted. The commit's own identity is its oid in the record and locator, not the source digest.
+
+**Binding a file revision to a commit.** ELIOT computes the git blob id of the retained bytes by streaming
+`"blob <len>\0" + bytes` through SHA-1 (SHA-256 when the repository's object format is sha256), then: candidate
+commits are the history sources whose path lines name the file's repository-relative path (newest first); for each,
+read the tree entry id at that path with gix and compare. The first equal id binds the file revision to that commit;
+no match, or a path under autocrlf/clean-filter differences (the working-tree bytes differ from the stored blob), is
+`unbound` with its cause and never a guess. The lookup reads only local objects, is paged with the query's deadline
+and continuation, and makes no claim for content the repository never stored.
 
 ## Retained-only preparation
 

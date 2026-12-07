@@ -25,5 +25,5 @@ LSP types/framing remain inside one optional adapter and start with full-sync op
 a locator, not source authority. Do not create an incremental patch engine or semantic-index platform.
 
 If implementation is selected, change the direct query/LSP consumer and remove the old overlay API in the same
-slice. Run minimal Rust 1.98 compiler/Clippy for actual consumers. Self-tests of a disconnected store are not a
+slice. Run minimal compiler/Clippy for actual consumers. Self-tests of a disconnected store are not a
 product gate.

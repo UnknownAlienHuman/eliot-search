@@ -42,9 +42,10 @@ remain appropriate for historical evidence. When changing a scope or delivery in
 
 ## Published documentation versus code
 
-Main's source still includes legacy implementations. #610's source removals and dependency changes apply only
-to their named branch revisions. An absent caller in an old audit is not permission to delete current code.
-Read actual manifests, dispatch and consumers before acting.
+Main's source still includes legacy implementations. PR #610 was closed unmerged: its removals and dependency
+changes are not main state. An absent caller in an old audit is not permission to delete current code.
+Read actual manifests, dispatch and consumers before acting. "#598 work" means the local `codex/598-*`
+branches of the closed, not-planned encrypted-storage issue: leave them untouched and never integrate them.
 
 Old Architecture 8.4, P00, swarm, wave packets, generated coverage maps and their xtask/workflow consumers
 have been removed together. [Pre-cleanup history](https://github.com/UnknownAlienHuman/eliot-search/tree/f3d710131aa3b06a63198694bed7ec82b1e251df) is available only for a specific source investigation;

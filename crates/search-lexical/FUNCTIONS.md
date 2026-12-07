@@ -7,7 +7,7 @@
 This owner defines the concrete lexical meaning consumed by preparation, publication and query. It does not own
 source identity, publication state, scope, evidence or Exact. R052 removes hidden Qdrant defaults and separates
 physical index schema from query-time BM25 scoring. The [bridge](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md)
-owns `unit`/`name_unit` payload mapping and selected-scope filtering. The logical SourceCard is a view of the
+owns `body`/`name`/`relation` payload mapping and selected-scope filtering. The logical SourceCard is a view of the
 versioned source row and its paged catalogue metadata. Point evidence uses the existing tagged `Body | Name`
 mapping: a name entry points to an exact catalogue page/field/range or a real Prepared source mapping, without
 copying Prepared text into another evidence record.
@@ -19,11 +19,11 @@ a forwarding crate, profile registry or unused text composer.
 
 ## Physical text-index profile V1
 
-The selected W4 physical collection uses one vectorless collection and two text fields, each on one point kind:
+Point kinds are `body`, `name` and `relation` (earlier text and current code say `unit`, and the planned `name_unit`; the payload keyword values belong to the bridge recipe). The selected W4 physical collection uses one vectorless collection and two text fields:
 
 ```text
-retrieval_text  # body text on unit
-name_text       # source-global metadata window on name_unit
+retrieval_text  # body text on body points
+name_text       # name points: metadata window; relation points: target name
 ```
 
 Build the text index with every behavior/resource field explicit:
@@ -61,7 +61,7 @@ index residency. An incompatible physical-profile change creates a fresh never-r
 collection is never reinterpreted. W5's compatible additive named-vector slots use the bridge's explicit
 `CreateVectorName` operation and leave the existing text profile intact.
 
-Stage 2 indexes only `retrieval_text`. W4 adds `name_text` on `name_unit` points, plus `kind`, `scope_set_id` and
+Stage 2 indexes only `retrieval_text`. W4 adds `name_text` on `name` points (W10 also on `relation` points), plus `kind`, `scope_set_id` and
 `candidate_bucket` fields. These belong to the physical profile/readback. Do not append name metadata to body
 text or silently claim that a legacy unit-only collection supports name search.
 
@@ -97,7 +97,7 @@ alternative text composition is a new physical retrieval profile and fresh gener
 W4 exposes a logical SourceCard from the versioned CONTROL source row and its metadata-page root. At admission,
 capture paged, source-bound fields for the basename, available extracted titles/authors and actual identifier
 values. Keep fields distinct; do not concatenate them without field boundaries. Split every complete field value
-into fixed-byte-work UTF-8 windows and publish each as a `name_unit` with its exact catalogue revision, field and
+into fixed-byte-work UTF-8 windows and publish each as a `name` with its exact catalogue revision, field and
 range binding. The tagged name-evidence entry points to those immutable pages or, for a genuinely source-mapped
 heading, to the exact Prepared reference/range; it does not duplicate the text. This partition is independent of
 the embedding model: a later E5 input window may subdivide a name unit for vector preparation, but it must not
@@ -110,14 +110,14 @@ that duplicate terms. Do not put membership-relative paths in `name_text`: one l
 several different paths. Resolve exact full paths, exact basenames and path-prefix requests through the pinned
 catalogue and selected membership, preserving every ambiguous match. A typo or near-spelling guarantee for
 metadata names or paths is not supplied by this Code/BM25 profile; there is no fuzzy membership-path ranking.
-Names stay off body `unit` text: repeating a filename on every body unit inflates BM25 term frequency. A
-`name_unit` nomination maps to the logical card and metadata binding, never to a fabricated body excerpt or
+Names stay off body text: repeating a filename on every body unit inflates BM25 term frequency. A
+`name` nomination maps to the logical card and metadata binding, never to a fabricated body excerpt or
 body line range. Source paths/statuses remain source-bound metadata, not content-vector cache keys.
 
 The selected Code profile disables stemming to preserve identifier meaning. It does not provide natural-language
 morphology/stemming. Treat natural-language stemming and typo/near-spelling discovery as product gaps until an
 explicit, measured producer/profile supplies them; do not silently replace the Code tokenizer or add a second
-ranking engine here. W5's E5 semantic lane also searches bounded `name_unit` text, but it is not a guaranteed
+ranking engine here. W5's E5 semantic lane also searches bounded `name` text, but it is not a guaranteed
 spelling-correction feature and does not search membership-relative paths.
 
 Punctuation-sensitive identifiers/operators/strings remain retained-source Exact. Code tokenization does not make
@@ -146,7 +146,7 @@ them. No baseline `score_threshold`: use bounded top-k because absolute BM25 sco
 ## Ranking and filter semantics
 
 `TextQuery` is any-token BM25 nomination. Free query text is not parsed as Boolean, phrase or negation syntax.
-Body BM25 applies to `unit.retrieval_text`; name BM25 applies to `name_unit.name_text`. Each lexical lane's IDF
+Body BM25 applies to `body.retrieval_text`; name BM25 applies to `name.name_text`. Each lexical lane's IDF
 base is all visible points of its matching kind in the pinned physical generation, independent of selected
 collections, path, class and candidate bucket. This deliberately uses generation-wide, kind-specific
 statistics; it does not claim selected-scope IDF. Candidate filters still enforce the exact selected scope and
@@ -182,8 +182,8 @@ Neither case uses a sentinel or treats an empty canary response as proof.
 
 Query requests explicitly return no vectors and only the routing payload required for evidence lookup
 (`source_namespace_id`, `source_id`, canonical `source_key`, point `kind`; point ID comes from the result). Do not
-return `retrieval_text` or `name_text` as body excerpts. A `unit` resolves to retained body evidence; a
-`name_unit` resolves to its exact source-bound metadata field/range and logical card. Neither the vector match
+return `retrieval_text` or `name_text` as body excerpts. A `body` point resolves to retained body evidence; a
+`name` resolves to its exact source-bound metadata field/range and logical card. Neither the vector match
 nor its metadata text authorizes a fabricated body quote or line range.
 
 The text indexes do not create HNSW links. W5's separate MaxSim vector slot retains HNSW; the bridge owns and
@@ -208,10 +208,28 @@ retrieval-text composer if real callers justify it; inline it otherwise.
 
 ## Focused verification
 
-After code and minimal Rust 1.98 check/Clippy, verify exact schema readback including text HNSW disabled, payload
+After code and minimal check/Clippy, verify exact schema readback including text HNSW disabled, payload
 HNSW enabled only for `scope_set_id`/`kind`, `Cached` text/filter memory, disabled stemmer/phrase, absent
-stopwords/length/nested and Code tokenizer subword/joined behavior. Verify bounded lossless `name_unit`
+stopwords/length/nested and Code tokenizer subword/joined behavior. Verify bounded lossless `name`
 partitioning with exact metadata bindings, all-token filter behavior, k/b validation, no score threshold, minimal
 payload/no vectors, kind-specific generation-wide IDF, punctuation Exact separation, canaries only for token-bearing
 kinds, exact tokenless/zero-kind readiness, and cold/warm resource cost. The continuation recipe owns ranking and
 progress integration checks. R052 changes docs only.
+
+## Name windows, relation names and batches
+
+Defaults, not ceilings; each is recorded in the generation's physical-profile record so a reader knows what built it,
+and is configurable per build (changing one is a fresh generation of the affected kind):
+
+| Parameter | Default | Rule |
+|---|---|---|
+| `name_window_bytes` | 4096 | A metadata field value, heading label, symbol name or relation name longer than this is cut into consecutive windows of at most this many UTF-8 bytes. Each cut is at a scalar boundary, preferring (within the last 256 bytes of the window) a boundary after a non-alphanumeric byte so Code-tokenizer tokens are not split; no overlap, no gap, no dropped tail. Every window is its own `name` point with exact field/range binding, so concatenating the windows reproduces the field |
+| `point_batch` (B) | 128 points per InsertOnly call | The bridge's `MAX_PAGE_POINTS` today; the call is also limited by its request-byte page. Work is split into batches of B and every batch is `wait=true`; B bounds one request, never the number of points |
+
+`relation` points: one point per RELATION record ([codec 2](../search-prep/README.md#prepared-codec-2)) whose
+`target_name` resolves to text; `name_text` is the target name, followed on a new line by the `target_qualified`
+value when present (a field boundary, not an alias). A relation name over `name_window_bytes` is windowed like any
+name. The point's evidence is the RELATION record (origin range, kind, coverage), never `name_text`: a hit is a lead
+to the use site, labelled `name_resolved`, `graph_resolved` or `unbound`. `unbound` records are projected too and
+stay marked. Relation names stay out of body text for the same TF reason as file names. An empty target name
+produces no point.

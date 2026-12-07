@@ -16,8 +16,8 @@ not cross-revision continuity or a backend point ID.
 
 ## Representation and ownership
 
-PreparationSettings is registry-owned: utf8_version, line_unitizer_version, preferred_unit_bytes and max_unit_bytes.
-The supported pair is 1/1 with 0 < preferred <= hard <= the registry's 64 KiB complete-unit maximum.
+PreparationSettings is registry-owned: utf8_version, line_unitizer_version, preferred_unit_bytes and max_unit_bytes (current code); codec 2 adds `structural_profile`, `extraction_profile` and `relation_profile` (all `u16`, 0 = none; [definition](../README.md#settings-fields)).
+The supported pair is 1/1 (profile fields 0 or a known id) with 0 < preferred <= hard <= the registry's 64 KiB complete-unit maximum.
 PreparationLimits separately carries fail-only input/output/line/unit/encoded ceilings. Changing those ceilings
 cannot change successful encoded bytes.
 
@@ -31,6 +31,8 @@ The artifact never contains its own subsequently returned ObjectRef. Only the cu
 later evidence records bind that reference.
 
 ## Saved wire and acceptance
+
+This section describes implemented codec 1 (`ELSPRP01`, version 1). Codec 2 is defined once in [the preparation recipe](../README.md#prepared-codec-2); the decoder dispatches on the version field and keeps this path unchanged.
 
 The little-endian complete artifact has magic ELSPRP01 and codec version 1, followed by:
 source namespace/SourceId, registration revision, exact input ObjectRef format/kind/digest/length,
@@ -74,9 +76,9 @@ artifact. inspect_prepared_utf8 returns its validated PreparedBinding and borrow
 a current-source row. That existing binding can validate a historical ref; it does not itself verify the outer
 Prepared ObjectRef, replace the retained Source check or promise retention after collection.
 
-The first [structural consumer](../README.md#first-structural-producer) adds reusable Markdown outline/link ranges
-through Prepared v2 here. Its binding includes the structural profile from the same preparation settings/cache key;
-v1 decodes as profile 0 with text/units and unavailable structure. Keep the current v1 description above as implemented
+The first [structural consumer](../README.md#first-structural-producer) adds Markdown heading/link records
+through [Prepared codec 2](../README.md#prepared-codec-2) here (the single layout definition; this package implements its codec and the v1 reader). Its binding includes the profile fields of the same settings/cache key;
+v1 decodes as profiles 0/0/0, kind 1, `complete` true, with text/units and unavailable structure. Keep the current v1 description above as implemented
 behavior. The linked owner specifies compatible current-row decoding and explicit profile selection before
 re-preparation: repeating unchanged ordinary Index must not be claimed to upgrade cached v1 artifacts. Preserve old
 reads and the shared reader/marking path; do not introduce a second artifact store.
@@ -109,3 +111,15 @@ and real consumers. Focused saved-artifact cases cover exact text/ranges, borrow
 settings binding, ceiling-independent identity, corrupt counts/ranges/flags/trailing bytes, integrity and transient
 execution failures. Runtime qualification of shared object/CONTROL/CLI behavior belongs to its designated verifier;
 this recipe does not assert those commands have passed.
+
+## Extracted representation units (W7)
+
+For `representation_kind` 2 the unitizer takes the PAGE ranges as input and chooses units per page. `choose_end` in
+[layout.rs](src/layout.rs) works over one text and its `LineSpan` inventory and ends a unit at the last line end
+at or before `preferred`, else at the first line end within `hard`, else at a scalar boundary. Forced boundary rule:
+call it with the page's text slice and its own line inventory, so `start + preferred`, `hard` and the "rest fits"
+early return are clamped to the page end; a unit that would reach the page end ends exactly there, and the next
+unit starts at the next page's first byte. The U+000C separator belongs to no unit. In the Extracted
+representation U+000C also terminates a logical line (identity UTF-8 does not), so each page starts a new logical
+line and `ends_at_line_boundary` is true at a page end. An empty page range (a gap page) yields no unit. Add the
+page-clamped call as a new function next to `choose_end`; the UTF-8 identity path is unchanged.

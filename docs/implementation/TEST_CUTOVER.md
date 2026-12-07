@@ -140,27 +140,46 @@ Do not require a particular tool sequence if a different route reaches sufficien
 <a id="seed-tasks"></a>
 ### Seed tasks
 
-This repository is the code corpus; W7 adds matching tasks for one document collection. Expected evidence names
-a place at the indexed revision.
+**Corpus.** The code corpus is this repository at commit `7ac7bd2e`, checked out into its own directory and
+registered as one collection. `docs/implementation/TEST_CUTOVER.md` and `docs/audit/` are excluded from that
+collection: they contain these questions next to their answers. History tasks also select that checkout's
+repository. Expected evidence below names places at that revision, so later code changes do not move it.
 
-| # | Task as the agent states it | Expected evidence | Exercises | Item |
+**Pass rule.** A task passes when the agent, through the packaged MCP or CLI only, reads the expected evidence (or
+evidence that supports the answer equally) and its answer states the fact correctly; a reviewer checks the answer
+against the cited ranges. Tasks marked *ranked* also require the expected file among the first five results of one
+Search or Inspect call. A wrong or unsupported explanation fails even when the evidence was reached.
+
+| # | Task as the agent states it | Expected evidence at `7ac7bd2e` | Exercises | Item |
 |---|---|---|---|---|
-| S1 | Where is `MCP_ROOT_BUSY` produced? | `bins/eliot-search-mcp/src/server.rs` and `window.rs` | Identifier | current Search |
+| S1 | Where is `MCP_ROOT_BUSY` produced? | `bins/eliot-search-mcp/src/server.rs` (lines 623, 757) and `bins/eliot-search-mcp/src/window.rs` (line 436) | Identifier | current Search |
 | S2 | What happens when a second process takes the root lock? | `acquire_lock` in `crates/search-runtime/search-runtime-owner/src/plain_root.rs` | Words | current Search |
-| S3 | Why was encryption removed from the product? | `docs/architecture/LOCAL_SCOPE.md` | Rationale | current Search |
-| S4 | Where is text split into chunks? | `choose_end` in `crates/search-prep/search-unitizer/src/layout.rs` | Idea in other words: the source says "unit" | W5 |
-| S5 | How do I add support for PDF files? | The preparation recipe and W7 of the plan | Topic absent from code | W5 |
-| S6 | What is this project for? | `README.md` and `docs/architecture/README.md` | Orientation | W6 |
-| S7 | Open `framed_search.rs` | `bins/eliot-searchd/src/framed_search.rs` itself | File by name | W4 |
-| S8 | Как устроена публикация индекса? | The publication source and its recipe | Russian query over English sources | W5 |
-| S9 | What happens when two agents query at the same time? | The root lock owner and the MCP admission code | No lexical overlap | W5 |
-| S10 | Which function decides where a retrieval unit ends, and what calls it? | `choose_end` and its caller | Definition and caller | W9, W10 |
-| S11 | Why did a named behavior change? Use one commit of the last month | That commit's message | History | W11 |
-| S12 | Read lines of a known file from a reference emitted in an earlier session | The same bytes as that revision | Direct Read after exit | W1 |
+| S3 | Why was encryption removed from the product? | `docs/architecture/LOCAL_SCOPE.md`, opening section | Rationale | current Search |
+| S4 | Where is text split into chunks? *ranked* | `choose_end` in `crates/search-prep/search-unitizer/src/layout.rs` | Idea in other words: the source says "unit" | W5 |
+| S5 | How should support for PDF files be added? | `crates/search-prep/README.md` section "W7 PDF extraction memory and coordinates" and W7 in `docs/implementation/README.md` | Topic absent from code | W5 |
+| S6 | What is this project for? | `README.md` and the Vision in `docs/architecture/README.md` | Orientation | W6 |
+| S7 | Open `framed_search.rs` *ranked* | `bins/eliot-searchd/src/framed_search.rs` first, not `framed_search/window.rs` | File by name | W4 |
+| S8 | Как устроена публикация индекса? *ranked* | `bins/eliot-searchd/src/published_corpus.rs` and `crates/search-index-qdrant/search-publication/FUNCTIONS.md` | Russian query over English sources | W5 |
+| S9 | What happens when two agents query at the same time? *ranked* | `open_plain`/`acquire_lock` in `plain_root.rs` and the admission semaphore in `bins/eliot-search-mcp/src/server.rs` | No lexical overlap | W5 |
+| S10 | Which function decides where a retrieval unit ends, and what calls it? | `choose_end` (`layout.rs:85`) and its caller at `layout.rs:50` | Definition and caller | W9, W10 |
+| S11 | Why does Exact refuse an empty explicit source selection? | Commit `3afe4155` message ("refuse an empty selection instead of proving absence") and its changed `dto.rs` validators | History | W11 |
+| S12 | Read lines 85–100 of `layout.rs` from a `read_ref` emitted by a Search in an earlier, exited process, with Qdrant stopped | The same bytes as that revision, by `line_start/line_end` and by the emitted byte range | Direct Read after exit | W1 |
+| S13 | Which `validate` enforces the Prepared object size limit? | `impl ObjectRefDto { fn validate }` in `crates/search-provider-protocol/src/dto.rs` (line 361), distinguished from the other `validate` methods in that file | Duplicate names with owners | W9 |
+
+W7 adds one document collection when it lands: at least three openly licensed papers with text layers, one
+scanned (image-only) PDF, one encrypted PDF and one malformed PDF, recorded with SHA-256 in
+`qualification/pdf-corpus.md` together with these tasks' expected pages:
+
+| # | Task | Expected evidence | Item |
+|---|---|---|---|
+| S14 | A question about one paper's method | The page range stating it, cited by page | W7 |
+| S15 | Which pages could not be read? | The scanned PDF's pages listed as `PDF_PAGE_NO_TEXT` and the encrypted PDF as `PDF_ENCRYPTED` | W7 |
+| S16 | Index the collection including the malformed PDF | The run completes; the malformed file has `PDF_PAGE_LOAD_FAILED` or `PRODUCER_CRASHED`, the others are searchable | W7 |
 
 W3 cases: at least 100,000 files; one file of at least 1 GiB; a one-file edit; a no-op run; two parallel searches
-during an Index run; a second MCP process searching during an Index run. Each completes correctly. These sizes
-are test inputs, not limits.
+during an Index run; a second MCP process searching during an Index run; an existing format-1 root opened by the
+new build with its old refs still readable; an interrupted managed-server start. Each completes correctly. These
+sizes are test inputs, not limits.
 
 Direct Read (W1): read known references with Qdrant stopped and after the emitting session/process exits. Test
 missing Source/Prepared, binding mismatch, UTF-8/range boundaries and cancellation through actual CLI/MCP.
@@ -202,7 +221,7 @@ These are later behavior cases, not tests to write before implementation or evid
 | Model replacement and background embedding during Continue | No mixed vector spaces; prior rows stay fixed; new batches report their discovery/coverage semantics |
 | Failed subtree scan beside successfully edited sources | Successful changes publish; incomplete observation does not delete unseen members; failures remain visible |
 | Two MCPs plus CLI and an idle worker during maintenance | One background owner across idle; no duplicate polling; verified stop does not deadlock on shared-root admission |
-| Stale SCIP without embedded text/manifest; Unicode before a reported range | No fabricated digest binding; coordinates follow declared encoding and unbound relations stay unverified |
+| Code graph built before a file edit; Unicode before a reported line | That file's imported relations stay `unbound`; own syntax relations of the new revision are `name_resolved`; line-to-byte conversion uses the retained text |
 | A source beyond Tree-sitter's u32 coordinate range; PDF adjacent page end/start; very large Exact literal | Outline gap leaves text usable; synthetic page boundaries never fabricate text evidence; pattern and prefix-table memory stay paged |
 | Note cites its own prior revision; unresolved link becomes resolved after target recreation | Self-history adds no independent support; path/view-keyed reverse resolution and affected aggregates update |
 | Markdown navigation link versus version-bound note citation; target moved | Navigation resolves the selected view; citation preserves its original revision and note staleness; reverse aggregates update |

@@ -1,7 +1,7 @@
 # ELIOT Search agent packages
 
 This folder contains package source and templates, not active client configuration or installation proof.
-Current packages contain the MCP, daemon and operator CLI binaries, but not Qdrant. The canonical
+Current packages contain the MCP, daemon and operator CLI binaries, but not Qdrant (W2 adds it; see [package components](#package-components)). The canonical
 [skill](skills/eliot-search/SKILL.md) is shared; the single Rust
 [MCP consumer](../../bins/eliot-search-mcp/src/entry.rs) uses sibling eliot-searchd.exe through the existing SDK.
 
@@ -27,10 +27,13 @@ $packageOptions = @{
 & .\integrations\eliot-search\scripts\build-packages.ps1 @packageOptions
 ~~~
 
-For current operational ranked search, pass QdrantUrl explicitly; without it, Raw/Decoded tools remain possible
-but ranked operations return MCP_QDRANT_URL_REQUIRED. W2 will package Qdrant and make a root-owned local
-endpoint available when no URL is supplied. An explicit URL remains operator-owned connect-or-error and is never
-replaced by the managed server. There is no guessed endpoint default.
+Today ranked operations need `-QdrantUrl`; without it Raw/Decoded tools work but ranked operations return
+MCP_QDRANT_URL_REQUIRED. W2 changes the builder and launchers as follows: `-QdrantUrl` stays optional (the builder
+already adds `--qdrant-url` only when supplied, build-packages.ps1:156 and :198); **omitting it is the managed
+default** and the generated `mcp.json` and MCPB manifest carry no `--qdrant-url`; supplying it bakes that explicit,
+operator-owned URL (connect-or-error, never replaced by the managed server) and the package still carries
+`qdrant.exe`, unused. The mandatory `-QdrantBinary` parameter is the extracted official `qdrant.exe` (release asset
+`qdrant-x86_64-pc-windows-msvc.zip`); the builder never downloads it. There is no guessed endpoint default.
 The actual launcher accepts required absolute --data-root, optional --qdrant-url and optional --daemon;
 the package relies on the two sibling binaries instead of embedding a daemon override. Source-info annotations
 default on in MCP query schemas; there is no source-info launcher flag or public source_info RPC.
@@ -61,9 +64,43 @@ OutputDirectory/
 ~~~
 
 This is the current output layout. W2 extends every packaged route that supports managed ranked search with the
-compatible Qdrant executable beside `eliot-searchd.exe` (including `plugin/bin/qdrant.exe` and the MCPB
-`server/qdrant.exe`). The package carries the program only; Qdrant storage and runtime state remain per data root
-and per-user storage locations, never in the package.
+compatible Qdrant executable beside `eliot-searchd.exe` (`plugin/bin/qdrant.exe`, MCPB `server/qdrant.exe`) and a
+`components.json` beside it. The package carries programs and read-only components only; Qdrant storage and
+runtime state stay per data root and per-user storage locations, never in the package.
+
+<a id="package-components"></a>
+### Package components and `components.json`
+
+`components.json` (UTF-8 JSON, written by the builder next to `eliot-searchd.exe`: `plugin/bin/components.json`,
+MCPB `server/components.json`) is the only place the daemon learns component paths and hashes; it never searches
+PATH or the working directory. Real hashes come from the builder, not from this example:
+
+```json
+{
+  "format": "eliot-search-components",
+  "version": 1,
+  "components": [
+    { "name": "qdrant", "file": "qdrant.exe", "version": "1.20.0", "sha256": "<64 lowercase hex>" },
+    { "name": "pdfium", "file": "pdfium.dll", "version": "<release id>", "sha256": "<64 lowercase hex>" },
+    { "name": "embedding-model", "dir": "models/multilingual-e5-small",
+      "repo": "intfloat/multilingual-e5-small", "revision": "<40 hex git revision>",
+      "files": [ { "path": "onnx/model.onnx", "sha256": "<64 hex>" },
+                 { "path": "tokenizer.json", "sha256": "<64 hex>" } ] }
+  ]
+}
+```
+
+| Component | Added by | Builder parameter | Acquisition and check |
+|---|---|---|---|
+| `qdrant` | W2 | `-QdrantBinary PATH` (mandatory once W2 lands) | caller supplies the extracted official `qdrant.exe`; the builder hashes it (SHA-256), runs `qdrant.exe --version` with a 5 s bound and requires 1.20.0 or later, copies by value, rechecks the copy's hash, records name/file/version/hash |
+| `pdfium` | W7 | `-PdfiumLibrary PATH` | supplied prebuilt library, hashed and copied the same way; no version floor beyond the recorded release id |
+| `embedding-model` | W5 | `-ModelDirectory PATH` | supplied directory containing exactly the pinned files; each file's SHA-256 recorded; the `repo` and `revision` identify the pinned model (model identity is pinned; the vector profile in the bridge recipe repeats them) |
+
+Daemon rule: before first use in a process, the daemon hashes the component file against `components.json` and
+refuses a mismatch (`COMPONENT_HASH_MISMATCH`, the component is not used). Qdrant is hashed at spawn (the
+`qdrant_sha256` is then also in `qdrant/endpoint`), the model before a vector slot is created or filled, PDFium
+before the extraction child loads it. PDFium is loaded only by absolute path from this package directory (never via
+PATH or the default DLL search order) and only inside the short-lived extraction child process.
 
 The plugin manifest uses the [Agent Plugins format](https://developers.openai.com/plugins/build/plugins).
 The generated mcp.json has an absolute command targeting its own packaged plugin/bin binary. It is

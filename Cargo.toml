@@ -21,7 +21,6 @@ members = [
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.98"
 license = "MIT"
 repository = "https://github.com/UnknownAlienHuman/eliot-search"
 
@@ -40,21 +39,20 @@ search-provider-client = { path = "crates/search-provider-client" }
 
 # Only search-qdrant-bridge consumes the SDK. Its text-query API starts at 1.20.
 qdrant-client = { version = "1.20", default-features = false }
-tonic = { version = "=0.14.6", features = ["transport", "tls-native-roots", "tls-ring"] }
-prost = "=0.14.3"
-# 1.53.3 is the first 1.53 patch that closes RUSTSEC-2026-0386 (AsyncFd I/O
-# safety). This workspace constructs no AsyncFd, but the advisory is a hard
-# cargo-deny failure and the bump is a same-minor patch with no API change.
-tokio = { version = "=1.53.3", default-features = false }
-tokio-util = { version = "=0.7.19", features = ["rt"] }
-rmcp = { version = "=3.9.0", default-features = false, features = ["server", "macros", "transport-io"] }
+tonic = { version = "0.14.6", features = ["transport", "tls-native-roots", "tls-ring"] }
+prost = "0.14.3"
+# Versions are caret floors, never exact pins; Cargo.lock follows the latest
+# compatible releases. tokio 1.53.3 is the floor that closes RUSTSEC-2026-0386.
+tokio = { version = "1.53.3", default-features = false }
+tokio-util = { version = "0.7.19", features = ["rt"] }
+rmcp = { version = "3.9.0", default-features = false, features = ["server", "macros", "transport-io"] }
 
 # Maintained BLAKE3 is consumed directly by retained-object and preparation owners.
-blake3 = { version = "=1.8.2", default-features = false, features = ["std", "pure", "zeroize"] }
-serde = { version = "=1.0.229", default-features = false, features = ["std", "derive"] }
-serde_json = { version = "=1.0.154", default-features = false, features = ["std"] }
-toml = { version = "=0.9.12", default-features = false, features = ["parse", "serde", "std"] }
-ignore = "=0.4.34"
+blake3 = { version = "1.8.2", default-features = false, features = ["std", "pure", "zeroize"] }
+serde = { version = "1.0.229", default-features = false, features = ["std", "derive"] }
+serde_json = { version = "1.0.154", default-features = false, features = ["std"] }
+toml = { version = "0.9.12", default-features = false, features = ["parse", "serde", "std"] }
+ignore = "0.4.34"
 
 [patch.crates-io]
 ignore = { path = "vendor/ignore" }

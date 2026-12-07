@@ -15,5 +15,5 @@ Change current protocol/result consumers directly and delete old projector types
 small, inline it into query/protocol composition and remove this crate rather than maintaining another
 boundary.
 
-After code, run minimal Rust 1.98 compiler/Clippy for actual query/daemon/protocol consumers. Broad result
+After code, run minimal compiler/Clippy for actual query/daemon/protocol consumers. Broad result
 fixtures follow the connected retained-evidence path.

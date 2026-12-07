@@ -37,6 +37,19 @@ tagged `EvidenceLocation::Body` or `EvidenceLocation::Name`. Resolve that row on
 the selected variant. Do not maintain parallel body/name evidence tables or model the variants as a record of
 nullable offsets and references.
 
+The row's shape (field names fixed for CONTROL, validator and continuation; the bridge's payload set is only
+`kind`, `source_key`, point id):
+
+| Field | Meaning |
+|---|---|
+| `point_id` | 16-byte stable ID, key of the row with `source_key` |
+| `source_key` | namespace bytes + source bytes; decoded once |
+| `valid_from`, `valid_to` | publication validity interval, the same on every lane |
+| `location` | tagged: `Body {input, prepared, unit, start, end, line_start, line_end, boundary flags}`, `Name {origin: NameOrigin, body_target?}`, `Relation {origin_prepared, site start/end, relation_kind, binding, strategy?, confidence?}` |
+
+Continuation spools only `(point_id, source_key, lane, rank, query window, selector page)` and resolves this row
+when emitting; it holds no namespace/source-id copy of its own.
+
 `NameOrigin` is one of:
 
 - `CatalogueField`: exact catalogue metadata revision, field and range, for source-owned fields such as basename;
@@ -57,6 +70,11 @@ membership location and source status. Multiple name points still count as one d
 name-only discovery useful for empty, binary, unsupported or unavailable sources without a body ObjectRef.
 Metadata/Prepared field pages and structure are read from the exact pinned origin, never from latest mutable
 fields. Body excerpts require an actual verified body-unit nomination.
+
+<a id="relation-evidence"></a>
+## Relation evidence (W10/W11)
+
+A `relation` point resolves to `EvidenceLocation::Relation`: the origin Prepared ref and use-site range (the Read target of the site), the relation kind, the producer (`tree-sitter-tags`, `codebase-memory-mcp`, `git-history`) and its binding (`name_resolved`, `graph_resolved` with `strategy`/`confidence`, `unbound`; history `blob_bound`/`path_only`). Verify the site range through the ordinary retained reader before emitting its Read target. A relation whose origin bytes are missing or whose retained digest differs from the imported record is `unbound`: kept, reported, no Read target, never promoted to a verified location. A target Read target is attached only when the target's source is in the pinned view with its own verified binding. The label (name, commit subject) is metadata, not a quotation.
 
 ## Semantic winning-passage evidence (W5)
 
@@ -98,8 +116,7 @@ resolve_evidence(
 ```
 
 1. Validate route, generation, profile, selected scope and stable point identity against the pinned view.
-2. Point-read the exact authoritative `(source_namespace_id, source_id, point_id)` row from that view's redb snapshot. The source ID
-   in Qdrant is only a routing hint. On a miss, do not search another source or the latest view.
+2. Qdrant returns exactly this payload set per point: `kind` (`unit` | `name_unit` | `relation`), `source_key` and the point id; nothing else is trusted or required (no separate namespace/source-id fields). Decode `source_key` once to `(source_namespace_id, source_id)`, then point-read the authoritative `generation_evidence` row by `(source_key, point_id)` from the pinned redb snapshot; the row carries the Prepared ref, unit and range. The payload `kind` must equal the row's tagged location variant or the backend result is inconsistent. On a miss, do not search another source or the latest view.
 3. For `EvidenceLocation::Body`, obtain the exact retained Source/Prepared refs, revision, unit and representation
    ranges from that row. For `EvidenceLocation::Name`, obtain the exact `NameOrigin`; do not convert its field range
    into a body range or a body `ReadRef`.
@@ -171,7 +188,7 @@ Change actual executor/view/reader/result consumers together, then remove:
 - leg/profile-derived fallback identities;
 - current-source fences, arbitrary result handles and latest-source expansion checks.
 
-After implementation and minimal pinned compiler/Clippy, check correct raw evidence, UTF-16/newline-normalized
+After implementation and minimal compiler/Clippy, check correct raw evidence, UTF-16/newline-normalized
 and extracted excerpts, clipped mapped locations, unrelated current-source mutation, foreign composite keys,
 wrong bytes with matching echoed metadata, missing versus corrupt versus cancelled reads, temporary failures,
 actual capacity limits and same-view expansion. The named source was inspected; no runtime success is claimed.

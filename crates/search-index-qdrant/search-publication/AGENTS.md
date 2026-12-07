@@ -17,5 +17,5 @@ readback as proof that every earlier dispatched writer has stopped; unresolved s
 a fresh physical generation. No redb writer/view-manager lock spans backend or object I/O. Local object collection
 remains stopped-root maintenance.
 
-Change actual consumers and remove displaced machines/fixtures together. Run minimal locked Rust 1.98
+Change actual consumers and remove displaced machines/fixtures together. Run minimal locked
 check/Clippy after production changes. Algorithms and failure rules stay in the recipe, not duplicated here.

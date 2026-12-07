@@ -1,56 +1,169 @@
 # One child query wire
 
-> Bounds on sources, objects, results, queries and time stated below describe current code. They are ceilings
-> that [W3](../../docs/implementation/README.md#w3) removes; do not keep or extend them. The 8 MiB frame stays as the transport page size.
+> Bounds on sources, objects, results, queries and time stated in the "Actual API" part below describe current
+> code. They are ceilings that [W3](../../docs/implementation/README.md#w3) removes; do not keep or extend them.
+> The 8 MiB frame stays as the transport page size. The "Selected wire cutover" below is the target shape.
 
 <a id="selected-wire-cutover"></a>
-## Selected wire cutover — W1, W3d and W4/W5
+## Selected wire cutover — W1, W3d, W4/W5 and W6
 
-The actual shapes below remain current until their connected replacement lands. Move DTO/codec/client/daemon/
-CLI/MCP/schema consumers together; do not introduce a hidden old-width validator behind the new request.
+Style (unchanged): serde snake_case, frames tagged `type`, outcomes tagged `status`, `deny_unknown_fields`,
+u32-LE length-prefixed JSON. Move DTO/codec/client/daemon/CLI/MCP/schema consumers together; no hidden old-width
+validator behind a new request. Separate physical generation, logical publication sequence and immutable point
+identity: validation must not require point birth to equal the terminal publication.
 
-- Separate physical generation, logical publication sequence and immutable point identity. W3 points can
-  survive later publications; validation must not require point birth to equal the terminal publication.
-- Counts, page size and per-page diversity replace the current `u8`/64 and whole-window per-source ceilings.
-  Checked conversion and allocation failure are not permission to clip a valid larger request. A page carries
-  exact delivered progress, remaining work and the continuation owner's order/exhaustion semantics.
-- Large literals, selection lists or batches use staged request pages on the same framed connection before
-  execution; each page keeps the request correlation and original deadline. Cancellation/EOF discards uncommitted
-  staging. Do not turn the 8 MiB page into a maximum semantic query or source set, nor add a second transport or
-  generic upload service. Model-sized query pieces retain their coverage; Exact preserves the full literal.
-  CLI file/stream inputs and MCP `query_ref`/`literal_ref` or a retained batch-manifest reference feed this same
-  staged request path through the retained reader. Outer RPC framing stays finite without limiting the user
-  payload; references are exact retained inputs, not permission for arbitrary live-path reads.
-- Add a `SearchItem` variant `source_location` for metadata-only name/path/processing results. It carries source
-  identity and matched membership/location/status, without `EvidenceMetadata`, body ObjectRefs or a fabricated
-  range/excerpt. A document with an actual nominated verified passage may use the evidence `hit` variant. Result
-  mode still counts source identities in document mode and unit identities in passage mode.
-  Passage hits bind their selected verified range; W5 records signal provenance and semantic coverage/profile.
-  Names, paths and classes remain correlated to the same collection membership.
-  A source may have many bounded `name_unit` nominations; its document card is a projection of that source,
-  counted once, with no second card identity. The tagged Name location binds the original catalogue metadata or
-  exact Prepared field/structure range, with a separate genuine body mapping when available. A semantic
-  name match does not turn metadata into a body excerpt or make Expand accept invented Source/Prepared refs.
-- Preserve a contiguous display ordinal separately from an optional score and its order provenance. Exact
-  catalogue matches and ID-keyset Scroll exploration are unscored; do not invent a finite `f32` to satisfy the
-  current hit DTO. RRF scores describe their one nomination batch, not a globally comparable rank across pages.
-  A location identifies the selected membership and whether it matched a scoped catalogue path or global name
-  field; a membership from another collection cannot supply its claimed path match.
-- Use the existing complete-terminal-before-cursor-commit rule for disk-backed result/frontier state. No partial
-  frame can advance discovery or hide a deferred passage. `has_more` means pending work or stored output, not a
-  promise that unseen matches exist. Approximate frontier exhaustion is distinct from complete Exact coverage.
-  Carry query-window and selector-page progress plus joint nomination coverage: all input pairs must receive a
-  root nomination before that coverage is complete. Expose unfinished scope when a large union is still being
-  explored. Keep this distinct from body/name vector coverage, and identify lexical statistics as the physical
-  generation's visible lane-kind population rather than selected-collection IDF. Internal cursors stay opaque;
-  ordinary output explains what remains without exposing spool tables or backend filters.
-- Standalone W1 Read references remain usable outside a session; query continuation remains session-owned.
-  Caller deadlines/lifetimes have no artificial fixed maximum. Expired/cancelled/unfinished state is explicit;
-  direct retained reads never silently substitute a current revision.
+### Operations on the wire
 
-See the [query continuation owner](../search-query/search-continuation/FUNCTIONS.md) for the candidate algorithm
-and [Read contract](../search-query/README.md#first-public-contract) for retained targets. These are selected
-future consumers, not claims that the current wire already implements them.
+| Frame (`ClientFrame`) | Outcome (`QueryOutcome`) | Defined in | Slice |
+|---|---|---|---|
+| `Query`, `RawExact`, `DecodedUtf8`, `Cancel` | `Complete`, `RawExact`, `DecodedUtf8`, `Cancelled`, `Failed` | this file, "Actual API" | existing |
+| `Read {request_id, remaining_ms, request: ReadRequest}` | `Read {result: ReadResult}` | [Read contract](../search-query/README.md#first-public-contract) (do not redefine here) | W1 |
+| `Input` | none (precedes execution) | below | W3d |
+| `Inspect`, `Follow` | `Inspect {result}`, `Follow {result}` | [Inspect/Follow](../search-query/README.md#guide-outline-and-link-navigation) | W6, W10, W11 |
+
+`SessionClientFrame` (Open/Continue/Expand/Cancel/Close) gains the same `Input` variant. Read/Inspect/Follow are
+one-shot frames; they do not use a window. Each handler validates its request before body I/O, follows the
+Read-style admission and returns one terminal. `Terminal::validate_request` and `ClientFrame::validate` gain one
+arm per variant; the manual `QueryOutcome` deserializer gains the same variants.
+
+### W3d: staged request input
+
+Large queries, Exact literals and selection lists travel as `input` frames on the same connection before
+execution; no second transport or upload service. The request names a staged field with `{"staged": true}`; the
+frames follow the request frame under its `request_id`:
+
+```json
+{"type": "query", "request_id": 1, "remaining_ms": 600000, "page_size": 10,
+ "request": {"query": {"staged": true}, "mode": "passages",
+             "scope": {"collections": {"staged": true}}}}
+{"type": "input", "request_id": 1, "field": "query", "seq": 0, "text": "first chunk…", "last": false}
+{"type": "input", "request_id": 1, "field": "query", "seq": 1, "text": "last chunk", "last": true}
+{"type": "input", "request_id": 1, "field": "scope.collections", "seq": 0, "items": ["docs", "eliot"], "last": true}
+```
+
+| Field of `input` | Values |
+|---|---|
+| `field` | `query`, `literal` (Exact), `scope.collections`, `scope.collection_ids`, `scope.path_prefixes`, `scope.source_ids` (Exact) |
+| `seq` | u64 from 0, contiguous per field; fields may interleave |
+| `text` | UTF-8 string, for `query` and `literal`; chunk boundaries are scalar boundaries chosen by the sender, any size whose frame fits `MAX_FRAME_BYTES` |
+| `items` | string array, for the list fields |
+| `last` | true on a field's final chunk; an empty list is one chunk `items: []`, `last: true` |
+
+Execution starts when every staged field has delivered `last`. Cancel, EOF or deadline discards uncommitted
+staging. The request deadline `remaining_ms` is chosen by the caller (u64 >= 1, no maximum) and keeps counting
+through staging. Failures: `INPUT_FIELD_UNKNOWN`, `INPUT_ORDER` (sequence gap/repeat, text for a list field or
+the reverse), `INPUT_INCOMPLETE` (execution frame arrives or stream ends before `last`).
+
+A field can instead reference retained text: `"query": {"ref": {"read_ref": "r1:…", "start": 0, "end": 90210}}`
+(MCP `query_ref`, `literal_ref`; a [Read target](../search-query/README.md#first-public-contract)). The daemon reads
+the range through the retained reader, never from a live path, and stages it exactly as if received. CLI file
+input (`--query-file PATH|-`, `--literal-file PATH|-`) is read by the CLI and sent as `input` frames; the SDK
+exposes `StagedInput::{Inline(String), Reader(impl Read), Ref(ReadTarget)}`.
+
+### W3d: result pages and continuation
+
+Page size is the frame field `page_size` (u32 >= 1, no maximum, default 16) on `Query`, `Open` and `Continue`;
+`MAX_ITEMS` (64), `MAX_REMAINING_MS`, `MAX_WINDOW_TTL_MS` and `MAX_QUERY_BYTES` are deleted from the request
+validators (`ttl_ms` keeps its default 120000 and has no maximum). `rank`, `item_index`, `start_index` and
+`next_index` widen from u8 to u64. A one-shot `Query` returns its first page; further pages use a window (the
+existing session frames). The window owns the cursor: a page carries `start_index`, `next_index`, `has_more` and,
+new, `progress`; `Continue {window_id, page_size}` takes the next page. Cursors are committed only after a complete
+flush of the page; no partial frame advances discovery. `has_more` means stored undelivered output or pending
+discovery work, not that unseen matches exist.
+
+```json
+{"request_id": 3, "outcome": {"status": "page", "page": {
+  "window_id": 1, "start_index": 16, "next_index": 32, "has_more": true, "page_stop": "complete",
+  "summary": {"generation": 7, "retained_items": 32, "result_stop": "complete"},
+  "progress": {
+    "frontier": "pending",
+    "query": {"windows_nominated": 3, "input_eof": true},
+    "scope": {"selector_pages_nominated": 12, "input_eof": false},
+    "nomination": "partial",
+    "semantic": {"state": "partial_hybrid", "profile": "…",
+                 "body": {"covered": 120, "total": 400}, "name": {"covered": 90, "total": 90}}},
+  "items": [{"item_index": 16, "item": {"mode": "search", "item": {"kind": "hit", "…": "…"}}}]}}}
+```
+
+| `progress` field | Values |
+|---|---|
+| `frontier` | `pending` (stored output or pending nomination work) or `exhausted` (approximate nomination ended; never "no more relevant results exist") |
+| `query`, `scope` | windows / selector pages that received a root nomination, and whether that input reached EOF |
+| `nomination` | `complete` only after both inputs reached EOF and every window x selector pair received its root nomination, else `partial` |
+| `semantic` | `state` `lexical_only` \| `partial_hybrid` \| `full_hybrid` \| `unknown`, the profile id, and per-kind `{covered, total}` or `"unknown"`; counting rule in [Search semantic coverage](../search-query/README.md#semantic-coverage). Absent before W5 |
+
+Lexical statistics are the physical generation's visible lane-kind population, not selected-collection IDF; report
+it as generation-wide. Internal cursors, spool tables and backend filters are never exposed. `SessionOutcome`
+`Page` keeps its name; `progress` is an additive field of `WindowPage` and of the one-shot `Complete` terminal
+(`has_more` is absent there). Standalone Read references stay usable outside a session; query continuation stays
+session-owned. Expired/cancelled/unfinished state is explicit; reads never substitute a current revision.
+
+### W3d, W4, W5: whoever lands first creates the shared frames
+
+| Piece | Created by | Notes |
+|---|---|---|
+| `input` frame, `page_size`, widened integers, deadlines without maximum, `progress` (without `semantic`), disk frontier over the body lane (`QueryBatchPoints`) | W3d | No frontier/seen/spool code exists today: new code, not reuse of the 64-item window |
+| `SearchRequest.mode`, `scope`, `SearchItem::SourceLocation`, `signals`, catalogue lane, name lane, `QueryPointGroups` document mode | W4 | If W4 lands first it adds `mode`/`scope` beside the existing `limit`; W3d then replaces `limit` with the frame `page_size` and adds the rest |
+| `progress.semantic`, `signals` semantic tags, semantic lanes | W5 | Additive; never changes an earlier field |
+
+Neither program redefines a field the other created. The DTO is edited once per field; the loser rebases onto it.
+
+<a id="items"></a>
+### Items
+
+`SearchItem` is tagged `kind = hit | gap | source_location`. Common: `rank` (u64, contiguous one-based display
+ordinal), optional `score` (omitted for unscored catalogue/Scroll results; never an invented number), `signals`
+(subset of `catalogue_path`, `lexical_body`, `lexical_name`, `semantic_body`, `semantic_name`, in batch order).
+RRF scores describe their nomination batch only.
+
+```json
+{"kind": "hit", "rank": 4, "score": 0.0312, "signals": ["lexical_body", "semantic_body"],
+ "evidence": {"generation": 7, "point_id": "…32 hex…", "source_namespace_id": "…", "source_id": "…",
+              "input": {"version": 1, "kind": "source", "digest": "…", "bytes": 1900},
+              "prepared": {"version": 1, "kind": "prepared", "digest": "…", "bytes": 2048},
+              "unit": 3, "start": 100, "end": 900, "line_start": 7, "line_end": 31,
+              "starts_at_line_boundary": true, "ends_at_line_boundary": false},
+ "excerpt": {"start": 120, "end": 480, "text": "…"}}
+{"kind": "source_location", "rank": 1, "signals": ["catalogue_path"],
+ "source": {"source_namespace_id": "…", "source_id": "…", "status": "ready"},
+ "memberships": [{"collection": "docs", "collection_id": "…", "path": "architecture/README.md", "class": "primary",
+                  "matched": "catalogue_path"}]}
+```
+
+| `source_location` field | Values |
+|---|---|
+| `source.status` | `ready`, `empty`, `unsupported`, `preparation_gap`, `acquisition_failed`; no body ObjectRef, range or excerpt, so no `read_ref` |
+| `memberships[]` | only the memberships that matched the request; `matched` is `catalogue_path` (exact path/basename/prefix) or `name_text` (global name field; then also `name` with the matched label and its origin kind `catalogue_field`/`prepared_metadata`/`prepared_structure`) |
+| `read` (optional) | a [Read target](../search-query/README.md#first-public-contract) only when a genuine retained body/container mapping exists (a structure record's body extent); the canonical name-field range never serves |
+
+A `hit` for a document in `documents` mode is the same shape; `evidence` carries only the verified nominated
+passage. The daemon wire adds no `read_ref`: adapters render `r1:{version}:{bytes}:{digest}` from `evidence.prepared`
+(see the [CLI](../../bins/eliot-search/FUNCTIONS.md#read-ref-rendering)). The `evidence` key set above is the
+current one; W4 sources it from the bridge's `kind` + `source_key` + point id and the `generation_evidence` row,
+and the wire fields stay the canonical UUID pair derived from `source_key`.
+
+### Result order, unscored items, errors
+
+Preserve a contiguous display ordinal separately from the optional score. Exact catalogue matches and ID-keyset
+Scroll exploration are unscored. A location identifies the selected membership and whether it matched a catalogue
+path or a global name field; a membership from another collection cannot supply its claimed path match. Passage
+and document counting, name/catalogue placement and the "a file asked for by name comes back first" rule are in
+[Lanes and placement](../search-query/README.md#placement).
+
+| Failure `code` | When |
+|---|---|
+| `SCOPE_COLLECTION_UNKNOWN`, `SCOPE_PATH_INVALID` | invalid `scope` ([Search request](../search-query/README.md#search-request)) |
+| `INPUT_FIELD_UNKNOWN`, `INPUT_ORDER`, `INPUT_INCOMPLETE` | staged input |
+| `QUERY_REF_UNAVAILABLE` | `{ref}` names a missing Prepared/Source object (`PREPARED_OBJECT_MISSING` stays the per-target Read gap) |
+| `VIEW_CHANGED`, `CURSOR_INVALID` | Inspect/Follow ([codes](../search-query/README.md#view-identity)) |
+| `QUERY_DEADLINE`, `QUERY_CANCELLED`, transport codes | unchanged |
+
+Explicit empty scope is a complete empty `Complete`/`Page` with `frontier: "exhausted"`, `nomination: "complete"`
+and no backend call. Temporary staging and spool state are private to the daemon child; see the
+[continuation owner](../search-query/search-continuation/FUNCTIONS.md#spool-location-and-cleanup) for location and cleanup.
+
+See the [query continuation owner](../search-query/search-continuation/FUNCTIONS.md) for the candidate algorithm.
+Everything in this selected section describes the target; current code implements only "Actual API" below.
 
 ## Actual API
 

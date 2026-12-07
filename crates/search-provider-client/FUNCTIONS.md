@@ -53,6 +53,29 @@ native-client scopes separately from earlier Candidate3 source/SDK checks; confi
 The planned [standalone Read](../search-query/README.md#next-slice-direct-retained-read) uses the same one-shot
 client but explicitly requests no corpus summary or source-info lookup.
 
+<a id="selected-sdk-additions"></a>
+## Selected SDK additions (W1, W3d, W5, W6)
+
+Same ownership, deadline and cancellation arguments as the three current methods; each returns `QueryCompletion`
+with the new `QueryOutcome` variant validated against its request. No method sets `include_summary` or
+`include_source_info` except Search/Exact.
+
+| Method / type | Slice | Contract |
+|---|---|---|
+| `read_owned_child(exe, args, ReadRequest, deadline, cancelled)` | W1 | [Read contract](../search-query/README.md#first-public-contract); splits a request over the frame into consecutive Read calls on one child and merges results with the original target indices; no summary/source-info |
+| `inspect_owned_child(..., InspectRequest, ...)`, `follow_owned_child(..., FollowRequest, ...)` | W6 | [Inspect/Follow](../search-query/README.md#guide-outline-and-link-navigation); validate `view` echo, origin binding and cursor correlation |
+| `query_owned_child_staged(exe, args, SearchRequest, StagedInputs, page_size, deadline, cancelled)` | W3d | sends the request frame with `{"staged": true}` descriptors, then `input` frames |
+| `StagedInput::{Inline(String), Reader(Box<dyn Read + Send>), Ref(ReadTarget)}` | W3d | `Reader` is chunked at scalar boundaries under the frame size; `Ref` becomes `{"ref": …}` and is staged by the daemon |
+| `read_ref_of(&ObjectRefDto) -> String`, `parse_read_ref(&str)` | W1 | Single implementation of `r1:<object-format>:<byte-length>:<blake3>` used by CLI and MCP renderers and by the Read validators |
+
+`OwnedQuerySession` becomes reusable for a persistent child: after a `Closed` or `Expired` reply, `open` may be
+called again on the same session (one window at a time); `finish` runs only at shutdown. `is_reusable()` is true
+while the child is alive, no window is active and no transport error occurred. A child that exited surfaces as
+`ClientError::ChildExited` (typed, content-free) so the caller can discard and respawn it; the SDK never replays a
+frame on a fresh child. This is what the MCP [persistent query child](../../bins/eliot-search-mcp/FUNCTIONS.md#persistent-query-child)
+uses to keep the ONNX model loaded. Validation of `page_size`, `remaining_ms` and `ttl_ms` drops the 64 and
+120000 ceilings; the W3d validators otherwise follow the [selected wire](../search-provider-protocol/FUNCTIONS.md#selected-wire-cutover).
+
 ## Actual I/O and cleanup
 
 The client owns one Tokio child with piped stdin/stdout/stderr and kill_on_drop as unwind fallback. One select loop

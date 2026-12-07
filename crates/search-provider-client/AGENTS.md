@@ -20,5 +20,5 @@ loopback/token/endpoint fallback and duplicate CLI core sessions with their actu
 framing, fixed-deadline polling, typed error/result distinction and fail-stop cleanup. Do not translate new
 requests through old RecipeIdV1 or tab/hex messages.
 
-After a production cut, run minimal pinned compiler/Clippy for the actual CLI/client/protocol/daemon targets.
+After a production cut, run minimal compiler/Clippy for the actual CLI/client/protocol/daemon targets.
 Neither a constructor nor a local documentation change establishes a working transport.

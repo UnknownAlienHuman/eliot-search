@@ -77,7 +77,7 @@ fn an_empty_file_is_a_valid_zero_byte_source() {
     let scratch = Scratch::new("empty");
     let path = scratch.file("empty.txt", b"");
     let (bytes, length) = read(&path, MAX_SOURCE_FILE_BYTES).expect("acquire empty");
-    assert!(bytes.is_empty());
+    assert_eq!(bytes, [] as [u8; 0]);
     assert_eq!(length, 0);
 }
 

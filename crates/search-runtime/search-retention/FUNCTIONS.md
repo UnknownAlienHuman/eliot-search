@@ -15,7 +15,9 @@ Disk pressure pauses writes and reports maintenance; it does not authorize onlin
 
 ## Stopped-root local-object collection
 
-Stop watch/daemon readers and writers before this explicit maintenance operation:
+Stop watch/daemon readers and writers before this explicit maintenance operation (it takes the exclusive root, so a
+running Index, worker batch, window or managed-server client makes it fail `ROOT_BUSY`; once it holds the root it stops
+the idle worker through the worker stop marker; Qdrant keeps running, `stop-backend` stops it):
 
     eliot-search collect-objects [ROOT] [--data-root ROOT] [--config-file PATH] [--daemon PATH]
     eliot-searchd --collect-objects [--data-root ROOT] [--config-file PATH]
@@ -36,7 +38,10 @@ stopped-root exclusion, and marks are not reconstructed from history or supplied
 Ordinary opening/collection refuses root.importing and its fixed stage. Only the explicit archive-import
 consumer may resume an exactly bound incomplete destination; it never collects a partial import.
 
-Validate all typed tables/references; missing/corrupt/unknown/unreadable or over-limit input stops before deletion.
+Validate all typed tables/references; missing/corrupt/unknown/unreadable input stops before deletion. For object
+format 2 the mark traverses root -> nodes -> segments with the same disk-backed scratch (see the
+[object format](../../search-source/search-revision-store/FUNCTIONS.md#object-format-2-w3b-segmented-retained-objects)); the
+swept names include `v2-seg-*` and `v2-node-*` only when unmarked and digest-verified.
 Mark exact ObjectRefs once in disposable bounded scratch data outside final objects. Raw bodies are leaves.
 An Immediate checkpoint after every 32 successful scratch commits releases pending redb bookkeeping;
 this cadence never limits/omits marked objects and is not an object quota. The fixed f018 bound is source-reviewed,
@@ -63,6 +68,8 @@ reject equal/nested source/archive/destination paths which would cause recursive
 From the first byte use a non-runnable archive layout: no live root manifest/signature in a normal-open location.
 A partial or marker-stripped archive must remain unopenable as an installation.
 
+Archive layout: `archive.header` (JSON; version 2 with `object_formats: [1, 2]`, version 1 with `object_format: 1`
+still importable), `control/`, `objects/` with the object basenames copied verbatim, `archive.complete` last.
 Copy supported committed control data and every required final object: current source/preparation, archived served
 inventory/evidence and unresolved pending/cleanup references as non-executable evidence. Exclude locks, sockets,
 scratch, transient stages and Qdrant collections. Archive fields never become arbitrary filesystem write paths.
@@ -98,8 +105,8 @@ final object nor archive payload. This is not a resume journal or permission to 
 
 [archive_import.rs](../../../bins/eliot-searchd/src/archive_import.rs) is the actual owned-child consumer:
 
-1. Verify the complete archive closure, then validate its whole SERVED inventory under both Source catalogue
-   and publication metadata caps before DEST effects. Corrupt unserved references also refuse. The selected
+1. Verify the complete archive closure, then validate its whole SERVED inventory (streamed; the catalogue and
+   publication ceilings of current code are removed by W3b) before DEST effects. Corrupt unserved references also refuse. The selected
    baseline is served only; current desired rows are not mixed in and no secret preparation/live read occurs.
 2. Initialize a fresh non-overlapping destination under the stable root guard. Publish root.importing before
    rows/objects/backend effects. Its current 111-byte binding covers the lossless canonical destination digest,

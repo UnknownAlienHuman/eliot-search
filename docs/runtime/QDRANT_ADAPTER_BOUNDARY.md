@@ -7,9 +7,11 @@ local connection. Do not maintain a second schema, parameter table or process mo
 ## Selected runtime boundary
 
 **Current implementation:** use the operator-started same-host server, one client and ordinary optional API-key
-input. **Selected W2 extension:** ELIOT starts the packaged server on demand for the root-managed endpoint when
-no explicit URL override is supplied. An explicit URL remains operator-owned connect-or-error. No legacy
-supervisor/lease constructor, remote endpoint, hidden fallback or key lifecycle is selected. Connection may precede the first collection;
+input; `--qdrant-url` is required by ranked operations. **Selected W2 extension:** the `eliot-searchd` daemon
+(`bins/eliot-searchd/src/managed_qdrant.rs`, before each `Backend::connect`) starts the packaged server on
+demand when no URL is supplied; the bridge only ever receives an endpoint string and holds no process code. An
+explicit URL remains operator-owned connect-or-error. No legacy supervisor/lease constructor, remote endpoint,
+hidden fallback or key lifecycle is selected. Connection may precede the first collection;
 [readiness cases](../../crates/search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#connection-versus-index-readiness)
 distinguish no index, damaged current state and a verified empty generation.
 
@@ -32,7 +34,7 @@ contains revision-specific removals and constructor findings. Recheck actual cal
 
 The [legacy-supervisor removal map](../../crates/search-index-qdrant/search-qdrant-supervisor/FUNCTIONS.md)
 records the deleted lease/receipt layer. Managed process ownership is the selected W2 path in the existing
-daemon, not a generic backend abstraction. Qdrant Edge remains unselected; see the
+daemon ([algorithm](QDRANT_NATIVE_WINDOWS.md#managed-start-algorithm)), not a generic backend abstraction. Qdrant Edge remains unselected; see the
 [W2 contract](../implementation/README.md#w2) and [Windows evidence owner](QDRANT_NATIVE_WINDOWS.md).
 
 ## Verification

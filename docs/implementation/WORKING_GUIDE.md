@@ -26,7 +26,7 @@ rg -n -F 'search-revision-store' crates bins -g '*.toml' -g '*.rs'
 Inspect actual Cargo targets, feature gates and dispatch when needed to identify the consumer. Use metadata when package, target or feature membership is unclear:
 
 ```sh
-cargo +1.98.0 metadata --locked --no-deps --format-version 1
+cargo metadata --locked --no-deps --format-version 1
 ```
 
 A re-export or test fixture alone is not a product caller. Move real consumers with the boundary, remove the displaced route and exclusive fixtures, and drop unused dependency edges. Preserve shared OS/file helpers and user data. Keep a legacy route only for a concrete, temporary need.
@@ -47,6 +47,45 @@ Optimize state owners, representations and call hops, not line count. Start with
 
 Prefer private visibility. Each retained layer owns behavior, a lifetime or a real conversion; forwarding renames and one-trait-per-owner pairs add no boundary. Use `Arc` for shared ownership and mutexes for actual shared mutation. Keep root/view lifetime guards while evidence is in use; release mutable state borrows, shared-state mutexes and write transactions before external I/O. Read-snapshot lifetime follows the current stage's owner rule.
 
+<a id="where-code-goes"></a>
+## Where code goes
+
+Code lives in the 14 workspace members of [Cargo.toml](../../Cargo.toml). A directory under `crates/` without a
+`Cargo.toml` (for example `crates/search-query/*`, `crates/search-lexical`, `search-publication`,
+`search-code-enricher`) is a policy page: its rule is implemented beside the consumer that the program's `Code:`
+names, usually a new module in `bins/eliot-searchd/src/` or the existing owner crate (`search-control-redb`,
+`search-runtime-owner`, `search-revision-store`, `search-unitizer`, `search-qdrant-bridge`,
+`search-provider-protocol`, `search-provider-client`). Never add a `Cargo.toml` to a policy directory or create a
+new crate for one program. A program that names a new module (W1: `retained_read.rs`) uses that name.
+
+<a id="contracts-first"></a>
+## Contracts first
+
+Owner recipes define the shapes a program needs: CLI/MCP names, request/response JSON, frames, on-disk layouts,
+CONTROL tables, Qdrant payload fields and status/error codes. Implement them as written. When a needed shape is
+missing or contradicts code, add or fix it in the owning recipe in the same change, with a concrete example, then
+implement it; never leave a shape defined only by code. Do not rename a defined shape in code.
+
+<a id="parallel-programs"></a>
+## Parallel programs
+
+Programs are implemented at the same time by different agents. Each program lands as its own PR, in any order,
+through the contracts its recipes define. Shared files (`dto.rs`, `framed_search.rs`, the CONTROL table list, the
+point projection) change by adding variants, tables or fields, never by reshaping another program's. Rebase on
+current `main` before publishing and keep the other programs' defined names. A program needs another only where its
+`Needs:` names a concrete contract; it does not wait for unrelated work to finish.
+
+<a id="no-version-pins"></a>
+## Versions: never pin
+
+Manifests use caret requirements: `tokio = "1.53.3"` means at least 1.53.3 and below 2. A requirement states only
+the oldest release the code needs (an API or an advisory fix). Never write an exact `=x.y.z`, an upper bound or a
+`cargo update --precise` downgrade, and never fix a toolchain, CI tool or action to a version: `rust-toolchain.toml`
+follows `stable` and the workspace declares no `rust-version` that would hold resolution back. When dependencies
+change, or a check reports a yanked or vulnerable crate, run `cargo update` and fix the code for the newest
+compatible releases. `Cargo.lock` records the resolved build and is refreshed, not frozen; `--locked` only keeps a
+check from rewriting it. Vendored patched forks are code, not pins, and keep their provenance files.
+
 ## Data, failures and work
 
 Validate untrusted external input and persisted state at their boundaries. Carry checked values unchanged through private calls; do not serialize, hash or reparse them just to repeat an in-process check. Keep actual object-integrity, restart and recovery validation with the owner that reads or restores that state. Move acquired bytes through preparation and retention; use references or bounded pages where they suffice.
@@ -63,11 +102,11 @@ Bound bytes, allocations, queued entries and work before expensive operations. S
 After code, run Clippy once for the changed owner and its immediate consumers. It type-checks those selected targets; it does not run tests or qualify runtime behavior.
 
 ```sh
-cargo +1.98.0 clippy --locked -p search-runtime-owner --lib -- -D warnings
+cargo clippy --locked -p search-runtime-owner --lib -- -D warnings
 
 # Include the real binary target when CLI/daemon wiring changes.
-cargo +1.98.0 clippy --locked -p eliot-search --bin eliot-search -- -D warnings
-cargo +1.98.0 clippy --locked -p eliot-searchd --bin eliot-searchd -- -D warnings
+cargo clippy --locked -p eliot-search --bin eliot-search -- -D warnings
+cargo clippy --locked -p eliot-searchd --bin eliot-searchd -- -D warnings
 ```
 
 Replace examples with the changed packages and actual consumers. Name the feature set that compiles feature-gated code; default-only success does not check an uncompiled path. Windows-only changes need a Windows target. Fix diagnostics in the changed closure; do not suppress lints globally or repair unrelated debt. Record the actual command and outcome once in the landing change; the registry records the resulting task status. Missing tools/platform mean not run, not pass.
@@ -80,8 +119,8 @@ During implementation, use only the narrow Clippy closure above. Review the actu
 When the connected product is ready, run the relevant [product behavior checks](TEST_CUTOVER.md) and the existing whole-product qualification:
 
 ```sh
-cargo +1.98.0 clippy --workspace --all-targets --locked -- -D warnings
-cargo +1.98.0 test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 cargo deny --locked check
 ```
 

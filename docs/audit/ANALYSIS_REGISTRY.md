@@ -7,11 +7,12 @@ changes the selected implementation. Detailed measurements and handoffs remain i
 <a id="resume-after-interruption"></a>
 ## Next task
 
-NEXT: W1 — Direct Read
+NEXT: W1 — Direct Read (when one agent works alone); all programs may run in parallel
 
 Use [W1's program](../implementation/README.md#w1) and its `Read:`/`Code:` links. If another area was explicitly
-assigned, use that program instead. Keep the [Vision](../architecture/README.md#vision); do not preload this
-page's completed stages or donor/evidence history. Later order lives in the [program dependencies](../implementation/README.md#dependencies-and-first-useful-result).
+assigned, use that program instead: programs are worked on in parallel and meet through the
+[shared contracts](../implementation/README.md#dependencies-and-first-useful-result). Keep the
+[Vision](../architecture/README.md#vision); do not preload this page's completed stages or donor/evidence history.
 
 Direct Read, name and scoped discovery, semantic discovery, structure, document extraction, code relations,
 history and notes are unimplemented. Prepared v1 has no outline/link records and only UTF-8 text is prepared.
@@ -75,6 +76,17 @@ accepted in the recorded functional and optimized RELEASE profile; old R1-open s
 V1/AD1 completion does not complete the new navigation work. No fresh build, all-platform, cold-cache,
 unsampled-peak or universal process/power-loss qualification follows from the records below. Current checkout
 checks belong to the change that executes them; a prose edit does not inherit a historical PASS.
+
+<a id="no-version-pins-2026-12-06"></a>
+### Version pins removed, 2026-12-06
+
+`cargo deny --locked check` failed on the yanked pin-project-lite 0.2.17. All 20 exact `=` requirements, the
+`1.98.0` toolchain, `rust-version`, the cargo-deny `0.20.2` and checkout SHA pins were removed
+([rule](../implementation/WORKING_GUIDE.md#no-version-pins)); `cargo update` moved 74 lock entries to the newest
+compatible releases. Rust 1.100.1 Clippy needed `assert_is_empty`/`needless_range_loop` fixes and a dto-module
+`empty_enums` expectation for serde-generated code. Stale deny exceptions (RUSTSEC-2026-0543 chrono, BSD-2-Clause)
+were removed. `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`,
+`cargo test --workspace --locked` (60 passed, 0 failed) and `cargo deny --locked check` pass on Windows.
 
 <a id="qdrant-update-2026-11-17"></a>
 ### Qdrant update, 2026-11-17

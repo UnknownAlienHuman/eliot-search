@@ -45,6 +45,6 @@ until [W2](../../../docs/implementation/README.md#w2), which places the storage 
 short per-user directory. The Windows storage-depth observation in FUNCTIONS.md does not authorize shortening
 root paths or generation names, profile changes, global registry edits or resetting an unresolved publication root.
 
-After code, run minimal Rust 1.98 check/Clippy for the changed owner and actual daemon/store consumers. Focused
+After code, run minimal check/Clippy for the changed owner and actual daemon/store consumers. Focused
 runtime cases are inspect, initialize, exclusive lock, restart, path replacement and shutdown; historical
 lifecycle/receipt matrices are deleted with their APIs.

@@ -3,189 +3,372 @@
 <a id="preparation--one-derived-product-one-structural-unitset"></a>
 
 Preparation produces source-backed text and ranges. It owns no object store, Qdrant effect or query session.
-[Delivery order](../../docs/implementation/README.md#delivery-sequence) selects what to implement now.
+[Delivery order](../../docs/implementation/README.md#delivery-sequence) selects what to implement now. Windows x64
+MSVC is the product platform.
 
-## Connected baseline
+<a id="connected-baseline"></a>
+## Current code and target
+
+| | Current code | Target |
+|---|---|---|
+| Artifact | `PreparedUtf8`, magic `ELSPRP01`, codec version 1 ([wire.rs](search-unitizer/src/prepared/wire.rs)): one text + fixed 34-byte unit descriptors | [Prepared codec 2](#prepared-codec-2), defined once below; v1 stays readable |
+| Route | `materialize_utf8` owns one `Vec`/`String`; `prepare_utf8` encodes one `Vec` ([prepared_source.rs](../../bins/eliot-searchd/src/prepared_source.rs)) | W3 streams retained segments through one transform pass into the paged writer; the artifact is stored in object format 1 or 2, independent of codec |
+| Settings | `PreparationSettings` has four fields ([registry](../search-source/search-source-registry/src/lib.rs)) | Three more fields: [settings](#settings-fields) |
+
+Start Stage 2 with explicitly selected UTF-8 text/code and unchanged text. Line-preferred ranges are sufficient; an
+AST, structural manifest, tokenizer/model or old/new occurrence matcher is not a prerequisite. Other formats join
+when their retained-input → preparation → evidence path is connected. Do not claim support from a parser's presence.
+
+"Object format 2" always means W3b segmented retained-object storage (`ObjectRef.format_version` 2). "Prepared
+codec 2" is the record layout below; W6, W7, W9 and W10 share it and each adds its own record types. Neither
+depends on the other: codec 2 can be written into a format-1 object, and format 2 can hold a v1 artifact.
+
+<a id="settings-fields"></a>
+## Settings fields
+
+Owner: `PreparationSettings` in [search-source-registry](../search-source/search-source-registry/FUNCTIONS.md).
+Current encoding is 12 bytes (`utf8_version u16, line_unitizer_version u16, preferred_unit_bytes u32,
+max_unit_bytes u32`) in the artifact header, [current_preparation.rs](../search-control-redb/src/current_preparation.rs)
+`put_settings`/`settings` and [object_marks.rs](../search-control-redb/src/object_marks.rs) (mark row length 76 or 96).
+Codec 2 appends three `u16` fields, 18 bytes in total; the first twelve bytes and meanings do not change.
+
+| Field | Values (0 = none; also what every v1 artifact and old row decodes as) | Selects |
+|---|---|---|
+| `structural_profile` | 1 Markdown headings/sections/links; 2 Rust tags (definitions, owner, name-resolved references); further ids one per grammar + query | The structure producer. Never reinterpret an id; a semantic change takes a new id |
+| `extraction_profile` | 1 PDFium text, metadata and pages | The [extracted representation](#w7-pdf-extraction-memory-and-coordinates) |
+| `relation_profile` | 1 optional import from the user's codebase-memory-mcp graph | The graph import in [W10](search-code-enricher/FUNCTIONS.md#w10-code-relations) |
+
+`is_supported()` accepts versions 1/1 plus an id present in the build's profile table; an unknown id is
+`InvalidSettings`. The CONTROL recipe owns the row discriminator (legacy 12-byte tuple versus 18-byte tuple); every
+legacy row/mark decodes with three zeros and keeps matching its old artifact. Settings are a part of output
+identity: a changed field makes the current outcome stale and regenerates from retained Source. New sources get
+defaults by file name at first admission only (`.md`/`.markdown` → structural 1, `.rs` → structural 2, `.pdf` →
+extraction 1; everything else 0); existing settings are never changed implicitly. `prepare-source` gains
+`--structural-profile N`, `--extraction-profile N`, `--relation-profile N` for explicit selection under the
+existing revision/CAS guard; repeating the same input/profile reuses the outcome. Binary-incompatible old rows are
+not migrated by a framework: the encoder writes the new tuple, the decoder accepts both.
+
+<a id="prepared-codec-2"></a>
+## Prepared codec 2
+
+One stream of little-endian bytes, independent of object format. Offsets below are absolute positions in that stream
+(a range read of an object-format-2 object addresses the same positions). Constants: `MAGIC = "ELSPRP01"`,
+`NONE = u64::MAX`.
 
 ```text
-retained segmented ObjectRef → verified streaming UTF-8 transform/unitization
-→ paged Prepared v2 segments + descriptor pages → shared object writer → guarded current outcome → publication
+[header 112 B][representation][aux text][record pages ...][directory][trailer 64 B]
 ```
 
-The shipped P1 implementation still materializes one owned `Vec`/`String`; W3 replaces that buffer path with the
-streaming route above and preserves one transformation pass. Start Stage 2 with explicitly selected UTF-8 text/code
-and unchanged text. Line-preferred ranges are sufficient; an AST, structural manifest, tokenizer/model or
-old/new occurrence matcher is not a prerequisite. Other formats join when their actual retained-input →
-preparation → evidence path is connected. Do not claim support from the presence of a parser alone.
+| Header offset | Size | Field |
+|---|---|---|
+| 0 | 8 | `ELSPRP01` (same magic as v1) |
+| 8 | 2 | `codec_version` = 2 |
+| 10 | 16 + 16 + 8 | source namespace id, source id, registration revision (as v1) |
+| 50 | 43 | input ObjectRef: format `u16`, kind `u8` (1 = Source), BLAKE3 32 B, byte length `u64` (as v1; after W3b `format` may be 1 or 2 and the 8 MiB check in `read_input` is removed) |
+| 93 | 18 | settings tuple above |
+| 111 | 1 | `representation_kind`: 1 UTF-8 identity (representation bytes equal the input), 2 Extracted |
 
+| Trailer field (last 64 B) | Type | Meaning |
+|---|---|---|
+| `representation_start`, `representation_length` | u64, u64 | `representation_start` = 112 |
+| `aux_start`, `aux_length` | u64, u64 | Normalized UTF-8 strings that are not verbatim source text |
+| `directory_start`, `directory_entries` | u64, u64 | |
+| `complete` | u8 | 1 when every producer selected by the settings ran to the end of its input; 0 otherwise. Never 1 with an unfinished producer. Per-page gaps (listed below) do not clear it: they state the result |
+| zero pad, `ELSPEND2` | 7 B, 8 B | |
+
+A reader seeks to the end, validates `ELSPEND2` and sizes, then verifies the representation BLAKE3 against the
+input digest for kind 1 (as v1 does) and UTF-8 validity. Header, trailer, directory and every record are checked with
+checked arithmetic before use. Trailing or overlapping bytes, a non-canonical boolean, a record page outside the
+stream or a count/size mismatch is `InvalidArtifact`.
+
+**Directory entry** (32 B, sorted by `(record_type, first_ordinal)`): `record_type u16`, `record_size u16`,
+`reserved u32 = 0`, `first_ordinal u64`, `count u64`, `offset u64`. Records of one type are numbered from 0 in
+order; consecutive entries of a type are contiguous in ordinal. An entry is one page: the writer's default is 4096
+records per page, a writer parameter (the directory records the real size). A decoder finds ordinal `n` by binary
+search and range-reads one page. `record_size` must equal the table below. Unknown record types are skipped by a
+reader that only needs other types, but the artifact is not `complete`-checked by it.
+
+**TextRef** (17 B): `domain u8` (0 none, 1 representation, 2 aux), `start u64`, `end u64`, half-open bytes in that
+domain. Use domain 1 whenever the value is a verbatim source range; otherwise append the producer's normalized value
+once to aux. Display labels are navigation names, never body quotations.
+
+| Type | Record | Size | Fields | Producer |
+|---|---|---|---|---|
+| 1 | UNIT | 34 | `start u64, end u64, logical_line_start u64, logical_line_end u64, starts_at_line_boundary u8, ends_at_line_boundary u8` (v1 descriptor, representation coordinates) | unitizer |
+| 2 | HEADING | 50 | `level u8` (1–6), `range` start/end `u64` (the heading), `label TextRef`, `section_end u64` (section = heading start..section_end), `parent u64` (heading ordinal or NONE) | W6 |
+| 3 | LINK | 66 | `use_start u64, use_end u64, paragraph_start u64, paragraph_end u64` (NONE when absent), `form u8` (1 inline, 2 reference, 3 autolink), `destination TextRef` (parsed, may be unescaped), `definition_start u64, definition_end u64` (reference definition span or NONE) | W6 |
+| 4 | PAGE | 21 | `page_number u32` (1-based), `start u64, end u64` (page text excluding separator; empty for a page without text), `state u8` (0 text, 1 gap) | W7 |
+| 5 | PAGE_GAP | 6 | `page_number u32`, `cause u16` | W7 |
+| 6 | METADATA | 44 | `field u16` (1 title, 2 author, 3 subject, 4 keywords, 5 abstract, 6 bibliography entry, 7 creator, 8 producer, 9 creation date, 10 modification date), `state u8` (0 present, 1 missing, 2 unsupported by this profile), `occurrence u32`, `value TextRef`, `mapped_start u64, mapped_end u64` (genuine representation range or NONE), `page u32` (0 none) | W7 |
+| 7 | OUTLINE | 74 | `roles u16` bitmask (bit0 function, 1 method, 2 class, 3 interface, 4 module, 5 macro, 6 type, 15 other), `name_start u64, name_end u64, def_start u64, def_end u64`, `parent u64` (enclosing OUTLINE ordinal or NONE), `owner_type_start u64, owner_type_end u64`, `owner_trait_start u64, owner_trait_end u64` (NONE when absent) | W9 |
+| 8 | RELATION | 108 | `kind u8` mapped 1:1 to the bridge payload `relation_kind` strings: 1 `call`, 2 `implementation`, 3 `reference`, 4 `import`, 5 `definition`, 6 `citation` (W12a note citation); `link` comes from LINK records and `commit` from history sources, `coverage u8` (1 name_resolved, 2 graph_resolved, 3 unbound) = payload `binding`, `producer u16` (1 tree-sitter tags, 2 codebase-memory graph), `origin_start u64, origin_end u64` (use-site in representation; NONE when unbound), `target_name TextRef`, `target_qualified TextRef`, `target_path TextRef`, `target_line_start u32, target_line_end u32`, `confidence u16` (per mille, 0xFFFF none), `strategy TextRef`, `candidates u16` (0xFFFF none), `origin_line_start u32, origin_line_end u32` (graph coordinates, kept when unbound) | W10 |
+| 9 | PRODUCER_RUN | 29 | `producer u16` (1 unitizer, 2 markdown, 3 tree-sitter, 4 pdf, 5 graph), `profile u16`, `observed_modified_ms i64` (graph file `last_modified`, `i64::MIN` none), `detail TextRef` (library/grammar/query identity, e.g. `tree-sitter-rust <resolved version>; query <blake3>`) | every producer |
+| 10 | GAP | 12 | `producer u16`, `cause u16`, `last_position u64` (last representation byte reached, or NONE) | every producer |
+| 11 | CITATION_BLOCK | 17 | `start u64, end u64` (the whole fenced `eliot-citations` block, fence lines included), `valid u8` (1 parsed, 0 malformed: its bytes stay ordinary text and a GAP records the cause) | W12a |
+
+The unitizer ends a unit before a CITATION_BLOCK and starts the next after it, so citation records never enter
+retrieval units, while Read still returns the block's bytes. Each valid citation line becomes a RELATION record
+of kind 6 and a Qdrant `relation` point, as the [notes recipe](../search-query/README.md#version-bound-notes) defines.
+
+Cause codes (`u16`, shown as these names in status): 1 `PARSE_ERRORS`, 2 `OFFSET_RANGE`, 3
+`MATCH_LIMIT_EXCEEDED`, 4 `PRODUCER_FAILED` (I/O or allocation at `last_position`), 5 `PRODUCER_CRASHED`, 6
+`EXTRACTOR_UNAVAILABLE`, 7 `PDF_ENCRYPTED`, 8 `PDF_PAGE_NO_TEXT`, 9 `PDF_PAGE_LOAD_FAILED`, 10
+`PDF_PAGE_TEXT_FAILED`, 11 `PRODUCER_UNAVAILABLE` (for example no graph configured; stated, not an error).
+Codes 5–7 with no usable representation are whole-source `PreparationGap` variants in CONTROL
+([current_preparation.rs](../search-control-redb/src/current_preparation.rs) `PreparationGap`, today
+BinaryContent/InvalidUtf8/ceilings) and need no artifact. Operational failures (deadline, cancel, I/O in the writer)
+never become a GAP record; they leave the previous outcome.
+
+**v1 compatibility.** One decoder entry point reads magic + `codec_version`: 1 runs the existing decoder and
+reports `representation_kind` 1, profile 0/0/0, UNIT records from its descriptor array, `complete` true and nothing
+else; 2 runs the layout above. Writers produce codec 2 once it lands; a v1 artifact is never rewritten by
+reading. Old artifacts have unavailable structure until the selected source is prepared again with a new profile
+(ordinary Index reuses a matching Ready outcome, so a codec change alone does not regenerate it).
+`inspect_prepared_utf8` and the direct-read contract validate the binding and representation of both versions.
+
+**Writing.** The paged writer streams representation segments to the object; UNIT/PAGE and other record pages and aux
+text are staged in the writer's private staging files while the representation streams, appended in the order above,
+then directory and trailer. The new Prepared ObjectRef is installed only after the trailer is written and the shared
+object writer has verified the complete object. A structure producer that needs the finished text (Markdown, Tree-sitter)
+runs after the representation is committed to staging, reading it back through the retained reader.
+
+<a id="first-structural-producer"></a>
 ## First structural producer
 
-The first guide-to-evidence outcome needs Markdown headings/sections and explicit links in the existing
-preparation owner, connected to the direct reader and scoped path resolver. The
-[inspected pulldown-cmark 0.13.6 donor](../../docs/audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#markdown-offset-iterator-released-fix-not-yet-adopted)
-provides pull events with source byte ranges ([upstream Parser API](https://docs.rs/pulldown-cmark/0.13.6/pulldown_cmark/struct.Parser.html)); it is not currently installed.
+The first guide-to-evidence outcome needs Markdown headings/sections and explicit links in the existing preparation
+owner, connected to the direct reader and scoped path resolver. The
+[inspected pulldown-cmark donor](../../docs/audit/DONOR_VERIFICATION_REGISTER_2026-10-09.md#markdown-offset-iterator-released-fix-not-yet-adopted)
+(inspected 0.13.6; add it with at least that version) provides pull events with source byte ranges ([Parser
+API](https://docs.rs/pulldown-cmark/0.13.6/pulldown_cmark/struct.Parser.html)); it is not currently installed.
 
-Current PreparedUtf8 v1 stores text and unit ranges, and its decoder rejects trailing bytes. Add structure through
-an explicit artifact-version change in the existing unitizer/codec, preserving old text reads. Old artifacts have
-unavailable structure until the selected source is upgraded and prepared again; ordinary Index currently reuses
-its matching Ready outcome. A codec change alone will not regenerate it.
+Extend the [prepare-source route](../../bins/eliot-searchd/src/prepared_source.rs) with the profile flags above. The
+[settings owner](../search-control-redb/src/current_preparation.rs) updates under its existing revision/CAS guard, then
+the normal preparation path regenerates from retained Source because the old outcome no longer matches. Ordinary
+Index/ensure-settings preserves existing settings; no hidden upgrade or query-time parse. Old exact refs read their
+old artifacts while retained.
 
-Add one structural-profile field to the existing PreparationSettings: 0 means no structure/legacy, and 1 selects
-the first Markdown producer profile. That profile versions the donor/options and stored-record semantics;
-utf8_version and line_unitizer_version keep their existing meanings. Bind the field in Prepared v2 and the existing
-current-preparation row codec; decode old rows/artifacts as profile 0. Move readers, reuse checks and the fixed
-settings encoding in [object_marks.rs](../search-control-redb/src/object_marks.rs) with that compatible codec
-change, without a new CONTROL table or root migration framework.
+Parse the exact retained UTF-8 once per input/profile. Emit HEADING records (level, normalized display label,
+heading range, parent, section end) and LINK records (use-site range, parsed destination, reference-definition
+span from the donor's `reference_definitions` map, enclosing paragraph range where the orientation consumer needs the
+authored reading cue). A parsed destination may be unescaped/normalized and is not its raw spelling; its definition
+can be outside the use-site range. A heading event spans the heading, not its section: derive `section_end` from the
+next same-or-shallower heading or EOF. Keep code fences, Unicode, duplicate headings and reference-style links correct
+through the donor, not regexes. Titles/labels help selection; purpose and why-to-read passages come through the same
+verified text reader. Records refer to the source text; do not store a body copy per node, extract intent with a
+model or serialize a complete AST.
 
-Extend the existing [prepare-source route](../../bins/eliot-searchd/src/prepared_source.rs) with explicit
-structural-profile selection. The [settings owner](../search-control-redb/src/current_preparation.rs) updates under
-its existing revision/CAS guard, then the normal preparation path regenerates from retained Source because the old
-outcome no longer matches. Repeating the same input/profile reuses it. Ordinary Index/ensure-settings preserves
-existing settings; no hidden upgrade or query-time parse. The existing materializer/current-preparation owners
-install the new outcome, and normal publication exposes it. Old exact refs read their old artifacts while retained.
+Do not charge records or encoded outline bytes against an input-derived maximum. Walk the donor's event stream, hold
+only the heading stack and one open section boundary, and append record pages to the writer. `pulldown-cmark` takes
+the source `&str`: this route still holds the complete Markdown text plus parser/reference-definition state. It avoids
+a full AST and an all-record `Vec`, but it is not O(1) memory. If the parser/materialization/writer fails, write a GAP
+record (`PRODUCER_FAILED`, last position), set `complete` 0 and keep the plain text and name card searchable. Never
+publish a partial outline with `complete` 1 or turn a numeric threshold into `input-limit`.
 
-Parse the exact retained UTF-8 once per input/profile. Keep heading level, normalized display label, source range,
-parent and section range in the Prepared structure; keep link use-site ranges with parsed destinations. A display
-label is a navigation name, not a body quotation, even when it maps to a source range. Reference-style links also
-retain the definition span from the donor's `reference_definitions` map. A parsed destination may be
-unescaped/normalized and is not its raw spelling; its
-definition can be outside the use-site range. A heading event spans the heading, not its whole section:
-derive the section end from the next same-or-shallower heading or EOF. Keep code fences, Unicode, duplicate
-headings and reference-style links correct through the donor, not regex-based Markdown parsing. Include an enclosing
-paragraph range where the orientation consumer needs a link's authored reading cue. Titles/labels help selection;
-actual purpose and why-to-read passages come through the same verified text reader. These records refer to the
-source text; do not store a body copy per node, extract intent with a model or serialize a complete AST.
+Inspect exposes the outline and refs; Read uses the same ranges; Follow resolves a local path/fragment in the selected
+view, preserving unresolved/external targets, and re-resolves destinations against that view even when the origin is
+unchanged. Generated heading slugs and HTML anchors need a declared supported dialect/producer; a parser heading ID is
+not automatically a GitHub anchor. Do not fetch linked URLs or execute document code. A link is evidence of a
+reference, not of agreement.
 
-Do not charge records or encoded outline bytes against an input-derived maximum. Walk the donor's event stream,
-hold only the heading stack and one not-yet-closed section boundary needed for parent/end calculation, and append
-descriptor pages to the existing Prepared writer. A paged output writer bounds active memory without truncating
-the indexable outline. `pulldown-cmark` exposes an offset event iterator but takes the source `&str`; this route
-still holds the complete Markdown text materialization plus parser/reference-definition state. It avoids a full
-AST and an all-record `Vec`, but it is not O(1) memory in file size. If the actual parser/materialization/writer
-fails, record the exact incomplete structural coverage and failure position/cause; keep the plain-text source and
-name card searchable. Never publish a partial outline with `complete=true` or turn a numeric record/byte
-threshold into `input-limit`.
+Reusable structure lives in the same Prepared artifact; CONTROL indexes serve actual catalogue/reverse-link lookups
+only. Ordinary UTF-8 reads/search do not depend on structural success. The
+[first Rust outline](search-code-enricher/FUNCTIONS.md) uses Tree-sitter with the grammar's bundled tags query;
+[code relations](search-code-enricher/FUNCTIONS.md#w10-code-relations) add name-resolved references and an optional
+graph import. No generic parser registry, graph database or language-server farm is required.
 
-Inspect exposes the outline and refs; a requested orientation can also read relevant authored cues. Read uses
-the same ranges; Follow resolves a local path/fragment in the selected view, preserving unresolved/external
-targets. Re-resolve destinations against that view even when the origin is unchanged. Generated heading slugs and
-HTML anchors need a declared supported dialect/producer; a parser-provided heading ID is not automatically a GitHub anchor. Do not fetch linked
-URLs or execute document code. A source link is evidence of a reference, not of agreement or factual support.
+Prepared owns content-derived labels and structure once. Bounded Qdrant `name` points (W4) and vectors are rebuildable
+projections; CONTROL binds a name point to its origin rather than copying headings, symbols, titles or authors into
+catalogue pages. A basename remains catalogue-owned. A normalized label does not become a body quote: only an exact
+Prepared range is a Read location.
 
-Place reusable structure alongside the same prepared input/profile and use CONTROL indexes only for actual
-catalogue or reverse-link lookups. Storage stays with existing owners; format changes preserve retained originals
-and old readable evidence. Ordinary UTF-8 reads/search do not depend on structural success. The
-[first Rust outline](search-code-enricher/FUNCTIONS.md) selects Tree-sitter and the Rust grammar's maintained tags
-query for named definition ranges. Precise references later consume a language indexer's data with
-revision/configuration and coverage. No generic parser registry, graph database or language-server farm is required.
+<a id="native-producer-isolation"></a>
+## Native producer isolation
 
-Prepared owns content-derived labels and structure once. W4's bounded Qdrant `name_text` and vectors are rebuildable
-search projections; CONTROL binds a name point to its origin rather than copying Prepared headings, symbols, titles
-or authors into catalogue pages. A catalogue field such as a basename remains catalogue-owned. A normalized label
-does not become a body quote: only an exact Prepared structure range is a Read location.
+Native code (PDFium, tree-sitter, the ONNX runtime) can crash the process. Before running one on an input, write an
+attempt marker keyed by `(input ObjectRef, producer profile)` through the CONTROL recipe's attempt-marker table
+("attempt markers (CONTROL)"); remove it in the same CONTROL transaction that records the outcome. A marker found at
+the next attempt means the previous attempt never recorded one: record `PRODUCER_CRASHED` for that key as a
+whole-source gap and do not retry automatically. A retry happens only when the input or profile changes, or on the
+explicit `prepare-source --retry`. PDFium (and later C/C++ document parsers) runs in a short-lived child extraction
+process ([protocol](#extraction-child-protocol)); a child that exits abnormally is recorded as `PRODUCER_CRASHED`
+by the parent at once. Tree-sitter and ONNX run in-process under markers; a crash there kills the host process and
+is found through the marker on the next attempt.
 
+<a id="reuse-without-merging-sources"></a>
 ## Reuse without merging sources
 
 Key reusable transformation products by the exact retained input-content digest and every output-affecting
-profile: format/transform and parser or grammar versions, tokenizer and chunk-boundary rules, Unicode/line
-policy, model revision/checksum, query/passage prefixes, pooling, normalization, token limit, quantization and
-artifact codec. Cache body text, unit descriptors, relative structure ranges and relative passage-vector ranges
-as content-derived outputs. A cached range is relative to the cached representation/unit; apply it through the
-current source's Prepared binding before exposing an absolute citation.
+profile: format/transform and parser or grammar identity, tokenizer and chunk-boundary rules, Unicode/line policy,
+model revision/checksum, query/passage prefixes, pooling, normalization, token limit, quantization and artifact
+codec. Cache body text, unit records, relative structure ranges and relative passage-vector ranges as
+content-derived outputs. A cached range is relative to its representation/unit; apply it through the current
+source's Prepared binding before exposing an absolute citation.
 
 Keep source provenance in separate binding rows: `SourceNamespaceId`, `SourceId`, source revision/ObjectRef,
-registration revision, Prepared ObjectRef/settings, current membership paths/classes and source-specific status.
-Two registered roots with identical bytes may reuse a transformation/vector computation but remain distinct source
-bindings, memberships and citations. A source path, class or failure state is not a body-cache key or a reason to
-reuse another source's binding. Content-extracted title/authors and structural display labels stay in the reusable
-Prepared result; each source binds its own exact Prepared object/profile and membership. Do not copy those strings
-into CONTROL. The versioned source row supplies catalogue-owned fields and status, including when no Prepared body
-exists.
+registration revision, Prepared ObjectRef/settings, current membership paths/classes and source-specific status. Two
+registered roots with identical bytes may reuse a computation but remain distinct bindings, memberships and
+citations. A source path, class or failure state is not a body-cache key. Content-extracted title/authors and
+structural labels stay in the reusable Prepared result; the versioned source row supplies catalogue-owned fields and
+status, including when no Prepared body exists.
 
+<a id="w5-semantic-passage-preparation"></a>
 ## W5 semantic passage preparation
 
-Use the pinned `intfloat/multilingual-e5-small` files, tokenizer and checksum from the selected profile. The
-[model card](https://huggingface.co/intfloat/multilingual-e5-small) specifies the asymmetric `passage: ` and
-`query: ` prefixes, attention-mask-aware mean pooling and L2 normalization, and truncation at 512 input tokens.
-Never rely on truncation: count the prefix and special tokens in the same tokenizer budget, prefer line
-boundaries, and split an overlong line at a token-safe UTF-8 boundary so its tail is indexed too. Persist each
-passage's exact half-open UTF-8 range relative to its unit text. Apply this same bounded preparation to W4 name
-units, each from one exact origin: a catalogue metadata field and revision, or a Prepared metadata/structure field
-and record. A name-vector winning range stays in that origin's coordinate domain and yields navigation, not a
-synthetic body quotation; a Prepared structure record may also carry its exact source-text range. Do not join
-unrelated fields without explicit boundaries. Lexical name-unit partitions are independent of model windows;
-replacing an embedding model never silently rechunks the BM25 projection. Keep name/body vector coverage separate.
+W5 fills vectors in the foreground Index after lexical publication; a vector missing at the end of an Index stays
+visible as partial coverage and is filled by the next Index (resumable by the cache below). W8 later moves the same
+fill into the background worker. The loaded runtime lives in the process that fills; a query process loads it only
+through the persistent query child defined by the [query recipe](../search-query/README.md); today the MCP server
+creates a `QueryClient` per call ([server.rs](../../bins/eliot-search-mcp/src/server.rs), `QueryClient::new()` in the
+job loop), and this recipe assumes no persistent worker. A one-shot process pays and reports its real cold model load.
 
-Byte coverage across query/source windows does not establish whole-input semantic equivalence; a relationship
-spanning boundaries can be missed. Keep boundary/overlap policy in the producer profile and assess cross-boundary
-agent tasks before selecting overlap, accounting for duplicate vector work.
+**Embedding profile record.** One immutable file `models/<profile-name>/profile.json` in the package, written by the
+packaging script ([build-packages.ps1](../../integrations/eliot-search/scripts/build-packages.ps1)) at build time from
+the downloaded files; the runtime verifies the file SHA-256 values before first load. `profile_id` is the BLAKE3 of
+the canonical (sorted-key, no whitespace) JSON; it names the Qdrant vector slot, the cache directory and every key.
 
-With fastembed 7.8.0's user-defined ONNX route, make pooling explicit for the selected graph: use
-`Pooling::Mean` only when the ONNX output is token-level, with the attention mask, and do not pool a graph that
-already returns pooled vectors. `UserDefinedEmbeddingModel::new` initializes `pooling` to `None`; do not assume
-the built-in E5 model defaults apply to this custom path ([FastEmbed user-model source](https://docs.rs/fastembed/7.8.0/src/fastembed/text_embedding/init.rs.html),
-[pooling API](https://docs.rs/fastembed/7.8.0/fastembed/pooling/enum.Pooling.html)). Explicitly verify that
-produced vectors are finite and unit-normalized before publication. Store full-precision vectors and relative
-passage ranges in the content-derived cache; the Qdrant int8 copy is only for nominations, not excerpt selection.
+```json
+{"name": "e5-small-1", "model_repository": "intfloat/multilingual-e5-small",
+ "model_revision": "<40-hex commit recorded at packaging>",
+ "onnx_file": "model.onnx", "onnx_sha256": "<64-hex recorded at packaging>",
+ "tokenizer_file": "tokenizer.json", "tokenizer_sha256": "<64-hex recorded at packaging>",
+ "passage_prefix": "passage: ", "query_prefix": "query: ",
+ "pooling": "mean_attention_mask", "normalize": "l2", "dimensions": 384, "max_tokens": 512,
+ "passage_overlap_tokens": 0}
+```
 
-One persistent root/background worker owns the loaded FastEmbed runtime for corpus embedding; a persistent query
-worker may reuse its model for query encoding. Do not spawn/load the model once per Search request child. A truly
-one-shot process pays its real cold model load and reports that latency; it is not evidence of warm cross-process
-reuse. The W8 worker coalesces identical content/profile work and yields to interactive reads/search.
+The [model card](https://huggingface.co/intfloat/multilingual-e5-small) specifies the asymmetric prefixes,
+attention-mask-aware mean pooling, L2 normalization and truncation at 512 input tokens. The pinned repository
+revision and the two file hashes are the model identity; they are never "latest".
 
-Give each immutable model/tokenizer/pooling/chunking/normalization profile a distinct named-vector slot. Stage 2's
-vectorless Qdrant collection has `VectorsConfig::Multi(empty)`: W5 registers its first `passages` slot, and each
-later profile adds its own slot through Qdrant 1.20 `create_vector_name` / `CreateVectorNameRequest` with
-`DenseVectorCreationConfig`. The [bridge recipe](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#w5-named-vector-slots)
-owns the exact schema, quantization, readback and uncertain-effect steps. Registering a compatible slot is the
-selected additive schema extension; it does not require rebuilding the text projection or copying the collection.
-An incompatible physical schema/resource profile or format still uses a fresh generation. The current generation's
-slot must never mix outputs from two models with matching dimensions, and old readers continue to select their
-recorded slot while tolerating other compatible slots.
+**Token-counted splitting.** Never rely on truncation. The splitter counts the prefix and special tokens in the same
+budget (`max_tokens`), prefers line boundaries inside a unit, and splits an overlong line at a token-safe UTF-8
+boundary so its tail is indexed too. Tokenizer access is a direct dependency on the Hugging Face `tokenizers` crate
+loading the packaged `tokenizer.json` (the file passed to the embedding runtime, so counts agree); fastembed exposes
+no token counts. Token offsets give byte ranges. Persist each passage's half-open UTF-8 range relative to its unit.
+Boundary overlap is a profile field (`passage_overlap_tokens`, default 0); assess cross-boundary tasks before changing
+it, accounting for duplicate vector work. Byte coverage across windows does not establish whole-input semantic
+equivalence; a relationship spanning boundaries can be missed.
 
-Do not select a new profile through a guarded transition from `g` to the next reserved unused sequence `h > g`
-until its named slot's schema, declared dimensions/distance (384/Cosine for the selected E5 profile), MaxSim multivector comparator, int8 scalar quantization, explicit HNSW/resource settings and exact
-Qdrant readback are settled through the existing publication/CONTROL pending-effect path. `update_vectors` writes
-point values only; embedding can continue after selection and missing values stay visible as partial coverage.
-Keep the prior selected profile usable during staging. Retain each old slot and its model artifacts until no current,
-pending or pinned PublishedView/window can query that profile. Reuse vectors by exact embedding input and profile
-while retaining every source's separate Prepared/source binding.
+Apply this bounded preparation to W4 `name` points, each from one exact origin: a catalogue metadata field and
+revision, or a Prepared METADATA/HEADING/OUTLINE/RELATION record. A name-vector winning range stays in that origin's
+coordinate domain and yields navigation, not a body quotation. Do not join unrelated fields without explicit
+boundaries. Lexical name windows are independent of model windows; replacing a model never rechunks the BM25
+projection. Keep name/body vector coverage separate.
 
-## W7 PDF extraction memory and coordinates
+**Runtime route.** Use the user-defined ONNX route of fastembed and make pooling explicit: `Pooling::Mean` only when
+the graph output is token-level, with the attention mask; do not pool a graph that returns pooled vectors.
+`UserDefinedEmbeddingModel::new` initializes `pooling` to `None`; built-in E5 defaults do not apply to this path
+([source](https://docs.rs/fastembed/7.8.0/src/fastembed/text_embedding/init.rs.html),
+[pooling API](https://docs.rs/fastembed/7.8.0/fastembed/pooling/enum.Pooling.html)). Verify vectors are finite and
+unit-normalized before publication. CPU execution; no downloads at build or run time; load packaged files.
 
-The versioned Prepared codec retains document metadata as well as extracted body text: title, author entries,
-abstract and bibliography fields have a paged field directory and exact UTF-8 field ranges. Reuse an exact
-retained range when the value is verbatim; otherwise append the producer's normalized value once to paged
-Prepared metadata. The field's coordinates stay distinct from body/page coordinates, with an optional genuine
-source/page mapping. Record missing/unsupported metadata explicitly. Name projection reads these retained fields;
-CONTROL stores only the source/Prepared binding. Never build a whole author/bibliography Vec or put transient
-extractor strings directly into Qdrant without a retained origin. This codec extension lands with the producer;
-current Prepared v1 does not already supply these fields.
+**Full-precision passage-vector cache** (rebuildable; the Qdrant int8 copy is only for nominations, not excerpt
+selection). Owner: the vector-filling process (Index now, W8 worker later). Key: BLAKE3 of `representation digest ||
+preferred_unit_bytes u32 || max_unit_bytes u32 || line_unitizer_version u16 || extraction_profile u16 ||
+profile_id`; the representation digest is the BLAKE3 of the representation bytes (the input digest for kind 1), so two
+sources with identical bytes share it while their bindings stay separate. File
+`cache/vectors/<profile_id hex>/<key hex>.elsvec` under the data root, written to a temp name and renamed no-clobber.
 
-Read the retained segmented source through a `Read + Seek` adapter and use
-[`Pdfium::load_pdf_from_reader`](https://docs.rs/pdfium-render/0.9.6/pdfium_render/pdfium/struct.Pdfium.html).
-pdfium-render requires `Read + Seek` and documents that PDFium loads only portions it needs; this avoids an extra
-whole-PDF `Vec`. Back the adapter with a bounded, byte-sized LRU of verified immutable source segments: a cache
-miss reads through `read_object_range`, while repeated small reads/seeks within a cached segment reuse its
-already-verified bytes. Key cached segments by the complete Source ObjectRef and segment offset; eviction only
-causes a later re-read/reverification. The cache bounds the working set, not the PDF size.
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 8 | `ELSVEC01` |
+| 8 | 32 | key |
+| 40 | 2 | dimensions (384) |
+| 42 | 8 | passage count `P` |
+| 50 | 26 × P | passage table: `unit_ordinal u64, start u64, end u64` (range relative to the unit text), `tokens u16` |
+| 50 + 26P | 4 × 384 × P | `f32` little-endian vectors, row-major in table order |
+| end − 32 | 32 | BLAKE3 of all preceding bytes |
 
-Iterate pages and their `PdfPageTextChars` (`iter()` is available) and append characters to the segmented Prepared
-writer as they are decoded. Put an explicit synthetic form-feed separator between adjacent page outputs. Save
-each page's exact output range excluding that separator; the separator is a hard search boundary and is never
-page evidence, quoted text, or part of a page citation. Do not let an exact hit or retrieval passage bridge the
-boundary. Do not call `PdfPageText::all()` or keep a second full extracted document string. The page text
-collection and PDFium's document/page state still consume memory proportional to the page and parser data;
-segmentation does not make PDFium O(1) in file or page size. Record that actual profile and allow real memory/I/O
-failures to leave extraction incomplete without imposing a PDF/page-size ceiling.
+A missing, short or hash-mismatched file is recomputed, never an error and never read as zeros. Cleanup: the profile
+directory is deleted when its slot is retired (the retention rule below); maintenance also removes a file whose
+representation digest no longer belongs to any Prepared outcome referenced by a current, pending or pinned view.
 
-Save each page's exact output range and page number; preserve character positions/geometry where available.
-PDFium defines `all()` in PDF content order and warns that complex layouts may differ from visual reading order
-([page text API](https://docs.rs/pdfium-render/0.9.6/pdfium_render/prelude/struct.PdfPageText.html)). Do not claim
-verified column/table/equation order from page text alone. An empty text collection means a page-level no-text
-layer gap; page load, Unicode-map and extraction failures retain their exact page and cause while other pages
-remain searchable. Never convert a missing page into an empty successful page. OCR and visual layout analysis are
-later producers.
+**Slots.** Give each immutable `profile_id` its own named-vector slot. Stage 2's vectorless Qdrant collection has
+`VectorsConfig::Multi(empty)`: W5 registers its first `passages` slot and each later profile adds its own through
+Qdrant 1.20 `create_vector_name` / `CreateVectorNameRequest` with `DenseVectorCreationConfig`. The
+[bridge recipe](../search-index-qdrant/search-qdrant-bridge/FUNCTIONS.md#w5-named-vector-slots) owns schema,
+quantization, readback and uncertain-effect steps. A compatible slot is an additive extension; an incompatible
+physical schema/resource profile still uses a fresh generation. A slot never mixes models, and old readers select
+their recorded slot while tolerating others.
+
+Do not select a new profile through a guarded transition from `g` to the next reserved unused sequence `h > g` until
+its slot's schema, declared dimensions/distance (384/Cosine), MaxSim multivector comparator, int8 scalar quantization,
+explicit HNSW/resource settings and exact Qdrant readback are settled through the existing publication/CONTROL
+pending-effect path. `update_vectors` writes point values only; embedding continues after selection and missing values
+stay visible as partial coverage. Keep the prior profile usable during staging. Retain each old slot, its model files
+and its cache directory until no current, pending or pinned view can query that profile.
+
+<a id="w7-pdf-extraction-memory-and-coordinates"></a>
+## W7 PDF extraction
+
+**Routing.** A source is routed to PDF extraction when its `extraction_profile` is 1 AND the final file-name
+component of its membership locator ends in `.pdf` (ASCII case-insensitive) AND `%PDF-` occurs within the first 1024
+bytes of the retained Source (range-read before extraction). Anything else takes the UTF-8 route (a `.pdf` without
+the signature gets the ordinary BinaryContent gap; a signature in a file not named `.pdf` is not routed). The
+route decision is made in the prepare route of [prepared_source.rs](../../bins/eliot-searchd/src/prepared_source.rs).
+
+**Extracted layout.** `representation_kind` 2; the representation is the page texts joined by one U+000C (form feed,
+0x0C) after every page except the last. PAGE records give each page's text range excluding the separator, in page
+order; a page without usable text has an empty range, `state` 1 and a PAGE_GAP with its cause (`PDF_PAGE_NO_TEXT`: no
+text layer; `PDF_PAGE_LOAD_FAILED`; `PDF_PAGE_TEXT_FAILED`: Unicode-map/extraction failure). Never turn a missing
+page into an empty successful page. Whole-document `PDF_ENCRYPTED` (password-protected) and `EXTRACTOR_UNAVAILABLE`
+(library missing/unloadable) are whole-source gaps with no artifact. The separator is a hard boundary and never page
+evidence, quoted text or part of a citation. A page citation carries `page_number` and the PAGE range; there are no raw-source
+offsets, because extracted text has no byte map to the PDF. OCR and visual layout analysis are later producers.
+
+**Metadata.** The PDF Info dictionary supplies title, author, subject, keywords, creator, producer, creation and
+modification dates (METADATA records, fields 1–4, 7–10). A verbatim value is a representation range only if it truly
+occurs there; normally the producer's value is appended once to aux. `abstract` and `bibliography entry` have no
+PDFium source: write them with `state` 2 (unsupported by this profile) until a producer exists. A field absent from
+the file is `state` 1. Name projection reads these records; CONTROL stores only the source/Prepared binding. Never
+build a whole author/bibliography `Vec` or send transient extractor strings to Qdrant without a retained origin.
+
+**Units never cross a page.** The line-based `choose_end` in [layout.rs](search-unitizer/src/layout.rs) sees the
+whole text; for kind 2 the unitizer runs it once per PAGE range: the text slice is the page, `start`/`hard`/the "rest
+fits" early return use the page end instead of `text.len()`, so the last unit of a page ends at the page end and the
+next page starts a new unit. The U+000C separator belongs to no unit; U+000C also terminates a logical line in the
+Extracted representation, so `ends_at_line_boundary` is true at a page end. Retrieval passages (W5) are computed per
+unit and therefore never cross a page either.
+
+**Coverage note.** Exact on an Extracted representation resets its matcher at every page boundary, and a literal
+containing U+000C matches nothing. A phrase that spans a page break is therefore not found; a no-match says nothing
+about text across a page break. Document this in the Exact result's coverage text, not as completeness.
+
+**Reading order.** PDFium defines `PdfPageText::all()` in PDF content order and warns that complex layouts may differ
+from visual order ([page text API](https://docs.rs/pdfium-render/0.9.6/pdfium_render/prelude/struct.PdfPageText.html)).
+Do not claim verified column/table/equation order from page text alone. Iterate `PdfPageTextChars` and stream
+characters; do not call `all()` into a second full document string. PDFium document/page state still grows with the
+page and parser data; record that profile and let real memory/I/O failures leave extraction incomplete without a PDF
+or page-size ceiling.
+
+**Library.** pdfium-render over PDFium binaries (pdfium-binaries packaging). The package carries
+`pdfium\pdfium.dll` beside `eliot-searchd.exe`; the parent passes its absolute path and the child binds with
+`Pdfium::bind_to_library` on that path only (no PATH or DLL search order, no system copy). A missing or unloadable
+file is the per-source `EXTRACTOR_UNAVAILABLE` gap; the product still runs and other formats are unaffected.
+
+<a id="extraction-child-protocol"></a>
+**Extraction child protocol.** `eliot-searchd --extract-pdf`, spawned by the preparing process through the same owned
+child helper as the Search child: stdin/stdout piped, stderr null, no other inherited handle, killed with its parent
+(job object). PDFium is not thread-safe: the child runs one extraction thread and one document at a time; more
+throughput means more children (default one at a time, configurable). Frames reuse the existing 4-byte
+little-endian length prefix; the first body byte is the tag; strings are UTF-8.
+
+| Dir | Tag | Body | Meaning |
+|---|---|---|---|
+| to child | 0x01 OPEN | `profile u16, source_length u64, library_path` | Start; child binds PDFium and opens the document through a `Read + Seek` adapter |
+| to child | 0x02 DATA | `offset u64, bytes` | Answer to a NEED; short only at EOF |
+| to child | 0x03 CANCEL | — | Stop; child exits |
+| from child | 0x10 NEED | `offset u64, length u32` | PDFium reads a range of the source (the parent reads it with `read_object_range`, verified; a bounded byte-sized LRU of verified source segments keyed by Source ObjectRef + segment offset backs it; eviction only causes a re-read) |
+| from child | 0x11 PAGE_BEGIN | `page_number u32` | |
+| from child | 0x12 TEXT | `bytes` (UTF-8 chunk, default 64 KiB, split at scalar boundaries) | Page text |
+| from child | 0x13 PAGE_END | `state u8` (0 text, 1 no text, 2 load failed, 3 text failed) | |
+| from child | 0x14 META | `field u16, state u8, occurrence u32, value` | One METADATA value |
+| from child | 0x15 DONE | `page_count u32` | |
+| from child | 0x1F FAIL | `cause u16` | Whole-source cause (6 or 7) |
+
+The parent appends TEXT chunks to the Prepared writer as they arrive, inserts the separator, builds PAGE/PAGE_GAP/
+METADATA records, and writes a marker before spawning ([isolation](#native-producer-isolation)). EOF without DONE or
+FAIL is `PRODUCER_CRASHED`. The child holds no Prepared state.
 
 <a id="existing-code-disposition"></a>
 <a id="boundaries"></a>
@@ -196,7 +379,7 @@ later producers.
 |---|---|
 | Retained read, transform, reuse, current outcome or retry | [Materializer](search-materializer/FUNCTIONS.md) |
 | Unit ranges, representation storage or conditional occurrence matching | [Unitizer](search-unitizer/FUNCTIONS.md) |
-| First Rust definition ranges and syntax coverage | [Code outline](search-code-enricher/FUNCTIONS.md) |
+| Rust definition ranges, owner capture and code relations | [Code enricher](search-code-enricher/FUNCTIONS.md) |
 | Actual retrieval-text composition | [Lexical](../search-lexical/FUNCTIONS.md#retrieval-text-no-alias-inflation) |
 | Bounded upload pages and matching evidence | [Projection](../search-index-qdrant/search-projection-planner/FUNCTIONS.md) |
 | Immutable file I/O | [Object store](../search-source/search-revision-store/FUNCTIONS.md) |
@@ -205,7 +388,7 @@ later producers.
 <a id="verification"></a>
 ## Removal and checks
 
-Move actual consumers, then remove duplicate writers, adjacent parser replay and nested legacy manifests.
-Do not first migrate every v3/v4/v5 format or construct optional enrichment. Keep the preparation result small;
-packages may become private modules. Use minimal changed-owner/consumer check/Clippy after code and the owner's
-later behavior cases. The old implementations and their earlier inspections are not a working-product claim.
+Move actual consumers, then remove duplicate writers, adjacent parser replay and nested legacy manifests. Do not first
+migrate every v3/v4/v5 format or construct optional enrichment. Keep the preparation result small; packages may
+become private modules. Use minimal changed-owner/consumer check/Clippy after code and the owner's later behavior
+cases. The old implementations and their earlier inspections are not a working-product claim.

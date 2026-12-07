@@ -80,7 +80,7 @@ unavailable source cannot.
 
 Same-session Continue/Expand/expiry use the connected window owner and original representation. Its
 [verification scope](../search-continuation/FUNCTIONS.md#verification-scope) preserves the selected Windows/Release limits.
-Extracted has no current real producer or implemented route. Arbitrary non-UTF-8 needle input is not implemented.
+Extracted has no current real producer or implemented route; its target shape is [below](#extracted-mode-w7). Arbitrary non-UTF-8 needle input is not implemented.
 
 ## Input semantics are part of the request
 
@@ -122,3 +122,27 @@ Empty selection never widens. Paging may use the existing session window; it doe
 Add another predicate only with an actual consumer and explicit engine/domain/bounds.
 Do not infer regex cross-block or anchor behavior from independently evaluated chunks.
 No compile-plan service, supplied-readback proof, durable job, permit or receipt API.
+
+<a id="extracted-mode-w7"></a>
+## Extracted mode (W7, planned)
+
+`eliot-search exact --extracted --literal TEXT ...` (exactly one of `--raw`, `--decoded-utf8`, `--extracted`; the
+MCP `eliot_exact` request takes the same `mode` value `extracted`). It scans the saved representation of a Prepared
+artifact with `representation_kind` 2 ([codec 2](../../search-prep/README.md#prepared-codec-2)), verified like
+DecodedUtf8 (Source and Prepared ObjectRefs, embedded binding, representation BLAKE3 against the artifact, not against
+the Source: there is no identity map). A selected source whose artifact has kind 1 is scanned as DecodedUtf8 would
+and says so in its entry; a source with no artifact reports its gap (`PREPARATION_GAP` with the cause,
+`EXTRACTOR_UNAVAILABLE`, `PDF_ENCRYPTED`, `PRODUCER_CRASHED`) and keeps the scan incomplete.
+
+Match record: `{source_namespace_id, source_id, prepared ObjectRef, representation_start u64, representation_end u64,
+page u32, page_start u64, page_end u64, text}`. Ranges are half-open bytes of the extracted representation;
+`page` is the 1-based PDF page number from the PAGE record containing the whole match; `page_start/page_end` is that
+page's text range (so a caller can compute the in-page offset). There are no raw-source offsets and no `source_start`:
+extracted text has no byte map to the PDF, and the response omits those fields instead of repeating representation
+values. The matcher resets at every PAGE record boundary and a literal containing U+000C matches nothing, so a
+phrase spanning a page break is not found; the result's coverage text states that, and `complete_negative` keeps
+its existing meaning (every selected source verified and scanned, zero matches, no gap) without claiming page-spanning
+text was searched. Pages with a per-page gap contribute no text: the result lists each gap page
+(`PDF_PAGE_NO_TEXT`, `PDF_PAGE_LOAD_FAILED`, `PDF_PAGE_TEXT_FAILED`) under its source, and a source with gap pages
+cannot support a complete negative. A citation is `(source, page, representation range)`; a `read_ref` for the
+Prepared artifact reads the same range (a Read span of an Extracted artifact reports `page` for each delivered range).

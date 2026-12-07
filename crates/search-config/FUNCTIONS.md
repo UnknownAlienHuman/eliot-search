@@ -30,3 +30,27 @@ An optional existing Qdrant API key belongs to its actual bridge consumer.
 
 Report actual constructed owner state. Baseline settings are startup-only.
 No generic hot-reload, receipt-gated activation, second parser or fingerprint-heavy status platform.
+
+## Planned fields (added with their consumer)
+
+Each lands with the program that consumes it, in the same change; no dormant fields. Unknown keys stay rejected.
+
+```toml
+[relations.graph]                   # W10; both keys required together; absent table = producer unavailable (stated)
+executable = "C:\tools\codebase-memory-mcp.exe"
+project    = "my-project"           # the project name in that tool's own index
+
+[extraction]                        # W7
+pdfium_library = "pdfium\pdfium.dll"   # default: package directory, resolved to an absolute path at startup
+children = 1                        # concurrent extraction children (default 1)
+
+[index]                             # defaults only, never ceilings
+history_page_commits = 1000         # W11 commits per CONTROL transaction
+```
+
+Environment names use the `ELIOT_SEARCH__` namespace with `__` as the table separator, for example
+`ELIOT_SEARCH__RELATIONS__GRAPH__EXECUTABLE`. Per-source profile selection (`structural_profile`,
+`extraction_profile`, `relation_profile`) is not configuration: it is the CONTROL settings row of each source,
+changed through `prepare-source` ([fields](../search-prep/README.md#settings-fields)). The graph executable is
+run only as an owned read-only stdio child during preparation; its path is never a secret, but diagnostics still
+report only field and error class.

@@ -13,5 +13,5 @@ Use the same fixed inputs and absolute execution context for an attempt. An ambi
 success or proof of cancellation. Publication owns recovery; the bridge must not create another mutation ledger.
 Known empty scope performs no RPC; whole base population does not remove request-only candidate filters.
 
-Remove obsolete supervisor/qualification/lease wrappers with callers. Run minimal locked Rust 1.98 check/Clippy
+Remove obsolete supervisor/qualification/lease wrappers with callers. Run minimal locked check/Clippy
 for bridge and actual publication/query consumers after code; record native behavior separately.

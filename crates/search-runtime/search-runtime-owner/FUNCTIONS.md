@@ -16,10 +16,22 @@ query state or lifecycle ledger.
         -> Result<PlainRootGuard, PlainRootError>
     discard_incomplete_plain(&Path, Instant, &AtomicBool)
         -> Result<(), PlainRootError>
+    open_plain_writer(&Path, Instant, &AtomicBool)             // W3a, planned
+        -> Result<PlainRootGuard, PlainRootError>
 
 Each call receives the caller's original absolute deadline and cancellation flag. The private operation context
 passes those same values to every helper and to search-control-redb. There is no public context, deadline reset,
 key, profile, settings or external initialization identifier.
+
+Today `open_plain` takes the exclusive root lock. W3a changes it to shared root admission (readers: Search, Exact,
+Read, windows, Retain/Prepare captures) and adds `open_plain_writer`: shared root.lock, then a nonblocking
+exclusive `writer.lock`, failing with `WRITER_BUSY`; the returned guard keeps both handles until dropped and is the
+only value `ControlWriter::open` and the standalone CONTROL writers accept. Callers that must switch from
+`open_plain` to `open_plain_writer`: native_root_command.rs:164 (`retain_file_command`) and :514 (`index_command`, via
+`open_plain_with_recovery`), prepared_source.rs:286, published_corpus.rs:785 (publish-prepared), archive_import.rs:162
+and :182 (the import destination is exclusive and keeps its marked open; its `ControlWriter::open` at :182 takes
+the guard's writer slot), collect_objects.rs:91 and archive_export.rs:421 (stay exclusive). Readers that stay on
+shared `open_plain`: framed_search.rs:213, framed_search/window.rs:59, native_root_command.rs:570 (`CheckExistingOwner`).
 
 PlainRootInspection exposes its path and status, with is_current() and is_incomplete().
 PlainRootGuard retains the selected path and the open lock file; it exposes path(), object_dir(),
@@ -29,15 +41,28 @@ unsupported format and corrupt committed state.
 
 ## Layout and classification
 
-The root layout is root.lock, root.initializing, root.toml, objects/, and control/control.redb.
-[W3](../../../docs/implementation/README.md#w3) adds writer.lock and `views/<PhysicalGenerationId>/` sequence-pin
-files. Worker ownership is introduced with W5 and completed by [W8](../../../docs/implementation/README.md#w8):
-worker/start.lock, worker/owner.lock and the worker-incarnation/stop marker used by stopped-root maintenance. W2 adds
-qdrant/ (start lock, configuration and endpoint file; Qdrant storage stays outside the root).
-The only owned temporary basenames are root.initializing.stage and root.toml.stage, in that same root.
-The committed manifest bytes are
-format = "eliot-plain-root"\nversion = 1\n. The owned init marker is
-eliot-plain-root-initializing-v1\n.
+The committed manifest bytes are `format = "eliot-plain-root"` LF `version = 1` LF; the owned init marker is
+`eliot-plain-root-initializing-v1` LF. The only owned temporary basenames are `root.initializing.stage` and
+`root.toml.stage`, in the root.
+
+Root entries (`classify_committed_root_layout` ALLOWED, plain_root.rs:648, is today the 7 names marked "now"):
+
+| Entry | Kind | Program | Created by / when | Lock held while creating or using |
+|---|---|---|---|---|
+| root.lock | file | now | initialize_plain, before the init marker | the lock itself |
+| root.initializing, root.toml, root.*.stage | files | now | initialize_plain | exclusive root |
+| objects/ | dir | now | initialize_plain | exclusive root |
+| control/control.redb | dir + file | now | initialize_plain (via search-control-redb) | exclusive root |
+| writer.lock | empty file | W3a | initialize_plain for new roots; for an existing root the first writer (Index, Retain, Prepare, worker batch) creates it with `create_new`, `AlreadyExists` then opens | shared root; creation is idempotent so no exclusive upgrade is needed |
+| views/ and views/<PhysicalGenerationId hex16>/<PublicationSeq decimal>.lock | dir, empty files | W3a/W3c | the publisher creates each pair file before committing that `(p,g)`; readers never create | shared root + writer.lock |
+| qdrant/ | dir: `endpoint`, `config.yaml`, `start.lock`, `server.log`, `server.log.1` | W2 | the first managed start; formats in [Managed Qdrant files](#managed-qdrant-files) | shared root + `qdrant/start.lock` (exclusive root before W3a) |
+| worker/ | dir: `start.lock`, `owner.lock`, `incarnation`, `stop` | W8 (W5 introduces) | first worker launch | shared root |
+
+Absent `writer.lock`, `views/`, `qdrant/` and `worker/` are accepted by classification: they are optional
+entries added to ALLOWED in the same change that first creates them, so an older binary classifies a root
+containing an unknown entry as Unsupported (the intended refusal). Unknown entries stay Unsupported. A present
+optional entry must be the expected kind (regular file or directory) or the root is Unsupported. Open uses
+`create_if_missing=false` for root.lock (open_lock_file, plain_root.rs ~960); only initialization creates it.
 
 | Observation | Status |
 |---|---|
@@ -56,10 +81,12 @@ below. Current validates the manifest and calls inspect_plain_control; it does
 not infer a valid database from file presence and does not require an active control database to be
 semantically empty.
 
-Root enumeration is capped at 32 entries and control-directory enumeration at 16. Current-root validation
-checks that objects/ is a directory but does not enumerate its retained contents. During incomplete-state
-validation, it reads at most one object-directory entry to establish emptiness. There is no second-level
-corpus or symlink scan.
+Root and control-directory enumeration (`MAX_ROOT_ENTRIES=32`, `MAX_CONTROL_ENTRIES=16`, plain_root.rs:26-27;
+passed to `read_directory_names` at 605, 720, 771, 899) is a count ceiling and is replaced by a streamed allowlist
+check: iterate the directory and classify each name against ALLOWED; an unknown name returns Unsupported at once,
+no entry count applies. Current-root validation checks that objects/ is a directory but does not enumerate its
+retained contents. During incomplete-state validation, it reads at most one object-directory entry to establish
+emptiness. There is no second-level corpus or symlink scan.
 
 The root owner uses search-control-redb for control initialization and readonly validation. Fresh control
 metadata uses its redb 4.5.0 dependency at the same control/control.redb path that the control owner later
@@ -75,15 +102,35 @@ parses or copies database bytes; the control owner owns the guarded recovery cop
 
 ## Stable lock and initialization
 
-Use one stable root.lock, opened read/write without truncation and locked through
-`std::fs::File::try_lock`/`try_lock_shared`. Keep each guard handle until the operation/view that depends on it
-has closed its stores and tasks. In W3, native readers and each writable CONTROL work batch hold the shared root
-lock; `writer.lock` serializes every source/preparation/catalogue/publication CONTROL writer, including
-foreground Index and worker batches. A user window keeps its shared root and view guards while it
-can still perform old-view candidate lookup or read referenced objects. Initialization, archive/import and
-stopped-root maintenance take the exclusive root lock. The lock file is never replaced or unlinked. File
-existence, PID and lock-file contents do not establish ownership. This is cooperating-process exclusion in the
-selected private application directory, not a sandbox against malicious code running as the same account.
+Use one stable root.lock, opened read/write without truncation. Today `acquire_lock` (plain_root.rs:~998) takes
+an exclusive `File::try_lock` for every open, so any second operation gets `Busy` (`ROOT_BUSY`) at once; W3a adds
+`try_lock_shared` for readers and CONTROL writers. Keep each guard handle until the operation/view that depends on
+it has closed its stores and tasks. A user window keeps its shared root and view guards while it can still perform
+old-view candidate lookup or read referenced objects. Initialization, archive/import and stopped-root maintenance
+take the exclusive root lock. The lock file is never replaced or unlinked. File existence, PID and lock-file
+contents do not establish ownership. This is cooperating-process exclusion in the selected private application
+directory, not a sandbox against malicious code running as the same account.
+
+### Lock order and failure codes
+
+Every lock below is a nonblocking `try_lock*` polled every 25 ms until the caller's deadline (default poll;
+internal constant, not an API). Because nothing blocks, an order cannot deadlock; the order is the sequence a
+holder may acquire, and a holder never acquires an earlier lock while holding a later one.
+
+| # | Lock file | Mode | Held for | Contended result |
+|---|---|---|---|---|
+| 1 | root.lock | shared (readers, writers, workers, Qdrant start); exclusive (initialize, import, maintenance, `stop-backend`, repair) | whole operation / window | `ROOT_BUSY` |
+| 2 | writer.lock | exclusive | W3a: from the first guard-sensitive CONTROL read to the last CONTROL commit of Retain, Prepare, selection/registration, worker batch; Index holds it for the whole run | `WRITER_BUSY` (new `PlainRootError::WriterBusy`, code `WRITER_BUSY`, immediate; no queueing) |
+| 3 | worker/start.lock | exclusive | only while a launcher spawns the worker and sees `worker/incarnation` appear | the launcher re-reads `worker/incarnation`; if a live incarnation exists it returns without spawning |
+| 4 | qdrant/start.lock | exclusive | only while a client verifies, ports-allocates, spawns and waits for readiness of the managed server | the client polls until it can lock, then re-reads `qdrant/endpoint` and probes it: a ready, identity-proven server is used and nothing is spawned |
+| 5 | views/<p>/<g>.lock | shared (reader pin), exclusive try (publisher cleanup) | a pinned view | cleanup skips it; a reader never creates the file |
+| - | worker/owner.lock | exclusive, process lifetime of the worker only | idle and running worker | a second launcher finds it locked and exits |
+
+`qdrant/start.lock` is never taken without root.lock, and maintenance holds root.lock exclusive before it takes
+`qdrant/start.lock` for the stop. Before W3a every operation is root-exclusive, so concurrent clients are already
+serialized: the second gets `ROOT_BUSY`, retries when the first exits and reads the saved `qdrant/endpoint`
+instead of starting a server (uncontended start.lock). After W3a two clients holding shared root contend only on
+`qdrant/start.lock`: the loser waits, re-reads the endpoint the winner wrote and joins the same server.
 
 After W3c's complete published-row audit and cutover, a window keeps those root/view guards while CONTROL read
 transactions are limited to one lookup page and closed before external work. W3a retains its existing long
@@ -92,50 +139,80 @@ snapshot until that cutover; follow the
 
 ## W5/W8 worker lifetime and stopped-root maintenance
 
-The one background worker owns `worker/owner.lock` exclusively for its process lifetime, including idle wait.
-The stable owner lock prevents a second local worker; it does not imply that an idle worker holds the root lock.
-After shared-root admission and exclusive owner-lock acquisition, the worker publishes a fresh random 128-bit
-incarnation token in `worker/incarnation`; this file is a stop-target value, not proof of ownership. Worker
-launch validates the worker directory and claims owner.lock before dropping the root guard while idle. A new
-worker must pass shared-root admission before taking owner.lock, so it cannot start while maintenance owns the
-root exclusively.
+The one background worker is the daemon binary started as `eliot-searchd --worker --data-root ROOT`; it reuses
+the daemon's runtime and is not a second transport. Files, all under `worker/` and all created by the launcher
+or worker: `start.lock` and `owner.lock` (empty, never replaced or unlinked), `incarnation` (exactly 32
+lowercase hex characters, a fresh 128-bit OS-random token, no newline; written to a same-directory stage and
+replaced) and `stop` (exactly `stop-v1:` followed by the 32-hex incarnation, no newline).
 
-For one work batch, the worker checks its incarnation-bound stop marker before admission, takes shared root.lock,
-then exclusive writer.lock, opens CONTROL in SingleWriter mode and performs one bounded batch. Release locks in
-reverse order after CONTROL and object/backend work for that batch closes. Foreground Index, Retain, Prepare and
-selection/source-registration writers follow the same root-then-writer order without taking the worker owner
-lock. No worker waits idle while holding root.lock or writer.lock.
-Root admission uses nonblocking `try_lock_shared`; if maintenance owns the root, return to the stop-check loop
-instead of blocking inside lock acquisition after a stale pre-admission stop check.
+Launch (any client with shared root.lock, normally after Index or on the first W5/W8 call):
+
+1. Lock `worker/start.lock` exclusively. Try-lock `worker/owner.lock`: if it cannot be locked a worker is alive;
+   release start.lock and return. If it can, no worker exists: release it, delete any `incarnation` file (a file
+   alone is never proof of life) and spawn.
+2. Spawn on Windows with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB`, stdin/stdout/
+   stderr NUL, no inherited ELIOT handles. If CreateProcess fails with `ERROR_ACCESS_DENIED` because the parent
+   job forbids breakaway, retry once without the breakaway flag. A host that kills its whole job tree also kills
+   the worker; `owner.lock` is released by the OS and the next launch finds it free and starts a new worker.
+3. The worker passes shared-root admission (`try_lock_shared`), takes `owner.lock` exclusively for its process
+   lifetime (idle wait included), writes `incarnation`, then drops its root guard. The launcher waits until the
+   file exists (within its deadline), releases start.lock and returns. A new worker cannot start while
+   maintenance owns the root exclusively, because step 3 needs shared admission.
+
+Worker loop; one tick every 1000 ms by default (configurable with the worker's `--interval-ms N`, the same name
+as `watch`), which is also the stop-marker poll interval:
+
+1. Read `worker/stop`; if it equals `stop-v1:<own incarnation>` remove `incarnation` and exit. A stale marker
+   for another incarnation is ignored and left for maintenance to clear.
+2. `try_lock_shared` root.lock. `ROOT_BUSY` (maintenance, import) -> next tick; never block.
+3. `try_lock` `writer.lock`. `WRITER_BUSY` (an Index or a standalone writer is running; the normal case during a
+   foreground Index) -> release root, next tick. Index is never delayed by the worker.
+4. Inspect CONTROL without repair. `NeedsRepair`, `Unsupported` or `Corrupt` -> release both locks, write
+   nothing, expose the code in the daemon status and keep ticking; the worker never repairs. A foreground Index
+   performs the exclusive repair path (see Guarded writable open) and the worker resumes on its next tick.
+5. Otherwise open CONTROL as SingleWriter, run one bounded batch, close CONTROL and object/backend work, release
+   writer.lock then root.lock in reverse order.
+
+Foreground Index, Retain, Prepare and selection/source-registration writers follow the same root-then-writer
+order without taking the worker owner lock. No worker waits idle while holding root.lock or writer.lock.
 
 Stopped-root maintenance acquires exclusive root.lock, which drains active batches. While holding it, read the
-active worker incarnation and publish exact bytes `stop-v1:<incarnation>` in `worker/stop`. The idle worker
-checks this marker before its next shared-root admission and exits only when it matches its own incarnation; a
-stale marker for another incarnation never stops a new worker. Maintenance waits for verified worker exit or
-successful exclusive acquisition of owner.lock before stopping Qdrant and touching stores.
-Because new launches require shared root admission, none can enter during this interval. Marker/worker state
-does not create a second owner-epoch or lease system; it is a stop signal for the existing worker process.
-Remove the matching incarnation file as the worker exits. Clear only the exact stop marker after the worker has
-exited and maintenance completes. Unknown marker bytes fail closed.
+active `worker/incarnation` and publish `worker/stop` as above. Maintenance waits for verified worker exit
+(`owner.lock` becomes lockable) before touching stores (and, for `stop-backend`, before stopping Qdrant); the wait is bounded by the caller's
+deadline and ends in `WORKER_STOP_TIMEOUT` with nothing stopped. Because new launches require shared root
+admission, none can enter during this interval. The marker is a stop signal for the existing worker process, not
+an owner epoch or lease. Clear only the exact stop marker after the worker has exited and maintenance completes.
+Unknown marker bytes fail closed.
 
-For W2 `stop-backend`, the same exclusive root boundary also drains all request-owner RPC tasks/channels before
-stopping the **current** verified owned Qdrant process. Observe its actual OS creation-bound exit; no readiness
-failure, bare PID or pre-dispatch incarnation is enough. While admission remains excluded, the publication owner
-records exact existing obligations under its [managed-server fence](../../search-index-qdrant/search-publication/FUNCTIONS.md#managed-server-dispatch-fence).
-Stop does not restart; next-start WAL recovery and exact readback resolve data state. The root owner owns neither
-that publication state nor a separate barrier/lease ledger. An explicit external endpoint is never stopped here.
+### stop-backend (W2)
+
+    eliot-search stop-backend --data-root ROOT [--daemon PATH]      # owned child: eliot-searchd --stop-backend
+
+Sequence: exclusive root.lock (`ROOT_BUSY` if another operation or window holds it; nothing is killed) -> stop the
+worker as above -> drain all request-owner RPC tasks/channels -> take `qdrant/start.lock` -> read
+`qdrant/endpoint` -> if the root has no managed-server record print `{"result":"not_managed"}` (an explicit
+`--qdrant-url` server is never stopped) -> verify the recorded process identity and storage binding
+([proof](../../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#process-identity-and-ownership-proof)) -> terminate that
+process, wait for its handle, observe actual exit -> record the controlled stop outcome in the publication
+obligations ([fields](../../search-control-redb/FUNCTIONS.md#managed-server-stop-fields)) -> rewrite
+`qdrant/endpoint` with `"state":"stopped"` and `pid:null` -> release locks. Result JSON on stdout, exit 0:
+`{"result":"stopped"|"already_stopped"|"not_managed","server_id":"<32hex>|null"}`. Failure codes (exit nonzero):
+`ROOT_BUSY`, `WORKER_STOP_TIMEOUT`, `BACKEND_STOP_UNCERTAIN` (identity or ownership cannot be proved: nothing is
+terminated and the endpoint file is unchanged), `BACKEND_STOP_FAILED` (terminate/wait failed). Stop does not
+restart; next-start WAL recovery and exact readback resolve data state. The root owner owns neither publication
+state nor a barrier/lease ledger.
 
 Explicit initialization accepts only an absent/empty directory or a recognized empty incomplete layout. It
 creates/acquires the stable lock, reclassifies while holding it, publishes the exact init marker, creates the
-empty object directory and, as their selected stages land, stable writer.lock, empty views/ and worker/
-directories and worker/owner.lock, then calls
+empty object directory and, as their selected stages land, empty writer.lock and an empty views/ directory (W3a),
+then calls
 initialize_plain_control with the original deadline and cancellation flag.
 The control owner closes and reads back its format metadata. Before the manifest, the root rechecks unfinished
 state under root.lock and uses the bounded emptiness probe. Only then does it publish root.toml last.
 
 ## Owned metadata stages
 
-The no-clobber helper uses tempfile 3.27.0 Builder with the full fixed basename as prefix, an empty suffix and
+The no-clobber helper uses the tempfile crate's Builder with the full fixed basename as prefix, an empty suffix and
 rand_bytes(0), then tempfile_in in the destination's parent. The inspected Windows and Unix backends use
 create_new(true), so an existing stage is never truncated by the library. The helper bounds and reads back
 staged bytes, syncs the file, and calls persist_noclobber. Existing final destinations require exact readback
@@ -207,7 +284,10 @@ drops. There is no root-directory file handle, custom NT path, ancestor lock gra
 ## Guarded writable open
 
 open_plain_with_recovery expresses repair permission, not an Index-specific constructor or routing wrapper.
-Its current consumer is Index, including watch's owned Index children. W3 healthy Index first takes shared
+Its current consumer is Index, including watch's owned Index children. redb's `Database::open` replays or repairs a
+dirty file, so every writable open is safe only while `writer.lock` (or the exclusive root) excludes every other
+writer; shared-mode inspection therefore uses `ReadOnlyDatabase`, which never repairs and reports `NeedsRepair`.
+W3 healthy Index first takes shared
 root.lock and exclusive writer.lock, then uses non-repairing CONTROL inspection and SingleWriter open. Ordinary
 read-only search/window opens stay under shared root.lock and never repair. Initialization and stopped-root
 savepoint/incomplete-state probes remain exclusive because those CONTROL operations are not supported by a
@@ -254,20 +334,90 @@ separately and is not implemented inside this crate.
 Root qualification and later S1/P1/Q1 exact-source scopes live in the existing
 [registry](../../../docs/audit/ANALYSIS_REGISTRY.md#evidence-status); this recipe is not a second acceptance ledger.
 
-## Operator Qdrant storage
+<a id="operator-qdrant-storage"></a>
+<a id="managed-qdrant-files"></a>
+## Managed Qdrant files (W2) and operator storage
 
-The application data root and the Qdrant storage directory are different owners/locations.
-Q1 keeps PlainRootGuard through publication/view output. Today Qdrant is started and stopped only by the
-operator; [W2](../../../docs/implementation/README.md#w2) has ELIOT start the packaged server on demand, with its
-storage in a short per-user directory outside the root because of the observation below. The root crate itself
-never starts it.
+The application data root and the Qdrant storage directory are different owners/locations. This crate never
+starts or stops a server. **Spawner:** the `eliot-searchd` daemon (new `bins/eliot-searchd/src/managed_qdrant.rs`,
+called before each `Backend::connect` at published_corpus.rs:752 and verified_query.rs:326), because that process
+already holds the root guard and the connection; CLI and MCP only start the daemon, and the bridge stays
+endpoint-only. The algorithm is in the [Windows runtime page](../../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#managed-start-algorithm);
+this section owns the bytes on disk.
 
-Windows debug qualification observed storage-root depth sensitivity with the same server/driver/profile/
-collection/corpus: a 76-character storage root failed Gridstore index creation with OS error 3; a 49-character
-root succeeded. The final publisher run used a fresh 48-character operator storage root. These are measured
-paths, not a universal MAX_PATH threshold, exact failing syscall/leaf diagnosis or application length rule.
-No profile/index-memory/generation-name/global-registry workaround was introduced.
+`qdrant/endpoint` (UTF-8 JSON, one object; replaced atomically under `qdrant/start.lock` through a same-directory
+stage and replace; unknown fields or a different `version` are refused):
 
-The failed original root remains intact with no committed current and an unresolved Create obligation.
-Do not reset or adopt its target to hide the failure. Runtime cause/qualification details and remaining recovery
-work belong to the registry and publisher; incomplete-root discard does not clear current user data.
+```json
+{
+  "format": "eliot-qdrant-endpoint",
+  "version": 1,
+  "state": "running",
+  "server_id": "9f3ac1d27be44c0e8a51d6f0b3c7e912",
+  "http_port": 51234,
+  "grpc_port": 51235,
+  "storage": "C:\Users\u\AppData\Local\eliot\q\k7p3x",
+  "qdrant_exe": "C:\pkg\plugin\bin\qdrant.exe",
+  "qdrant_sha256": "<64 lowercase hex>",
+  "qdrant_version": "1.20.0",
+  "pid": 12345,
+  "process_creation": 134100000000000000,
+  "started_unix_ms": 1765000000000
+}
+```
+
+| Field | Type | Rule |
+|---|---|---|
+| state | "starting", "running" or "stopped" | "starting" is written before spawn with `pid` and `process_creation` null; "running" once the spawned process is identified; "stopped" by `stop-backend` |
+| server_id | 32 lowercase hex, 128-bit OS-random | an identifier, not a credential; names the marker collection `eliot-server-<server_id>` |
+| http_port, grpc_port | u16 | loopback ports chosen at start; ELIOT connects `http://127.0.0.1:<grpc_port>` and probes `GET http://127.0.0.1:<http_port>/readyz` |
+| storage | absolute path | the per-user storage directory `%LOCALAPPDATA%\eliot\q\<id>` |
+| qdrant_exe, qdrant_sha256, qdrant_version | string | the packaged binary used, its SHA-256 and its `--version` result |
+| pid, process_creation | u32, u64 (Windows FILETIME, 100 ns since 1601-01-01 UTC) or null | OS process identity; both are required to treat a process as the recorded one |
+
+`qdrant/config.yaml` is rewritten under start.lock before each spawn (Qdrant 1.20 configuration keys):
+
+```yaml
+log_level: INFO
+telemetry_disabled: true
+service:
+  host: 127.0.0.1
+  http_port: 51234
+  grpc_port: 51235
+  enable_cors: false
+cluster:
+  enabled: false
+storage:
+  storage_path: C:\Users\u\AppData\Local\eliot\q\k7p3x\s
+  snapshots_path: C:\Users\u\AppData\Local\eliot\q\k7p3x\sn
+  temp_path: C:\Users\u\AppData\Local\eliot\q\k7p3x\tmp
+```
+
+No `api_key`, TLS, remote bind or other key is written. The process starts as
+`qdrant.exe --config-path <root>\qdrant\config.yaml`; that exact path in its command line is part of the
+[identity proof](../../../docs/runtime/QDRANT_NATIVE_WINDOWS.md#process-identity-and-ownership-proof).
+`qdrant/server.log` receives the child's stdout and stderr; at each start, when it is at least 4 MiB (default
+diagnostic budget, not a data ceiling) it is renamed over `server.log.1`.
+
+Storage directory `%LOCALAPPDATA%\eliot\q\<id>`: `<id>` is five random characters from `[a-z0-9]`, created with
+`create_dir` (never `create_dir_all` for the last component), so a collision is `AlreadyExists` and selects
+another `<id>`, never another root's data. It contains `s\`, `sn\`, `tmp\` (the three paths above) and the owner
+marker `owner.json`, written with `create_new` **before** the first spawn:
+
+```json
+{ "format": "eliot-qdrant-storage", "version": 1,
+  "server_id": "9f3ac1d27be44c0e8a51d6f0b3c7e912",
+  "root_binding": "<64 hex: BLAKE3 of the canonical root path bytes>" }
+```
+
+The daemon creates `owner.json`; nothing deletes it (`stop-backend` never deletes data). The `server_id` match
+between `qdrant/endpoint` and `owner.json` is the binding; `root_binding` is advisory, so a moved root keeps
+working. Existing storage whose `owner.json` is missing or carries another `server_id` is foreign and is never
+used or deleted.
+
+The inspected observation behind the short per-user path: a 76-character storage root failed Qdrant's Gridstore
+index creation with OS error 3 while a 49-character root worked, with the same server/profile/corpus (Windows
+debug qualification). These are measured paths, not a MAX_PATH threshold or a diagnosis; no profile, index-memory
+or generation-name workaround was introduced. The failed original root remains intact with no committed current
+and an unresolved Create obligation; do not reset or adopt its target to hide the failure. Runtime cause and
+remaining recovery work belong to the registry and publisher; incomplete-root discard does not clear user data.

@@ -67,6 +67,16 @@ file or rejected and retried. The publisher chooses the oldest sequence whose lo
 none do,
 and deletes closed points with `valid_to <= oldest`. It unlinks only files whose exclusive lock it still owns.
 
+Concrete shapes: `views/<p>/<g>.lock` where `<p>` is the PhysicalGenerationId as 16 lowercase hex digits and `<g>`
+the PublicationSeq in decimal; each file is empty, created `create_new` by the publisher (under shared root +
+`writer.lock`) before it commits that `(p,g)`, so a reader that finds no file knows the sequence was never
+published. `floor[p]` is the `cleanup_floor` field of CONTROL `physical_generations` row `p` (u64), advanced in
+the same short transaction as the current pointer. A reader holds a shared lock on its pair file for the life of
+its window; the publisher's nonblocking exclusive attempt is how it learns a view is still live. A cleanup
+obligation or collection delete runs only against the server named by its row's `hosted_by`: a managed
+`server_id` through the managed endpoint, or all-zero (external) only on a run that connects with an explicit URL;
+otherwise it stays pending without blocking publication.
+
 This oldest-view floor is deliberately conservative: with views at `g` and `c`, it may keep versions born and
 closed strictly between those sequences even though neither view can see them. That is storage amplification,
 not a data-correctness failure. A later exact-live-set interval optimization is optional. When the last older view
