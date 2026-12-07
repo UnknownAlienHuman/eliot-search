@@ -100,7 +100,7 @@ Tables by program (responsibilities are in the table under [Publication state](#
 |---|---|
 | W2 | no table. `physical_generations`/`retired_generations` rows gain `hosted_by` and `stop_mark` ([fields](#managed-server-stop-fields)) |
 | W3a | none (file locks only) |
-| W3b | none. Row validators accept `ObjectRef.format_version` 1 or 2 and any length; `current_source_totals` loses its ceiling. Scan staging uses disposable scratch redb outside the root (as `ObjectMarks::scratch`), never CONTROL |
+| W3b | none. Row validators accept `ObjectRef.format_version` 1 or 2 and any length; `current_source_totals` loses its ceiling; reads become the [paged APIs](#w3b-paged-catalogue-and-capture). Scan staging is a disposable scratch redb outside the root, never CONTROL ([layout](../search-source/README.md#w3b-scan-staging)) |
 | W3c | `physical_generations`, `generation_delta_pages` (the five existing publication tables are unchanged in name); `generation_sources` rows gain `valid_from/valid_to` |
 | W3d | none (continuation spool is scratch outside CONTROL) |
 | W4 | `collections` (128-bit collection id -> editable name and member namespace), `source_memberships`, `scope_sets`, `scope_set_members`, `scope_set_selectors`, `generation_membership_pages`, `generation_collection_bindings`, `generation_member_paths`, `generation_member_components`, `generation_name_metadata_pages` |
@@ -122,6 +122,11 @@ Tables by program (responsibilities are in the table under [Publication state](#
 
 Unmarked rows stay conservative. A mark means only that old request actors are gone; the next start with the same
 `server_id` runs WAL recovery and exact readback before the publisher accepts a fixed pending result.
+
+Until W3c creates `physical_generations`, W2 stores the same two fields in the existing JSON records:
+`Generation` (current and pending, in `publication_state`) and `RetiredGeneration`, both as
+`#[serde(default)]` fields `hosted_by` and `stop_mark`. W3c copies them into the row it creates for that physical
+generation; the meaning does not change.
 
 <a id="producer-attempt-markers"></a>
 ### Producer attempt markers (D5)
@@ -242,8 +247,8 @@ as a Source ObjectRef or passed to preparation. Source-row decoding rejects Obje
 
 Current source tables are ordinary Current-root user data. They do not change the initialization format marker. The existing unfinished-root emptiness probe still recognizes only its original empty states; any additional table or persistent savepoint remains nonempty and ineligible for discard. Regular source operations do not call the empty probe.
 
-`capture_current_sources` is the current full-inventory API. W3 moves Index/reconciliation to an ordered,
-read-only source cursor with bounded pages plus a disk-backed stable observation for large selections; it must
+Index reads the catalogue with `ControlWriter::current_source_page` (capped today by the count/byte ceilings). W3b makes it an ordered,
+read-only source cursor with bounded pages plus a disk-backed stable observation for large selections ([paging](#w3b-paged-catalogue-and-capture), [scan staging](../search-source/README.md#w3b-scan-staging)); it must
 not wrap a whole `Vec<CurrentSourceRecord>` in transport pages. `remove_current_sources` compares the exact
 scope/namespace/locator observations and removes only confirmed collection-membership edges. A source member
 remains while any collection membership/explicit retain membership exists; remove the source identity/head only after its last
@@ -261,12 +266,13 @@ many membership edges and optional retained/preparation heads. The CONTROL-owned
 | Where | Ceiling |
 |---|---|
 | current_source.rs:42-43 | `MAX_CURRENT_SOURCES = 4096`, `MAX_CURRENT_SOURCE_BYTES = 16 MiB`; checks at 96, 364, 590, 690, 1238, 1255, 1272, 1334 |
-| current_source.rs:39, 299, 743, 755, 879, 1719 | `MAX_LOCATOR_BYTES = 32 KiB` (a locator longer than this is an error today; remove, the encoding is length-prefixed) |
+| current_source.rs:39, 299, 743, 755, 879, 1719 | `MAX_LOCATOR_BYTES = 32 KiB` (a locator longer than this is an error today, below the Windows maximum of 32,767 UTF-16 units = 65,534 bytes). Remove it: the row already stores the locator as `u32 LE length ‖ bytes` (`encode_record`, current_source.rs:883-892), and `current_source_locators` keys are the raw locator bytes. Validity becomes nonempty, length fits u32, and (Windows) an even byte count |
+| publication/codec.rs:244, 266 | `encode_source`/`decode_source` refuse a `generation_sources` value over 64 KiB; that value embeds the locator, so this is the same ceiling. Remove; the value is already length-prefixed per part |
 | current_source.rs:877, 942-944 | `format_version != SOURCE_OBJECT_FORMAT_VERSION` (1 only) and `byte_length > MAX_SOURCE_OBJECT_BYTES` in `encode_record`/`decode_record` |
-| current_preparation.rs:338 | Source ObjectRef accepted only when `byte_length <= MAX_SOURCE_OBJECT_BYTES` |
+| current_preparation.rs:337-338 | Source ObjectRef accepted only with format_version 1 and `byte_length <= MAX_SOURCE_OBJECT_BYTES` (the `> 0` Prepared check at :339 stays: a Prepared artifact is never empty) |
 | publication.rs:45-49 | `MAX_SOURCES = 4096`, `MAX_CAPTURE_BYTES = 16 MiB`, `MAX_STAGED_BYTES = 512 MiB`, `MAX_POINTS = 1,000,000`, `MAX_RETIRED = 8` |
 | publication/codec.rs:66-74, 118-124 | per-kind object byte bounds (8 MiB Source, 64 MiB Prepared) and `format_version != 1` when decoding page/evidence ObjectRefs |
-| object_marks.rs:165-167, 245 | per-kind object byte bounds; `names.len() >= 5 + TABLE_NAMES.len()` table-count cap |
+| object_marks.rs:165-169, 245 | per-kind object byte bounds and `format_version != 1` (the Prepared `== 0` check at :171 stays); `names.len() >= 5 + TABLE_NAMES.len()` table-count cap |
 
 Not ceilings and kept: the 64 MiB `EMPTY_PROBE_BYTES` (plain_control.rs:26) only decides whether an unfinished
 initialization database is still an empty preformat file, never limits a populated root. Accounting includes encoded metadata rows AND locator/membership bytes, not Source
@@ -286,6 +292,26 @@ Legacy v1 rows are streamed through a migration cursor and compared with the exa
 row is an error, never an excuse to drop an unread subset. No reset or query-time repair is allowed.
 Uncertain/unreadable observation authorizes no removal. The Unix OsString import correction is source-only
 evidence; it is not a Unix build/native qualification.
+
+<a id="w3b-paged-catalogue-and-capture"></a>
+### W3b paged catalogue and capture
+
+Every full read below becomes a cursor over the table's existing key order. A page size is a default named
+constant (`PAGE_ROWS = 1024` in current_source.rs, reused by publication.rs); a page ends at that many rows and
+never because of a byte or count total. The cursor is the last key returned, exclusive.
+
+| Today | W3b shape | Callers to move |
+|---|---|---|
+| `ControlWriter::current_source_page(after: Option<SourceId>, ..)` (current_source.rs:1687) stops at `MAX_CURRENT_SOURCES`/`MAX_CURRENT_SOURCE_BYTES` | Same signature; stops at `PAGE_ROWS`. SourceId byte order; cursor = last SourceId | native_root_command.rs:445, 471; tests/source_cas.rs:91 |
+| `ControlWriter::preflight_current_sources(selected: &[&Path], observed, removed, ..)` (current_source.rs:1752) adds every selected locator to check a limit | `preflight_current_sources(observed, removed, ..)`: checks stored totals equal the paged `observed` and that `observed - removed` does not underflow. No limit remains to check; each later insert updates `current_source_totals` with checked addition in its own commit | native_root_command.rs:459 |
+| `ControlWriter::capture_corpus(..) -> CorpusCapture` (publication.rs:915) with `sources: Vec<CapturedSource>` | `capture_corpus` returns `CorpusCapture` without `sources` (header: current, pending, namespace, wanted revision, state). `capture_page(&self, capture: &CorpusCapture, after: Option<SourceId>, ..) -> Result<Vec<CapturedSource>>` opens a short read transaction per page, re-reads `wanted_corpus_revision` and returns `Stale` when it differs from the capture (the caller recaptures). Totals accumulate across pages and are compared with `current_source_totals` on the last (empty) page. A changed row always advances the wanted revision, so equal revisions prove every page comes from one logical state | published_corpus.rs:637, 650, 659 and `stage_capture` (published_corpus.rs:602). publication/restore.rs:26, 63 drop their `MAX_SOURCES`/`MAX_CAPTURE_BYTES` checks the same way |
+| `ControlWriter::retired_generations(..)` (publication.rs:972) reads all rows, capped by `MAX_RETIRED` | `retired_page(after: Option<u64>, ..)` by sequence key; `MAX_RETIRED` and its checks (publication.rs:644, 1314, 1359) are deleted. Retired rows leave through the existing retirement cleanup | published_corpus.rs:577 |
+| `PublishedView::source_inventory(..) -> Vec<CapturedSource>` (publication.rs:1558) | `PublishedView::source_page(after: Option<SourceId>, ..)` over `generation_sources` keys of the view's generation | archive_export.rs:286, archive_import.rs:197, decoded_exact.rs:231, raw_exact.rs:106 |
+| `PendingGeneration.staged_bytes`, `Generation.point_count`/`page_count` checked against `MAX_STAGED_BYTES`/`MAX_POINTS` (publication.rs:347-361, 769, 824, 1624) | Same fields as exact checked u64 accounting; overflow is `PublicationError::Limit` (representation limit only) | none outside publication.rs |
+
+The fixed-shape JSON records keep their size checks: `publication_state` at 16 KiB (`state_bytes`,
+publication.rs:324-326) and one retired row at 4096 bytes (publication.rs:1308). Their fields are fixed scalars, so these checks bound a
+record shape, not data volume.
 
 ## Durable selections
 
@@ -328,7 +354,7 @@ is the target schema, not a claim that every row/table below exists in current c
 | Table | Selected responsibility |
 |---|---|
 | publication_state | Persisted random publication namespace, non-reset PhysicalGenerationId allocator, current pair and one pending publication. |
-| physical_generations | Exact collection/base-profile identity, current and reserved generation-local safe PublicationSeq, cleanup floor, next shared point-ID ordinal, checked source/name-unit/body-unit counts (total points is their checked name/body sum), publication role and unresolved-writer fence. |
+| physical_generations | Exact physical profile, reserved (never-reused) PublicationSeq high-water, cleanup floor, next shared point-ID ordinal, checked source/name-unit/body-unit counts (total points is their checked name/body sum), publication role and unresolved-writer fence. The current pair itself lives only in `publication_state` ([layouts](#w3c-table-layouts-and-delta-lifecycle)). |
 | generation_sources | Versioned published catalogue members and processing state with `valid_from/valid_to`; retained Source/Prepared heads are optional. Each row binds exact membership pages/count, ScopeSetId, source_locator_key, catalogue metadata revision/page root and exact Prepared name bindings and a sealed ordered current-point root, with checked source/name-unit/body-unit counts (total points is their checked name/body sum); genuine Empty/Gap outcomes remain explicit. |
 | generation_pages | Stage 2/3A fixed body/name-point descriptors and body ObjectRef/unit/range bindings. |
 | generation_delta_pages | Stage 3B bounded exact close-ID, body/name-unit insert, replacement current-point-index pages and checked count deltas, sealed before effects. Pages referenced by committed source roots remain reachable until that source/version retires. |
@@ -473,6 +499,107 @@ incompatible models. Old slots and model artifacts remain while current, pending
 still references them. Cleanup uses the same per-view metadata and lock rows, not a second profile-pin service.
 Vector backfill within one selected profile may change coverage/ranking before/after completion, without
 changing point validity. It is not an immutable-ranking promise.
+
+<a id="w3c-table-layouts-and-delta-lifecycle"></a>
+### W3c table layouts and delta lifecycle
+
+This section fixes the byte shapes and steps the two sections above describe. Integers in keys are big-endian
+(byte order = numeric order), integers in values little-endian, as in the existing codecs. Every new value
+starts with a `u8` schema version.
+
+**Identity.** `PhysicalGenerationId p` is the existing `Generation.sequence` (allocated from `State.next_sequence`,
+never reused); `Generation::collection()` (publication.rs:144) keeps naming the collection. A complete build
+commits at `PublicationSeq 0`. The point ID stays `p ‖ ordinal` ([point identity](../search-index-qdrant/search-point-identity/FUNCTIONS.md)).
+Each source's points of one kind are allocated as one contiguous ordinal range: the complete builder already
+does this, because it stages one source's units after another (published_corpus.rs:345-349), and a delta
+allocates one range per changed source. The ranges are the source's current-point root, so close IDs are derived
+from them and need no ID pages.
+
+| Table | Key | Value |
+|---|---|---|
+| `publication_state` (key `b"v1"`) | unchanged | JSON `State` with `version: 2` (decode_state, publication.rs:336, accepts 1 and 2). New fields: `current_seq: u64` and `current_wanted_revision: u64` (absent in version 1: `0` and `current.wanted_revision`). The current pair is `(current.sequence, current_seq)`; `CorpusCapture::current_matches` compares `current_wanted_revision`. `pending: Option<Pending>` with `enum Pending { Build(PendingGeneration), Delta(PendingDelta) }`; version 1 `pending` reads as `Build`. `Generation` stays the immutable identity of the seq-0 build |
+| `physical_generations` (new) | `p u64` | `[1] ‖ JSON PhysicalGeneration { profile: String, reserved_seq: u64, floor_seq: u64, next_point_ordinal: u64, source_count: u64, name_unit_count: u64, body_unit_count: u64, relation_count: u64, role: "current" or "retired", hosted_by: [u8; 16], stop_mark: StopMark }` (`deny_unknown_fields`; `StopMark` as in [W2 fields](#managed-server-stop-fields)). Written by `commit_generation` for every build whose profile contains `validity1`; no row = legacy Stage-2 profile, which never receives a delta |
+| `generation_sources` | `p ‖ source_id 16` (legacy, 24 bytes); `p ‖ source_id 16 ‖ valid_from u64` (32 bytes) in `validity1` generations | 32-byte keys: `[2] ‖ valid_to u64 (u64::MAX = open) ‖ range_count u8 ‖ (kind u8, start u64, end u64) x range_count ‖ the existing encode_source bytes`. kind 1 = body; W4 adds 2 = name and W10 3 = relation with the same layout |
+| `generation_evidence` | `p ‖ point_id 16` (unchanged) | 160 bytes = legacy Body, valid from 0, open. W3c writes `[2] ‖ valid_from u64 ‖ valid_to u64 (u64::MAX = open) ‖ tag u8 (1 = Body) ‖ the existing 160-byte body evidence` (178 bytes). W4 defines tag 2 (Name) |
+| `generation_pages` | `p ‖ page u64` | unchanged; written by complete builds only |
+| `generation_delta_pages` (new) | `p ‖ h u64 ‖ page u64` | the existing `encode_page` (`ELSUPG02`) bytes of one insert page |
+
+A row is eligible at `g` when `valid_from <= g` and (`valid_to == u64::MAX` or `valid_to > g`). The source row at
+`g` is the one eligible row in the key range `p ‖ source_id ‖ *`. After W3c, every complete build passes
+`validity1` among its tokens to `create_generation`, writes 32-byte source keys with `valid_from = 0` and 178-byte
+evidence values, and writes its `physical_generations` row at commit, so its generation can take deltas.
+Full validation (`verify::generation`, used by `open_published`, recovery and import) of a `validity1`
+generation checks the rows eligible at the current seq: every ID in each source row's ranges has exactly one
+eligible evidence row with that source's binding, no eligible evidence row lies outside those ranges, and the
+counts equal `physical_generations[p]`. `generation_pages` are compared only while the current seq is 0. An
+archive records the served pair through its header's `served_seq`
+([archive header](../search-source/search-revision-store/FUNCTIONS.md#w3b-api)).
+
+`PendingDelta` (JSON inside `State.pending`, `deny_unknown_fields`): `p`, `expected_seq` (`g`), `h`,
+`captured_wanted_revision`, `expected_current_revision`, `sealed: bool`, `insert_pages: u64`,
+`close_ranges: u64`, `acknowledged_inserts: u64`, `acknowledged_closes: u64`, `in_flight: Option<DeltaOperation>`
+(`enum DeltaOperation { Insert(u64), Close(u64) }`, a page index), `operation_revision: u64`, and signed count
+deltas `source_delta, body_delta, name_delta, relation_delta: i64`, applied with checked arithmetic.
+
+**Delta lifecycle.** CONTROL code lives in a new module `crates/search-control-redb/src/publication/delta.rs`
+beside codec/collection/restore/verify; the daemon caller is a new `bins/eliot-searchd/src/published_delta.rs`
+called from `publish` (published_corpus.rs:743).
+
+1. **Route.** Take the delta route when a current generation exists, its `physical_generations` profile contains
+   `validity1` and equals the profile this build would create, no `Pending::Build` exists, and the next `h` is at
+   most `9,007,199,254,740,991`. Otherwise use the complete route unchanged. That covers the initial build, a
+   profile change, rollover, and continuing after an unresolved effect.
+2. **Changed set.** Merge-join `capture_page` (SourceId order; before W3b lands, the existing
+   `CorpusCapture.sources`, also SourceId order) with the `generation_sources` rows eligible at `g` (also SourceId
+   order). A source is changed when it is missing on one side, or its row revision, registration
+   revision, Source ObjectRef or preparation outcome revision differs. Unchanged sources send nothing. An empty
+   changed set with equal wanted revisions is a no-op, as today.
+3. **Reserve.** In one short transaction, compare the current pair, `current_revision` and wanted revision with
+   the capture. Set `h = max(reserved_seq, g) + 1` and store it as `reserved_seq`. Write
+   `State.pending = Delta(..., sealed: false)`.
+4. **Stage.** For each changed source in SourceId order, in bounded transactions:
+   - Count its units with a descriptor pass over the verified Prepared artifact.
+   - Allocate `[start, start + n)` from `next_point_ordinal`, advancing it in the same transaction.
+   - Write its insert pages to `generation_delta_pages` and evidence rows for the new IDs (`valid_from = h`, open).
+   - Write the new source row at `(p, source_id, h)` with the new range.
+   - Set `valid_to = h` on the old source row eligible at `g` and on every old evidence row in its ranges.
+   - Add the checked count deltas.
+
+   A removed source gets only the closes.
+5. **Seal.** Set `sealed = true` with the page and range counts.
+6. **Dispatch.** Before each RPC, set `in_flight` and increment `operation_revision`. Send the insert pages
+   (InsertOnly, `valid_from = h`, wait=true), then `close_points` over each old range in pages of `MAX_PAGE_POINTS`
+   IDs (`valid_to = h`). After each terminal return, clear `in_flight` and count the acknowledgement.
+7. **Readback.** Retrieve every inserted ID (payload `valid_from = h`, no `valid_to`, the expected `source_key`)
+   and every closed ID (`valid_to = h`). Any difference keeps the pending delta unserved.
+8. **Commit.** In one short transaction, compare `State.current` and `current_seq` with `(p, g)`,
+   `current_revision`, and `pending` with this `PendingDelta` including `operation_revision`. Set
+   `current_seq = h` and `current_wanted_revision = captured_wanted_revision`, apply the count deltas to
+   `physical_generations[p]`, clear `pending`, and increment `current_revision`. The current wanted revision is
+   not compared here: once effects are dispatched, the sealed delta rolls forward under its captured guards, and
+   the next Index sees `current_matches() == false` and builds the next delta.
+9. **After commit.** Delete `generation_delta_pages(p, h, *)` in bounded transactions.
+10. **Cleanup.** The floor is the lowest seq still locked under `views/<p>/` (W3a's view locks), or `h` when W3a
+    has not landed, because then no reader can hold a view while a writer runs. Store it as `floor_seq`. Call the
+    bridge's `delete_closed_points(collection, floor)` (Delete with filter `valid_to <= floor`, wait=true; a
+    failure leaves the points and is retried after the next publication). Then delete the source and evidence
+    rows with `valid_to <= floor` in bounded transactions. Nothing eligible at a seq `>= floor` is touched.
+
+**Restart and abandonment.** A pending delta found at the next writer open is handled by its state:
+
+| State | Action |
+|---|---|
+| `sealed == false` | Nothing was dispatched. In bounded transactions, delete the rows born at `h` (source and evidence) and the delta pages, reset `valid_to = u64::MAX` on rows closed at `h`, and clear `pending`. `reserved_seq` and `next_point_ordinal` stay advanced |
+| sealed, `in_flight == None` | Resume at the next unacknowledged page, then readback and commit |
+| `in_flight == Some(_)` | Possibly dispatched without a terminal answer, so the [unresolved rule](#w3-source-delta-and-identity-contract) applies: `p` becomes a retired obligation with its fence, and current desired state is built through the complete route in a fresh physical generation |
+
+**Reads at the fixed view.** `PublishedView` gains `seq: u64` and drops its long `transaction` (publication.rs:1509).
+It keeps the `ReadOnlyDatabase` handle and opens one short read transaction inside each of `source`,
+`source_page`, `resolve_point` and `current_wanted_revision`, with eligibility at `seq`. `resolve_point` drops the
+`ordinal >= point_count` check (publication.rs:1643-1646). It requires an evidence row eligible at `seq` whose ID
+lies inside a range of the source row eligible at `seq`. Counts come from `physical_generations[p]` (or, in a
+legacy generation, from `Generation`). The complete query closure converts in one change, as the next section
+requires.
 
 <a id="published-view-read-lifetime"></a>
 ### Published-view reads after W3c

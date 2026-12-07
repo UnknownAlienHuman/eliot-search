@@ -217,7 +217,10 @@ Stage 3B.
 <a id="stage-3b-optional-incremental-publication"></a>
 ## Stage 3B incremental publication
 
-Selected in [W3](../../../docs/implementation/README.md#w3). A physical generation names one never-reused
+Selected in [W3](../../../docs/implementation/README.md#w3). Table keys/values, the pending delta record, the
+route decision, the step order and restart handling are fixed in the
+[CONTROL delta lifecycle](../../search-control-redb/FUNCTIONS.md#w3c-table-layouts-and-delta-lifecycle); this
+section states the rules they implement. A physical generation names one never-reused
 Qdrant collection and its physical schema/profile. `PublicationSeq` advances monotonically within that physical
 generation; a view is the pair `(PhysicalGenerationId, PublicationSeq)`. Neither the point-ID ordinal nor the
 live point count is a publication sequence. Qdrant Range `gt/gte/lt/lte` bounds are wire doubles, so every
