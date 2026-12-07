@@ -370,7 +370,7 @@ that automatic stop/recovery path.
 
 A committed view uses a persistent lock file
 `views/<PhysicalGenerationId>/<PublicationSeq>.lock`, created and file/directory-flushed before the CONTROL
-current-pointer commit. Readers never create view files. To pin `(p,g)`, a reader takes a short CONTROL read
+current-pointer commit; creation, pinning and cleanup follow the [view lock files](../../search-runtime/search-runtime-owner/FUNCTIONS.md#view-lock-files) rule (a reader creates a file only when its current pair predates that rule). To pin `(p,g)`, a reader takes a short CONTROL read
 transaction and captures the exact current pair plus bounded immutable header: physical/vector profiles,
 publication counts and requested as-of-open summary observations. It opens the existing view file and takes a
 shared OS lock, then uses a fresh CONTROL transaction to verify that `p` remains current and `g >= floor[p]`.

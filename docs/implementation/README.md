@@ -277,7 +277,7 @@ Change:
 - **CONTROL modes.** Convert every CONTROL handle that the
   [CONTROL recipe](../../crates/search-control-redb/FUNCTIONS.md#w3a-shared-readers-and-serialized-writers-selected-target-not-yet-implemented)
   lists to its stated mode, in the same change.
-- **Layout.** `writer.lock` is created lazily by the first writer; `views/` is W3c's and `qdrant/` is W2's.
+- **Layout.** `writer.lock` is created lazily by the first writer; `views/` follows the [view lock files](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#view-lock-files) rule (W3a pins with it, W3c adds per-delta files; whichever lands first adds `(p, 0)` creation); `qdrant/` is W2's.
 - **Exclusive work.** Initialization, recovery and maintenance keep the exclusive root and ExclusiveWriter.
   Release all shared handles before an exclusive acquire, recheck or repair; ordinary Read does not repair.
 - **MCP.** Replace MCP's `Semaphore::new(1)` as its recipe's "After W3a" row says.
@@ -293,7 +293,7 @@ Done: through the real binaries, as the [W3a runbook](TEST_CUTOVER.md#w3a-reader
 <a id="w3b"></a>
 ### W3b — Paged catalogue and retained data
 
-Needs: the CONTROL format-version rule; preserve readable old objects and original user data. No other program:
+Needs: the [CONTROL format-version rule](../../crates/search-control-redb/FUNCTIONS.md#control-format-version-and-tables-by-program); preserve readable old objects and original user data. No other program:
 W1's `r1:` parser (`parse_read_ref` in dto.rs) delegates the object-format and size checks to the private
 `ObjectRefDto::validate(&self, ObjectKindDto::Prepared)` in the same file, so whichever of W1 and W3b lands first, the
 other needs no Read-specific change. Land it as three PRs that can proceed together, each with its own
@@ -301,13 +301,13 @@ files:
 
 | PR | Shapes | Files |
 |---|---|---|
-| 1. Paged catalogue and scan staging | [scan staging](../../crates/search-source/README.md#w3b-scan-staging), [CONTROL paging](../../crates/search-control-redb/FUNCTIONS.md#w3b-paged-catalogue-and-capture) (`current_source_page`, `preflight_current_sources`), locator encoding | new `bins/eliot-searchd/src/scan_staging.rs`; native_root_command.rs scan, removal and retain loop; current_source.rs |
-| 2. Object format 2 | [object recipe](../../crates/search-source/search-revision-store/FUNCTIONS.md#w3b-api) (API, errors, marks, archive), [streamed acquisition](../../crates/search-source/search-safe-reader/FUNCTIONS.md#w3-streamed-acquisition) | revision-store lib.rs and collect.rs; safe-reader lib.rs; native_root_command.rs `retain_file` (streamed acquisition); object_marks.rs; archive_export.rs and archive_import.rs; the daemon's whole-object reads and PreparationLimits sites; provider-protocol `ObjectRefDto`; eliot-search app.rs:1142 |
-| 3. Paged publication staging | [CONTROL paging](../../crates/search-control-redb/FUNCTIONS.md#w3b-paged-catalogue-and-capture) (`capture_page`, `retired_page`, `source_page`, checked counters) | publication.rs capture, staging and retired functions; publication/restore.rs; `PublishedView::source_page` and its four callers; published_corpus.rs `stage_capture` |
+| 1. Paged catalogue and scan staging | [scan staging](../../crates/search-source/README.md#w3b-scan-staging), [CONTROL paging](../../crates/search-control-redb/FUNCTIONS.md#w3b-paged-catalogue-and-capture) (`current_source_page`, `preflight_current_sources`), locator encoding | new `bins/eliot-searchd/src/scan_staging.rs`; `bins/eliot-searchd/src/native_root_command.rs` scan, removal and retain loop; `crates/search-control-redb/src/current_source.rs` |
+| 2. Object format 2 | [object recipe](../../crates/search-source/search-revision-store/FUNCTIONS.md#w3b-api) (API, errors, marks, archive), [streamed acquisition](../../crates/search-source/search-safe-reader/FUNCTIONS.md#w3-streamed-acquisition) | `crates/search-source/search-revision-store/src/lib.rs` and `collect.rs`; `crates/search-source/search-safe-reader/src/lib.rs`; `bins/eliot-searchd/src/native_root_command.rs` `retain_file` (streamed acquisition); `crates/search-control-redb/src/object_marks.rs`; `bins/eliot-searchd/src/archive_export.rs` and `archive_import.rs`; the daemon's whole-object reads and PreparationLimits sites ([list](../../crates/search-source/search-revision-store/FUNCTIONS.md#w3b-ceilings-to-remove)); `ObjectRefDto` in `crates/search-provider-protocol/src/dto.rs`; `bins/eliot-search/src/app.rs:1142` |
+| 3. Paged publication staging | [CONTROL paging](../../crates/search-control-redb/FUNCTIONS.md#w3b-paged-catalogue-and-capture) (`capture_page`, `retired_page`, `source_page`, checked counters) | `crates/search-control-redb/src/publication.rs` capture, staging and retired functions; `crates/search-control-redb/src/publication/restore.rs`; `PublishedView::source_page` and its four callers; `bins/eliot-searchd/src/published_corpus.rs` `stage_capture` |
 
 W3b changes only the existing complete-generation publisher's ceilings and full reads. It adds no table,
-sequence, validity interval or delta; those are W3c. Both edit publication.rs (W3b the capture/staging/retired
-functions, W3c a new `publication/delta.rs` plus State, `commit_generation` and `PublishedView`); whichever merges
+sequence, validity interval or delta; those are W3c. Both edit `crates/search-control-redb/src/publication.rs` (W3b the capture/staging/retired
+functions, W3c a new `crates/search-control-redb/src/publication/delta.rs` plus State, `commit_generation` and `PublishedView`); whichever merges
 second rebases onto the other.
 
 Read: [acquisition](../../crates/search-source/README.md), [object format](../../crates/search-source/search-revision-store/FUNCTIONS.md),
@@ -351,7 +351,7 @@ Deleting constants, or wrapping a whole Vec in output pages, does not meet this.
 
 Needs: the shared point projection and CONTROL format rule; keep the complete-generation route for
 initial/schema/recovery/sequence rollover. Under today's exclusive root it publishes the same way; with W3a its
-fixed-view reads become cross-process. The owned-server fence applies when the W2 managed server is in use.
+fixed-view reads become cross-process. View files follow the [view lock files](../../crates/search-runtime/search-runtime-owner/FUNCTIONS.md#view-lock-files) rule in either order. W2 is not needed: before W2, every `physical_generations` row gets `hosted_by` zero and `stop_mark` none ([layouts](../../crates/search-control-redb/FUNCTIONS.md#w3c-table-layouts-and-delta-lifecycle)); the owned-server fence applies once the W2 managed server is in use.
 
 Read: [table layouts and delta lifecycle](../../crates/search-control-redb/FUNCTIONS.md#w3c-table-layouts-and-delta-lifecycle)
 (keys, values, pending record, route, steps, restart), [publisher](../../crates/search-index-qdrant/search-publication/FUNCTIONS.md#stage-3b-incremental-publication),
@@ -361,7 +361,7 @@ Read: [table layouts and delta lifecycle](../../crates/search-control-redb/FUNCT
 
 Code: [publish caller](../../bins/eliot-searchd/src/published_corpus.rs) (`publish`, line 743) plus a new
 `bins/eliot-searchd/src/published_delta.rs`; [CONTROL staging/pin/CAS](../../crates/search-control-redb/src/publication.rs)
-plus a new `publication/delta.rs`; [bridge points](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/points.rs);
+plus a new `crates/search-control-redb/src/publication/delta.rs`; [bridge points](../../crates/search-index-qdrant/search-qdrant-bridge/src/backend/points.rs);
 [query](../../bins/eliot-searchd/src/verified_query.rs) and every other `PublishedView` reader. The publisher recipe is policy; its removed Rust package is not restored.
 
 Change: Replace each complete changed source projection using sealed exact close/insert IDs, local versions and
