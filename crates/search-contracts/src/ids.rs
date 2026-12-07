@@ -46,7 +46,7 @@ impl UuidBytes {
         }
         let mut output = [0_u8; 16];
         let (pairs, remainder) = compact.as_chunks::<2>();
-        debug_assert!(remainder.is_empty());
+        debug_assert_eq!(remainder, []);
         for (output_index, pair) in pairs.iter().enumerate() {
             let high = lower_hex(pair[0]).ok_or_else(|| ContractError::malformed("uuid"))?;
             let low = lower_hex(pair[1]).ok_or_else(|| ContractError::malformed("uuid"))?;

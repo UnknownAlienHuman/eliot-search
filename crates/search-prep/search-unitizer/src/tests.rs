@@ -82,11 +82,11 @@ fn supported_empty_has_a_real_artifact_and_zero_units() {
     let selected = PreparationSettings::default();
     let cancel = AtomicBool::new(false);
     let bytes = prepare_utf8(&input, Vec::new(), selected, limits(), deadline(), &cancel).unwrap();
-    assert!(!bytes.is_empty());
+    assert_ne!(bytes, [] as [u8; 0]);
     let view =
         decode_prepared_utf8(&bytes, &input, &selected, limits(), deadline(), &cancel).unwrap();
-    assert!(view.text().is_empty());
-    assert!(view.units().is_empty());
+    assert_eq!(view.text(), "");
+    assert_eq!(view.units(), []);
 }
 
 #[test]

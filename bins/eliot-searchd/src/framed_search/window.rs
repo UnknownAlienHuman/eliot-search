@@ -157,11 +157,12 @@ impl Window {
         entries
             .try_reserve_exact(end - usize::from(self.cursor))
             .map_err(|_| QueryFailure::Code("QUERY_ALLOCATION_FAILED"))?;
-        for index in usize::from(self.cursor)..end {
+        let start = usize::from(self.cursor);
+        for (index, item) in self.items[start..end].iter().enumerate() {
             entries.push(WindowEntry {
-                item_index: u8::try_from(index)
+                item_index: u8::try_from(start + index)
                     .map_err(|_| QueryFailure::Code("WINDOW_ITEM_LIMIT"))?,
-                item: self.items[index].clone(),
+                item: item.clone(),
             });
         }
         let mut reply = SessionReply {

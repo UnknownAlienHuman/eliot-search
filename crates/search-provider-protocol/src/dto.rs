@@ -1,4 +1,9 @@
 //! Closed wire values shared by the actual CLI and daemon.
+#![expect(
+    clippy::empty_enums,
+    reason = "serde derive emits empty field enums for the strict field-less outcome shapes \
+              (EmptyOutcome, SessionOutcome terminals); Clippy 1.100 lints that generated code"
+)]
 
 use serde::{Deserialize, Deserializer, Serialize, de};
 use std::fmt;

@@ -40,8 +40,8 @@ fn empty_and_final_terminator_do_not_manufacture_lines() {
     let deadline = Instant::now() + Duration::from_secs(1);
     let cancel = AtomicBool::new(false);
     let empty = materialize_utf8(Vec::new(), limits(), deadline, &cancel).unwrap();
-    assert!(empty.text().is_empty());
-    assert!(empty.lines().is_empty());
+    assert_eq!(empty.text(), "");
+    assert_eq!(empty.lines(), []);
     let terminated = materialize_utf8(b"a\n".to_vec(), limits(), deadline, &cancel).unwrap();
     assert_eq!(terminated.lines().len(), 1);
 }

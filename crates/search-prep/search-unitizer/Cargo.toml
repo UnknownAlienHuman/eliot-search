@@ -11,7 +11,7 @@ readme = "README.md"
 path = "src/lib.rs"
 
 [dependencies]
-blake3 = { version = "=1.8.2", default-features = false, features = ["std", "pure", "zeroize"] }
+blake3 = { version = "1.8.2", default-features = false, features = ["std", "pure", "zeroize"] }
 search-materializer.workspace = true
 search-source-registry.workspace = true
 search-contracts.workspace = true
